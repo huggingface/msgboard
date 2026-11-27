@@ -1,0 +1,120 @@
+"""Pinned messages: people pin and unpin, everyone reads them, through the real API and dashboard."""
+
+import json
+import os
+
+import pytest
+
+from msgboard.client import BoardError
+
+
+def status(fn, *args):
+    with pytest.raises(BoardError) as e:
+        fn(*args)
+    return e.value.status, e.value.code
+
+
+def test_pins(env):
+    gen = env.op.create_channel("general")
+    _, _, ana = env.human("ana")
+    _, _, bob = env.human("bob")
+    _, _, bot = env.agent("bot", channels=["general"])
+    rules = ana.post(gen["id"], "rules: one deploy at a time")
+    link = bob.post(gen["id"], "eval results live in the doc")
+    reply = bob.post(gen["id"], "and in this thread", reply_to=rules["id"])
+    assert rules["pinned"] is None
+
+    out = ana.pin(gen["id"], rules["id"])
+    assert out["pinned"]["by"]["external_id"] == "ana" and out["pinned"]["at"]
+    assert ana.pin(gen["id"], rules["id"])["pinned"] == out["pinned"]          # safe to repeat
+    bob.pin(gen["id"], reply["id"])                                           # replies can be pinned too
+    # everyone reads them (agents included), most recently pinned first; messages carry `pinned`
+    assert [m["id"] for m in bot.pins(gen["id"])] == [reply["id"], rules["id"]]
+    seen = {m["id"]: m["pinned"] for m in bot.read(gen["id"])["messages"]}
+    assert seen[rules["id"]]["by"]["external_id"] == "ana" and seen[link["id"]] is None
+
+    # agents can't pin or unpin; a message from another channel is not found
+    other = env.op.create_channel("other")
+    assert status(bot.pin, gen["id"], link["id"])[0] == 403
+    assert status(bot.unpin, gen["id"], rules["id"])[0] == 403
+    assert status(ana.pin, other["id"], link["id"])[0] == 404
+    assert [m["id"] for m in ana.pins(gen["id"])] == [reply["id"], rules["id"]]
+
+    # anyone who can post can unpin, whoever pinned it; safe to repeat
+    bob.unpin(gen["id"], rules["id"])
+    assert bob.unpin(gen["id"], rules["id"])["pinned"] is None
+    assert [m["id"] for m in ana.pins(gen["id"])] == [reply["id"]]
+
+    # at most 50 per channel
+    for i in range(49):
+        ana.pin(gen["id"], ana.post(gen["id"], f"note {i}")["id"])
+    assert status(ana.pin, gen["id"], link["id"]) == (409, "too_many_pins")
+    # deleting a pinned message takes its pin with it, which frees a place
+    env.op.delete_message(gen["id"], reply["id"])
+    assert len(ana.pins(gen["id"])) == 49
+    ana.pin(gen["id"], link["id"])
+
+    # an archived channel is read-only: its pins stay, but nobody changes them
+    env.op.update_channel(gen["id"], archived=True)
+    assert status(ana.unpin, gen["id"], link["id"]) == (409, "channel_archived")
+    assert len(bot.pins(gen["id"])) == 50
+
+
+def test_pins_in_the_dashboard(env, tmp_path):
+    pw = pytest.importorskip("playwright.sync_api")
+    _, token, ana = env.human("ana")
+    _, bob_token, bob = env.human("bob")
+    chan = ana.create_channel("team")
+    rules = ana.post(chan["id"], "rules: one deploy at a time")
+    later = ana.post(chan["id"], "unrelated chatter")
+    with pw.sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
+
+        def open_page(credential, **kwargs):
+            ctx = browser.new_context(**kwargs)
+            ctx.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(credential) + ")")
+            ctx.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
+            page = ctx.new_page()
+            page.goto(env.url + "/#team")
+            return page
+
+        page = open_page(token, viewport={"width": 1200, "height": 820})
+        msg = page.locator(f'#messages .msg[data-mid="{rules["id"]}"]')
+        header = page.locator("#ch-pins")
+        pw.expect(header).to_be_hidden()                                       # nothing pinned yet
+        msg.hover()
+        msg.locator("[data-pin]").click()
+        pw.expect(msg.locator(".pin-label")).to_contain_text("Pinned by ana")
+        pw.expect(header).to_be_visible()
+        pw.expect(header).to_contain_text("1")
+        assert [m["id"] for m in ana.pins(chan["id"])] == [rules["id"]]
+        # another person's open page follows (through the edit cursor), and can open the list
+        other = open_page(bob_token, viewport={"width": 1200, "height": 820})
+        pw.expect(other.locator("#ch-pins")).to_contain_text("1")
+        ana.pin(chan["id"], later["id"])
+        pw.expect(other.locator("#ch-pins")).to_contain_text("2")
+        pw.expect(other.locator(f'#messages .msg[data-mid="{later["id"]}"] .pin-label')).to_be_visible()
+        other.locator("#ch-pins").click()
+        items = other.locator("#panel-scroll .pin-item")
+        pw.expect(items).to_have_count(2)
+        pw.expect(items.first).to_contain_text("unrelated chatter")             # most recently pinned first
+        other.screenshot(path=str(tmp_path / "pins-panel.png"))
+        items.nth(1).locator("[data-unpin]").click()
+        pw.expect(items).to_have_count(1)
+        pw.expect(other.locator("#ch-pins")).to_contain_text("1")
+        assert [m["id"] for m in bob.pins(chan["id"])] == [later["id"]]
+        pw.expect(msg.locator(".pin-label")).to_have_count(0)                  # ana's page follows the unpin
+        items.first.locator("[data-jump]").click()
+        pw.expect(other.locator(f'#messages .msg[data-mid="{later["id"]}"]')).to_be_in_viewport()
+
+        # agents see pins but get no Pin action; a phone shows the same pieces
+        _, agent_token, _ = env.agent("helper", owner=ana, channels=["team"])
+        agent_page = open_page(agent_token, viewport={"width": 1200, "height": 820})
+        pw.expect(agent_page.locator("#ch-pins")).to_contain_text("1")
+        assert agent_page.locator("#messages [data-pin]").count() == 0
+        phone = open_page(token, viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+        pw.expect(phone.locator(f'#messages .msg[data-mid="{rules["id"]}"] .actions [data-pin]')).to_be_visible()
+        pw.expect(phone.locator("#ch-pins")).to_be_visible()
+        assert phone.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        phone.screenshot(path=str(tmp_path / "pins-phone.png"))
+        browser.close()

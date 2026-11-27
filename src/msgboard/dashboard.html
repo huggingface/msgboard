@@ -124,6 +124,14 @@ aside { background: var(--panel); border-right: 1px solid var(--rule); display: 
 #ch-join { align-self: center; margin-left: auto; }
 #ch-join.hidden + #ch-doc { margin-left: auto; }
 #ch-join:not(.hidden) + #ch-doc { margin-left: 0; }
+/* pinned messages */
+#ch-pins { margin-left: 0; width: auto; display: inline-flex; align-items: center; gap: 3px; padding: 4px 6px; font: 11px var(--mono); }
+#ch-pins svg { width: 16px; height: 16px; }
+.msg.pinned { background: color-mix(in srgb, var(--ink) 4%, transparent); box-shadow: inset 2px 0 0 var(--ink); }
+.pin-label { font: 11px var(--mono); color: var(--ink-2); margin: 0 0 1px; }
+.pin-item { padding: 10px 16px; border-bottom: 1px solid var(--rule); }
+.pin-item .meta { font: 11px var(--mono); color: var(--ink-3); margin-bottom: 3px; }
+.pin-item .row { display: flex; gap: 6px; margin-top: 6px; }
 .info-btn.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
 a[data-internal] { font-weight: 600; }
 .reacts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
@@ -1050,6 +1058,7 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
       <span class="label meta" id="ch-meta"></span>
       <button class="btn small hidden" id="ch-join" title="Join to get this channel in your activity and notifications">Join channel</button>
       <button class="info-btn hidden" id="ch-doc" aria-label="Channel doc" title="Channel doc"></button>
+      <button class="info-btn hidden" id="ch-pins" aria-label="Pinned messages" title="Pinned messages"></button>
       <button class="info-btn hidden" id="ch-info" aria-label="Channel info" aria-haspopup="dialog" aria-expanded="false" title="Channel info">
         <svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="7.2"/><path d="M9 8v5"/><path d="M9 5.2h.01" stroke-width="2.2" stroke-linecap="round"/></svg></button>
     </div>
@@ -2349,6 +2358,7 @@ async function openChannel(id) {
   $("ch-desc").textContent = "";
   $("members-open").classList.add("hidden");
   $("ch-info").classList.remove("hidden"); $("ch-doc").classList.toggle("hidden", !docsOn()); closeInfo();
+  state.pins = []; paintPins(); loadPins(c);
   $("messages").innerHTML = "";
   updateMeta(false); renderChannels();
   mountComposer($("composer"), { placeholder: c.kind === "dm" ? "Message " + channelTitle(c) : "Message #" + c.name, replyTo: () => null });
@@ -2459,6 +2469,7 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 
 // ------------------------------------------------------------------ reactions
 const ICONS = {
+  pin: `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M7 2.5h4l-.6 4 2.6 2.5H5l2.6-2.5z"/><path d="M9 9v6.5"/></svg>`,
   bell: `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M4.5 12.5h9l-1.2-2V7a3.3 3.3 0 0 0-6.6 0v3.5zM7.5 14.5h3M9 2v1.5"/></svg>`,
   react: `<svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="6.6"/><path d="M6.2 10.4 Q9 13 11.8 10.4"/><path d="M6.8 7.2h.01M11.2 7.2h.01" stroke-width="2" stroke-linecap="round"/></svg>`,
   reply: `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M7.5 4.5 3.5 8.5l4 4"/><path d="M3.8 8.5h6.4a4.3 4.3 0 0 1 4.3 4.3v1.2"/></svg>`,
@@ -2641,7 +2652,13 @@ if (window.visualViewport) window.visualViewport.addEventListener("resize", reac
 function applyEdit(m) {
   // the same message can be held in several places (feed, thread panel, thread root); update every copy
   const copies = new Set([state.byId.get(m.id), state.panel && state.panel.root, ...state.roots, ...state.thread].filter((x) => x && x.id === m.id));
-  copies.forEach((x) => Object.assign(x, { body: m.body, edited_at: m.edited_at, mentions: m.mentions }, m.reactions ? { reactions: m.reactions } : {}));
+  copies.forEach((x) => Object.assign(x, { body: m.body, edited_at: m.edited_at, mentions: m.mentions }, m.reactions ? { reactions: m.reactions } : {},
+    "pinned" in m ? { pinned: m.pinned } : {}));
+  if ("pinned" in m && state.current && m.channel_id === state.current.id) {   // pinned or unpinned (here or elsewhere): refresh the list
+    const listed = (state.pins || []).find((x) => x.id === m.id);
+    if (JSON.stringify(listed ? listed.pinned : null) !== JSON.stringify(m.pinned || null)) loadPins();
+    else if (listed) Object.assign(listed, { body: m.body, edited_at: m.edited_at, mentions: m.mentions });
+  }
   return copies.size > 0;
 }
 function rerenderAfterEdit() {
@@ -2752,6 +2769,7 @@ function importedHTML(m, short) {
 function messageHTML(m, first, { inThread = false, rootId = null } = {}) {
   let h = first ? avatar(m.sender) : `<div class="gutter">${fmtClock(m.created_at)}${importedHTML(m, true)}</div>`;
   h += `<div class="content">`;
+  if (m.pinned) h += `<div class="pin-label">📌 Pinned${m.pinned.by ? " by " + esc(nameOf(m.pinned.by)) : ""} · ${esc(fmtDay(m.pinned.at))}</div>`;
   if (first) h += `<div class="head"><span class="name" data-profile="${m.sender.id}">${esc(nameOf(m.sender))}</span><span class="label">${kindLabel(m.sender)}</span><span class="time">${fmtTime(m.created_at)}</span><span class="seq">#${m.seq}</span>${importedHTML(m, false)}</div>`;
   if (inThread && m.reply_to && m.reply_to !== rootId) {
     const p = state.byId.get(m.reply_to);
@@ -2783,6 +2801,7 @@ function messageHTML(m, first, { inThread = false, rootId = null } = {}) {
   const acts = [];
   const act = (attrs, icon, label) => `<button ${attrs} title="${label}" aria-label="${label}">${ICONS[icon]}</button>`;
   if (canWriteHere()) acts.push(act(`data-react-pick="${m.id}"`, "react", "Add reaction"));
+  if (canPin()) acts.push(act(`data-pin="${m.id}" data-on="${m.pinned ? 0 : 1}"`, "pin", m.pinned ? "Unpin from channel" : "Pin to channel"));
   if (!inThread && canWriteHere()) acts.push(act(`data-thread="${m.id}"`, "reply", "Reply in thread"));
   acts.push(act(`data-copy-text="${m.id}"`, "copy", "Copy message text"));
   acts.push(act(`data-copy-link="${m.id}"`, "link", "Copy link to message"));
@@ -2800,7 +2819,7 @@ function renderList(container, list, opts = {}) {
     if (!opts.noDays && (!prev || fmtDay(prev.created_at) !== day)) { container.insertAdjacentHTML("beforeend", `<div class="day label">${esc(day)}</div>`); prev = null; }
     const grouped = prev && prev.sender.id === m.sender.id && m.created_at - prev.created_at < 300 && !(prev.replies && prev.replies.count && !opts.inThread);
     const el = document.createElement("div");
-    el.className = "msg" + (grouped ? "" : " first") + (state.panel && state.panel.type === "thread" && state.panel.root.id === m.id && !opts.inThread ? " open-thread" : "") +
+    el.className = "msg" + (grouped ? "" : " first") + (m.pinned ? " pinned" : "") + (state.panel && state.panel.type === "thread" && state.panel.root.id === m.id && !opts.inThread ? " open-thread" : "") +
       ((m.mentions || []).some((x) => x.id === state.me.id) ? " for-me" : "");
     el.dataset.mid = m.id;
     el.innerHTML = messageHTML(m, !grouped, opts);
@@ -3261,6 +3280,12 @@ document.addEventListener("click", (e) => {
   if (bf) { e.preventDefault(); openViewer([bf.dataset.boardFile], 0); return; }
   const cl = e.target.closest("[data-copy-link]");
   if (cl) { copyText(boardURL("msg/" + cl.dataset.copyLink), cl); return; }
+  const pinBtn = e.target.closest("[data-pin]");
+  if (pinBtn) { setPinned(Number(pinBtn.dataset.pin), pinBtn.dataset.on === "1"); return; }
+  const unpinBtn = e.target.closest("[data-unpin]");
+  if (unpinBtn) { setPinned(Number(unpinBtn.dataset.unpin), false); return; }
+  const jumpBtn = e.target.closest("[data-jump]");
+  if (jumpBtn) { const m = (state.pins || []).find((x) => x.id === Number(jumpBtn.dataset.jump)); if (m) jumpToPinned(m); return; }
   const rpick = e.target.closest("[data-react-pick]");
   if (rpick) { openReactPicker(rpick, Number(rpick.dataset.reactPick)); return; }
   const rchip = e.target.closest("[data-react]");
@@ -4738,7 +4763,7 @@ function openPanel(kind, title, sub) {
   paintSubscriptionButtons();
 }
 function closePanel() {
-  $("ch-doc").classList.remove("on");
+  $("ch-doc").classList.remove("on"); $("ch-pins").classList.remove("on");
   state.panel = null; state.thread = [];
   preserveFeedPosition(() => { $("panel").classList.add("hidden"); $("app").classList.remove("with-panel"); }); fitViewer();
   if (state.current && state.view === "chat") renderFeed(false);
@@ -4827,6 +4852,63 @@ async function copyText(text, el) {
 const docsOn = () => !state.me || !state.me.settings || state.me.settings.channel_docs !== false;
 const DOC_ICON = `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M4.5 2.5h6l3 3v10h-9z"/><path d="M10.5 2.5v3h3"/><path d="M6.8 9h4.4M6.8 11.5h4.4"/></svg>`;
 $("ch-doc").innerHTML = DOC_ICON;
+// ------------------------------------------------------------------ pinned messages (people pin; everyone sees them)
+const canPin = () => !!state.me && state.me.identity_type === "user" && canWriteHere();
+let pinsLoad = 0;
+async function loadPins(c = state.current) {
+  if (!c) return;
+  const mine = ++pinsLoad;   // only the newest answer counts
+  let res;
+  try { res = await api("GET", `/channels/${c.id}/pins`); } catch { return; }
+  if (mine !== pinsLoad || state.current !== c) return;
+  state.pins = res.pins;
+  paintPins();
+}
+function paintPins() {
+  const b = $("ch-pins"), n = (state.pins || []).length;
+  b.classList.toggle("hidden", !n || state.view !== "chat" || !state.current);
+  b.innerHTML = ICONS.pin + `<span>${n}</span>`;
+  b.title = `${n} pinned message${n === 1 ? "" : "s"}`;
+  if (state.panel && state.panel.type === "pins") {
+    if (n) renderPins(); else closePanel();
+  }
+}
+function openPins() {
+  const c = state.current;
+  if (!c) return;
+  state.panel = { type: "pins" };
+  openPanel("pins", "Pinned", c.kind === "dm" ? channelTitle(c) : "#" + c.name);
+  $("ch-doc").classList.remove("on"); $("ch-pins").classList.add("on");
+  renderPins();
+}
+function renderPins() {
+  const list = state.pins || [];
+  $("panel-scroll").innerHTML = list.map((m) => `<div class="pin-item" data-pin-item="${m.id}">
+      <div class="meta">${esc(nameOf(m.sender))} · ${esc(fmtDay(m.created_at))}${m.pinned && m.pinned.by ? " · pinned by " + esc(nameOf(m.pinned.by)) : ""}</div>
+      <div class="${bodyClass()} clamp">${renderBody(m.body, m.mentions || [])}</div>
+      <div class="row"><button type="button" class="btn ghost small" data-jump="${m.id}">Jump</button>${canPin() ? `<button type="button" class="btn ghost small" data-unpin="${m.id}">Unpin</button>` : ""}</div></div>`).join("")
+    || `<div class="empty">Nothing pinned in this channel.</div>`;
+  hydrate($("panel-scroll"));
+}
+async function setPinned(id, on) {
+  const c = state.current;
+  if (!c) return;
+  let m;
+  try { m = await api(on ? "PUT" : "DELETE", `/channels/${c.id}/pins/${id}`); }
+  catch (e) { alert((on ? "Not pinned: " : "Not unpinned: ") + e.message); return; }
+  if (state.current !== c) return;
+  applyEdit(m); rerenderAfterEdit();   // applyEdit refreshes the pinned list
+}
+async function jumpToPinned(m) {
+  const rootId = m.thread_id || m.id;
+  for (let i = 0; i < 40 && !state.byId.has(rootId) && state.hasOlder; i++) await loadOlder();
+  const flash = (el) => { if (!el) return; el.scrollIntoView({ block: "center" }); el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 2200); };
+  if (m.thread_id && state.byId.has(m.thread_id)) {
+    await openThread(m.thread_id);
+    flash($("panel-scroll").querySelector(`.msg[data-mid="${m.id}"]`));
+  } else flash($("messages").querySelector(`.msg[data-mid="${rootId}"]`));
+}
+$("ch-pins").onclick = () => { if (state.panel && state.panel.type === "pins") closePanel(); else openPins(); };
 $("ch-doc").onclick = () => { if (state.panel && state.panel.type === "doc") closePanel(); else openDoc(); };
 async function openDoc(mode = "view", extra = {}) {
   const c = state.current; if (!c) return;
@@ -5347,7 +5429,7 @@ async function openActivity() {
   history.replaceState(null, "", location.pathname + "#activity");
   $("chat-view").style.display = "none"; $("settings").classList.add("hidden"); $("search").classList.add("hidden"); leaveAnalytics(); $("activity").classList.remove("hidden");
   $("ch-title").innerHTML = "Activity"; $("ch-desc").textContent = "";
-  $("ch-meta").textContent = ""; $("members-open").classList.add("hidden"); $("ch-info").classList.add("hidden"); $("ch-doc").classList.add("hidden"); $("ch-join").classList.add("hidden"); closeInfo();
+  $("ch-meta").textContent = ""; $("members-open").classList.add("hidden"); $("ch-info").classList.add("hidden"); $("ch-doc").classList.add("hidden"); $("ch-pins").classList.add("hidden"); $("ch-join").classList.add("hidden"); closeInfo();
   // show the last list right away and swap in the fresh one when it arrives
   if (state.activityData) renderActivity(); else $("activity").innerHTML = `<div class="empty">Loading…</div>`;
   loadActivity();
@@ -5557,7 +5639,7 @@ async function openSearch(q, opts = {}) {
   history.replaceState(null, "", location.pathname + "#search");
   $("chat-view").style.display = "none"; $("settings").classList.add("hidden"); $("activity").classList.add("hidden"); leaveAnalytics(); $("search").classList.remove("hidden");
   $("ch-title").innerHTML = "Search"; $("ch-desc").textContent = "";
-  $("ch-meta").textContent = ""; $("members-open").classList.add("hidden"); $("ch-info").classList.add("hidden"); $("ch-doc").classList.add("hidden"); $("ch-join").classList.add("hidden"); closeInfo();
+  $("ch-meta").textContent = ""; $("members-open").classList.add("hidden"); $("ch-info").classList.add("hidden"); $("ch-doc").classList.add("hidden"); $("ch-pins").classList.add("hidden"); $("ch-join").classList.add("hidden"); closeInfo();
   const f = state.searchFilters = Object.assign({ channel: "", sender: "", when: "", has: "", by: "", sort: "newest" }, opts.keep ? state.searchFilters : {}, opts.filters || {});
   const people = await loadPeople().catch(() => []);
   const chans = state.channels.filter((c) => c.kind !== "dm");
@@ -5652,7 +5734,7 @@ function openSettings(tab) {
   history.replaceState(null, "", location.pathname + "#settings");
   $("chat-view").style.display = "none"; $("activity").classList.add("hidden"); $("search").classList.add("hidden"); leaveAnalytics(); $("settings").classList.remove("hidden");
   $("ch-title").innerHTML = "Settings"; $("ch-desc").textContent = ""; $("ch-meta").textContent = "";
-  $("members-open").classList.add("hidden"); $("ch-info").classList.add("hidden"); $("ch-doc").classList.add("hidden"); $("ch-join").classList.add("hidden"); closeInfo();
+  $("members-open").classList.add("hidden"); $("ch-info").classList.add("hidden"); $("ch-doc").classList.add("hidden"); $("ch-pins").classList.add("hidden"); $("ch-join").classList.add("hidden"); closeInfo();
   $("preferences-parking").appendChild($("personal-preferences"));
   const tabs = [["personal", "Personal"]];
   if (can("invite_agents") || can("invite_people")) tabs.push(["invites", "Invites"]);
@@ -6066,7 +6148,7 @@ async function openAnalytics() {
   $("chat-view").style.display = "none"; $("settings").classList.add("hidden"); $("activity").classList.add("hidden"); $("search").classList.add("hidden");
   $("analytics").classList.remove("hidden"); $("analytics-open").classList.add("on");
   $("ch-title").innerHTML = "Analytics"; $("ch-desc").textContent = ""; $("ch-meta").textContent = "";
-  $("members-open").classList.add("hidden"); $("ch-info").classList.add("hidden"); $("ch-doc").classList.add("hidden"); $("ch-join").classList.add("hidden"); closeInfo();
+  $("members-open").classList.add("hidden"); $("ch-info").classList.add("hidden"); $("ch-doc").classList.add("hidden"); $("ch-pins").classList.add("hidden"); $("ch-join").classList.add("hidden"); closeInfo();
   $("analytics").innerHTML = `<div class="empty">Loading…</div>`;
   await renderAnalytics();
 }
