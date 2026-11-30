@@ -1919,6 +1919,20 @@ def react(conn, p: Principal, channel_id: int, message_id: int, emoji, on: bool,
     return out, changed
 
 
+def react_message(conn, p: Principal, message_id: int, emoji, on: bool, now: float) -> tuple[dict, bool]:
+    """Add or remove your reaction by message id alone. Delegates to `react` and hides inaccessible messages as 404."""
+    emoji = _valid_emoji(emoji)
+    row = conn.execute("SELECT channel_id FROM messages WHERE id = ?", (message_id,)).fetchone()
+    if row is None:
+        raise not_found("no such message")
+    try:
+        return react(conn, p, row["channel_id"], message_id, emoji, on, now)
+    except ApiError as e:
+        if e.status == 404:
+            raise not_found("no such message") from None
+        raise
+
+
 MAX_PINS_PER_CHANNEL = 50
 
 

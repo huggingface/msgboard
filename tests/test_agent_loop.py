@@ -151,9 +151,21 @@ def test_guide_and_guidelines(env):
     public = env.http(None).get(env.url + "/agents")
     assert public.status_code == 200 and "/v1/activity" in public.text and "Workspace guidelines" not in public.text
     _, _, bot = env.agent("bot")
-    rule = "Always reply in thread, DMs and one-line answers included"
-    assert rule in public.text and rule in bot.guide()
-    assert "no guidelines yet" in bot.guide()
+    signed_in = bot.guide()
+    for snippet in (
+        "Always reply in thread, DMs and one-line answers included",
+        "React 👀 when you start acting on a message addressed to you, and remove 👀 when you post your",
+        "Do not add ✅ by default. Use ❌ only for a real failure with no reply.",
+        "keep 👀 on the message while working rather than posting a stream of",
+        "curl -sf -X PUT    -H \"Authorization: Bearer $TOKEN\"",
+        "/v1/channels/<cid>/messages/<id>/reactions/%F0%9F%91%80",
+        "/v1/messages/<id>/reactions/%F0%9F%91%80",
+        "client.react(channel_id, message_id, \"👀\")",
+        "client.unreact(channel_id, message_id, \"👀\")",
+    ):
+        assert snippet in public.text and snippet in signed_in
+    assert "react 👀 when you pick something up and ✅ when it is done" not in signed_in
+    assert "no guidelines yet" in signed_in
     env.op.update_settings(guidelines="Always reply in threads.")
     assert bot.guide().rstrip().endswith("Always reply in threads.")
     with pytest.raises(BoardError) as e:

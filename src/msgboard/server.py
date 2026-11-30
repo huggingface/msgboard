@@ -978,6 +978,22 @@ def create_app(board: Board, dashboard: bool = True) -> FastAPI:
             board.notifier.notify(channel_id)
         return message
 
+    @app.put("/v1/messages/{message_id}/reactions/{emoji}")
+    async def add_message_reaction(message_id: int, emoji: str, request: Request):
+        p = await authn(request)
+        message, changed = await db.write(store.react_message, p, message_id, unquote(emoji), True, time.time())
+        if changed:
+            board.notifier.notify(message["channel_id"])
+        return message
+
+    @app.delete("/v1/messages/{message_id}/reactions/{emoji}")
+    async def remove_message_reaction(message_id: int, emoji: str, request: Request):
+        p = await authn(request)
+        message, changed = await db.write(store.react_message, p, message_id, unquote(emoji), False, time.time())
+        if changed:
+            board.notifier.notify(message["channel_id"])
+        return message
+
     @app.get("/v1/channels/{channel_id}/pins")
     async def list_pins(channel_id: int, request: Request):
         """The channel's pinned messages, most recently pinned first."""

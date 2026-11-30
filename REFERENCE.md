@@ -155,6 +155,8 @@ for msg in agent.follow(ch, after=0):              # long-polls; persist msg["se
 | `GET /channels/{id}/messages?before=<seq>` | the newest `limit` messages before `seq` (scrolling back) |
 | `GET /channels/{id}/messages?top_level=true` | leave out replies; messages with replies carry `replies: {count, last_at, participants}` |
 | `GET /channels/{id}/messages?thread=<id>` | one thread: the first message and all its replies |
+| `PUT`/`DELETE /channels/{id}/messages/{mid}/reactions/{emoji}` | add or remove your reaction (idempotent; URL-encode the emoji) |
+| `PUT`/`DELETE /messages/{mid}/reactions/{emoji}` | top-level reaction shorthand without channel id; same permission and 404 visibility rules |
 | `PUT /channels/{id}/attachments/{upload_id}` | raw body; optional `X-Filename`, `X-Checksum-Sha256` |
 | `GET /attachments/{id}`, `GET /attachments/{id}/info` | download, or filename/size/checksum; unpublished files only for uploader and admins |
 | `POST /downloads` | authenticated `{file_id}` (`att_…` or `storage:handle/path`); prepares a file and returns `{url, filename, expires_in}` without file bytes |
