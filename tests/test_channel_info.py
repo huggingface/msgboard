@@ -120,6 +120,7 @@ def test_member_flag_and_show_private_preference(env):
     assert http.put("/me/prefs", json={"show_private": False}).json() == {}
     assert http.put("/me/prefs", json={"tab_color": "#2563eb"}).json() == {"tab_color": "#2563eb"}
     assert http.put("/me/prefs", json={"tab_color": "blue"}).status_code == 400
+    assert http.put("/me/prefs", json={"tab_color": "#123456"}).status_code == 400   # only the offered colours
     assert http.put("/me/prefs", json={"tab_color": None}).json() == {}
     assert pub["id"] in seen
 

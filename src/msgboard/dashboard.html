@@ -2208,7 +2208,9 @@ function renderTabColors() {
 $("tab-colors").addEventListener("click", (e) => {
   const b = e.target.closest("[data-tab-color]"); if (!b) return;
   const c = b.dataset.tabColor === TAB_COLORS[0] ? null : b.dataset.tabColor;
-  saveSidebarPrefs({ tab_color: c }); renderTabColors(); applyTabColor(c);
+  renderTabColors(); applyTabColor(c);
+  // if the save fails the preference goes back to the saved colour: show that one again
+  saveSidebarPrefs({ tab_color: c }).then(() => { if ($("tab-colors").isConnected) renderTabColors(); applyTabColor(state.me.prefs && state.me.prefs.tab_color); });
 });
 
 // Personal sidebar layout uses the existing account preferences endpoint.

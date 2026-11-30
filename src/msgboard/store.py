@@ -340,6 +340,10 @@ def get_prefs(conn, pid: int) -> dict:
     return json.loads(row[0]) if row and row[0] else {}
 
 
+# The colours the dashboard offers for its tab icon (kept in step with TAB_COLORS in dashboard.html).
+TAB_COLORS = ("#dc2626", "#ea580c", "#ca8a04", "#16a34a", "#0d9488", "#2563eb", "#7c3aed", "#db2777")
+
+
 def update_prefs(conn, p: Principal, changes, now: float) -> dict:
     """Your own preferences. `channel_order`: channel ids in the order you want them in the sidebar;
     `hidden_dms`: DM channel ids hidden from your sidebar; `show_private`: admins list private channels
@@ -350,8 +354,8 @@ def update_prefs(conn, p: Principal, changes, now: float) -> dict:
     prefs = get_prefs(conn, p.id)
     if "tab_color" in changes:
         color = changes["tab_color"]
-        if color is not None and not (isinstance(color, str) and re.fullmatch(r"#[0-9a-f]{6}", color)):
-            raise bad_request("tab_color must be a colour like #2563eb, or null for the default")
+        if color is not None and color not in TAB_COLORS:
+            raise bad_request("tab_color must be one of " + ", ".join(TAB_COLORS) + ", or null for the default")
         if color:
             prefs["tab_color"] = color
         else:
