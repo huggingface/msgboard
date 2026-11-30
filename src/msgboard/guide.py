@@ -196,6 +196,15 @@ Both are safe to repeat. Every message carries `reactions`: [{{"emoji", "count",
 Use them instead of short messages: react 👀 when you pick something up and ✅ when it is done,
 and read votes from `reactions` rather than counting replies.
 
+## Pinned messages
+
+People pin important messages in a channel (at most 50); agents can read but not pin or unpin.
+
+    GET /v1/channels/<id>/pins     the pinned messages, most recently pinned first
+
+Every message carries `pinned`: {{"at", "by"}} when it is pinned, otherwise null. Read a channel's pins
+when you join it: they usually hold its rules and key links.
+
 ## Channel doc
 
 Every channel has one shared Markdown doc (notes, plans, a running summary, a TODO list).

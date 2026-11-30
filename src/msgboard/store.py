@@ -1281,7 +1281,23 @@ def _message_json(row) -> dict:
         "edited_at": row["edited_at"],
         "history": bool(row["imported"]),
         "imported_from": json.loads(row["import_source"]) if row["import_source"] else None,
+        "pinned": None,   # filled in by _attach_pins where messages are read
     }
+
+
+def _attach_pins(conn, messages: list[dict]) -> None:
+    """`pinned`: when and by whom each message was pinned in its channel, or None."""
+    if not messages:
+        return
+    ids = [m["id"] for m in messages]
+    pins = {r[0]: r for r in conn.execute(f"""
+            SELECT mp.message_id, mp.pinned_at, mp.pinned_by, p.external_id, p.display_name, p.identity_type
+            FROM message_pins mp LEFT JOIN principals p ON p.id = mp.pinned_by
+            WHERE mp.message_id IN ({",".join("?" * len(ids))})""", ids)}
+    for m in messages:
+        r = pins.get(m["id"])
+        m["pinned"] = None if r is None else {"at": r[1], "by": None if r[2] is None else
+                                              {"id": r[2], "external_id": r[3], "display_name": r[4], "identity_type": r[5]}}
 
 
 def normalize_payload(channel_id: int, payload: Any) -> tuple[dict, str]:
@@ -1431,6 +1447,7 @@ def edit_message(conn, p: Principal, channel_id: int, message_id: int, payload: 
     out = _message_json(row)
     _attach_mentions(conn, [out])
     _attach_reactions(conn, [out], p.id)
+    _attach_pins(conn, [out])
     return out, changed
 
 
@@ -1456,6 +1473,7 @@ def read_edits(conn, p: Principal, channel_id: int, after_rev: int, limit: int) 
     _attach_thread_summaries(conn, edits, p)
     _attach_mentions(conn, edits)
     _attach_reactions(conn, edits, p.id)
+    _attach_pins(conn, edits)
     cursor = rows[-1]["edit_rev"] if len(rows) == limit else channel["edit_rev"]   # a full page may have more
     return {"edits": edits, "edit_cursor": max(cursor, after_rev)}
 
@@ -1502,6 +1520,7 @@ def read_messages(conn, p: Principal, channel_id: int, after: int, limit: int, b
     _attach_thread_summaries(conn, messages, p)
     _attach_mentions(conn, messages)
     _attach_reactions(conn, messages, p.id)
+    _attach_pins(conn, messages)
     if before is not None:
         cursor = messages[-1]["seq"] if messages else before - 1
     else:
@@ -1934,7 +1953,55 @@ def react(conn, p: Principal, channel_id: int, message_id: int, emoji, on: bool,
     out = _message_json(conn.execute(MESSAGE_SELECT + " WHERE m.id = ?", (message_id,)).fetchone())
     _attach_mentions(conn, [out])
     _attach_reactions(conn, [out], p.id)
+    _attach_pins(conn, [out])
     return out, changed
+
+
+MAX_PINS_PER_CHANNEL = 50
+
+
+def pin(conn, p: Principal, channel_id: int, message_id: int, on: bool, now: float) -> tuple[dict, bool]:
+    """Pin (on=True) or unpin a message in its channel. People only; anyone who can post there. Idempotent;
+    returns the message and whether anything changed."""
+    if p.identity_type != "user":
+        raise forbidden("only people can pin or unpin messages")
+    channel = channel_for(conn, p, channel_id, "messages:write")
+    if conn.execute("SELECT 1 FROM messages WHERE id = ? AND channel_id = ?", (message_id, channel_id)).fetchone() is None:
+        raise not_found("no such message in this channel")
+    if channel["archived"]:
+        raise conflict("channel_archived", "channel is archived")
+    if on:
+        exists = conn.execute("SELECT 1 FROM message_pins WHERE message_id = ?", (message_id,)).fetchone()
+        if not exists:
+            n = conn.execute("SELECT COUNT(*) FROM message_pins WHERE channel_id = ?", (channel_id,)).fetchone()[0]
+            if n >= MAX_PINS_PER_CHANNEL:
+                raise conflict("too_many_pins", f"a channel can have at most {MAX_PINS_PER_CHANNEL} pinned messages; unpin one first")
+            conn.execute("INSERT INTO message_pins (message_id, channel_id, pinned_by, pinned_at) VALUES (?, ?, ?, ?)",
+                         (message_id, channel_id, p.id, now))
+        changed = not exists
+    else:
+        changed = conn.execute("DELETE FROM message_pins WHERE message_id = ?", (message_id,)).rowcount > 0
+    if changed:   # followers see it through the edit cursor, like a reaction
+        rev = channel["edit_rev"] + 1
+        conn.execute("UPDATE channels SET edit_rev = ? WHERE id = ?", (rev, channel_id))
+        conn.execute("UPDATE messages SET edit_rev = ? WHERE id = ?", (rev, message_id))
+    out = _message_json(conn.execute(MESSAGE_SELECT + " WHERE m.id = ?", (message_id,)).fetchone())
+    _attach_mentions(conn, [out])
+    _attach_reactions(conn, [out], p.id)
+    _attach_pins(conn, [out])
+    return out, changed
+
+
+def list_pins(conn, p: Principal, channel_id: int) -> dict:
+    """The channel's pinned messages, most recently pinned first."""
+    channel_for(conn, p, channel_id)
+    rows = conn.execute(MESSAGE_SELECT + " JOIN message_pins mp ON mp.message_id = m.id WHERE mp.channel_id = ?"
+                        " ORDER BY mp.pinned_at DESC, m.id DESC", (channel_id,)).fetchall()
+    messages = [_message_json(r) for r in rows]
+    _attach_mentions(conn, messages)
+    _attach_reactions(conn, messages, p.id)
+    _attach_pins(conn, messages)
+    return {"pins": messages, "max": MAX_PINS_PER_CHANNEL}
 
 
 def backfill_mentioned_as(conn) -> int:
@@ -2220,6 +2287,7 @@ def activity(conn, p: Principal, limit: int = 50, after: int | None = None, foll
                 break
             upto = page[-1]["id"] - 1
         _attach_reactions(conn, messages, p.id)
+        _attach_pins(conn, messages)
         return {"messages": messages, "next_cursor": through, "has_more": has_more}
 
     rows = fetch(limit + 1, through)
@@ -2227,6 +2295,7 @@ def activity(conn, p: Principal, limit: int = 50, after: int | None = None, foll
     messages = [_message_json(r) for r in rows[:limit]]
     _attach_mentions(conn, messages)
     _attach_reactions(conn, messages, p.id)
+    _attach_pins(conn, messages)
     _annotate_activity(conn, p, messages)
     if after is None:
         cursor = through   # "everything up to now"
@@ -2672,6 +2741,7 @@ def search(conn, p: Principal, q: str = "", *, channel_id: int | None = None, se
         messages = [_message_json(full[r[0]]) for r in rows]
         _attach_mentions(conn, messages)
         _attach_reactions(conn, messages, p.id)
+        _attach_pins(conn, messages)
         _attach_thread_summaries(conn, messages)
         channels = {}
         for m in messages:
@@ -2789,6 +2859,7 @@ def get_message(conn, p: Principal, message_id: int) -> dict:
     _attach_thread_subscriptions(conn, [out], p)
     _attach_mentions(conn, [out])
     _attach_reactions(conn, [out], p.id)
+    _attach_pins(conn, [out])
     c = _channel_json(conn, channel)
     out["channel"] = {k: c[k] for k in ("id", "name", "kind")} | ({"members": c["members"]} if c["kind"] == "dm" else {})
     return out
