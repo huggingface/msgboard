@@ -513,6 +513,7 @@ button.fchip:hover { border-color: var(--ink); }
 .actions [data-more] { font: 15px/1 var(--sans); min-width: 30px; }
 .actions .more-menu { display: none; position: absolute; top: calc(100% + 4px); right: -1px; z-index: 9; min-width: 220px; background: var(--bg); border: 1px solid var(--ink); padding: 4px 0; box-shadow: 4px 4px 0 var(--rule); }
 .actions .more-wrap.open .more-menu { display: block; }
+.actions .more-menu.up { top: auto; bottom: calc(100% + 4px); }
 .actions .more-wrap.open [data-more] { background: var(--ink); color: var(--bg); }
 .actions .more-menu button { display: flex; gap: 10px; align-items: center; justify-content: flex-start; width: 100%; padding: 7px 14px; border: 0; font: 13px var(--sans); color: var(--ink); text-align: left; }
 .actions .more-menu button:hover, .actions .more-menu button:focus-visible { background: var(--ink); color: var(--bg); outline: none; }
@@ -2668,7 +2669,10 @@ function applyEdit(m) {
   if ("pinned" in m && state.current && m.channel_id === state.current.id) {   // pinned or unpinned (here or elsewhere): refresh the list
     const listed = (state.pins || []).find((x) => x.id === m.id);
     if (JSON.stringify(listed ? listed.pinned : null) !== JSON.stringify(m.pinned || null)) loadPins();
-    else if (listed) Object.assign(listed, { body: m.body, edited_at: m.edited_at, mentions: m.mentions });
+    else if (listed) {
+      Object.assign(listed, { body: m.body, edited_at: m.edited_at, mentions: m.mentions });
+      if (state.panel && state.panel.type === "pins") renderPins();
+    }
   }
   return copies.size > 0;
 }
@@ -2746,6 +2750,7 @@ async function deleteMessage(id) {
   try { out = await api("DELETE", `/channels/${c.id}/messages/${id}`); } catch (e) { alert("Not deleted: " + e.message); return; }
   const gone = new Set(out.deleted);
   gone.forEach((x) => state.byId.delete(x));
+  if ((state.pins || []).some((x) => gone.has(x.id))) { state.pins = state.pins.filter((x) => !gone.has(x.id)); paintPins(); loadPins(); }
   state.roots = state.roots.filter((x) => !gone.has(x.id));
   if (state.panel && state.panel.type === "thread") {
     if (gone.has(state.panel.root.id)) closePanel();
@@ -4888,8 +4893,17 @@ function toggleMoreMenu(wrap, byKeyboard) {
   wrap.classList.toggle("open", open);
   wrap.querySelector("[data-more]").setAttribute("aria-expanded", String(open));
   const menu = wrap.querySelector(".more-menu");
-  if (open) { menu.setAttribute("role", "menu"); if (byKeyboard) menu.querySelector("button:not(:disabled)")?.focus(); }
-  else menu.removeAttribute("role");
+  if (open) {
+    menu.setAttribute("role", "menu");
+    // the feed (or the screen) clips below: if the menu doesn't fit under the button, it opens above when there is more room there
+    menu.classList.remove("up");
+    const box = menu.getBoundingClientRect(), btn = wrap.getBoundingClientRect();
+    const scroller = wrap.closest(".scroll, #panel-scroll"), area = scroller ? scroller.getBoundingClientRect() : { top: 0, bottom: innerHeight };
+    const vh = window.visualViewport ? window.visualViewport.height : innerHeight;
+    const bottom = Math.min(area.bottom, vh), top = Math.max(area.top, 0);
+    if (box.bottom > bottom && btn.top - top > bottom - btn.bottom) menu.classList.add("up");
+    if (byKeyboard) menu.querySelector("button:not(:disabled)")?.focus();
+  } else menu.removeAttribute("role");
 }
 document.addEventListener("pointerdown", (e) => { if (!e.target.closest(".more-wrap.open")) closeMoreMenus(); }, true);
 // choosing an action closes the menu, whichever handler runs it (some stop at their own match)
@@ -4901,7 +4915,8 @@ document.addEventListener("keydown", (e) => {
   if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key) || !wrap.contains(document.activeElement)) return;
   e.preventDefault();
   const items = [...wrap.querySelectorAll(".more-menu button:not(:disabled)")], i = items.indexOf(document.activeElement);
-  const n = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : (i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+  const n = e.key === "Home" ? 0 : e.key === "End" || (i < 0 && e.key === "ArrowUp") ? items.length - 1
+    : i < 0 ? 0 : (i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
   items[n]?.focus();
 }, true);
 // ------------------------------------------------------------------ pinned messages (people pin; everyone sees them)

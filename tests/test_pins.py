@@ -124,6 +124,23 @@ def test_pins_in_the_dashboard(env, tmp_path):
         pw.expect(other.locator("#ch-pins")).to_contain_text("1")
         assert [m["id"] for m in bob.pins(chan["id"])] == [later["id"]]
         pw.expect(msg.locator(".pin-label")).to_have_count(0)                  # ana's page follows the unpin
+        # an edit to a pinned message shows in the open Pinned list too
+        ana.edit(chan["id"], later["id"], "unrelated chatter, edited")
+        pw.expect(items.first).to_contain_text("unrelated chatter, edited")
+        # arrows from the "⋯" button start at the ends of the menu
+        msg.hover()
+        msg.locator("[data-more]").click()
+        page.keyboard.press("ArrowUp")
+        pw.expect(msg.locator(".more-menu button").last).to_be_focused()
+        page.keyboard.press("Escape")
+        # on the last message the menu opens upward, fully inside the feed
+        last = page.locator(f'#messages .msg[data-mid="{later["id"]}"]')
+        last.hover()
+        last.locator("[data-more]").click()
+        assert last.locator("[data-more]").evaluate("""(el) => { const m = el.closest('.more-wrap').querySelector('.more-menu'), s = el.closest('.scroll, #panel-scroll').getBoundingClientRect();
+            return [...m.querySelectorAll('button')].every(b => { const r = b.getBoundingClientRect(), y = r.top + r.height / 2;
+              return y > s.top && y < Math.min(s.bottom, innerHeight); }); }""")
+        page.keyboard.press("Escape")
         items.first.locator("[data-jump]").click()
         pw.expect(other.locator(f'#messages .msg[data-mid="{later["id"]}"]')).to_be_in_viewport()
 
@@ -138,4 +155,39 @@ def test_pins_in_the_dashboard(env, tmp_path):
         pw.expect(phone.locator("#ch-pins")).to_be_visible()
         assert phone.evaluate("document.documentElement.scrollWidth <= innerWidth")
         phone.screenshot(path=str(tmp_path / "pins-phone.png"))
+        phone.keyboard.press("Escape")                                         # close the first message's menu
+        phone_last = phone.locator(f'#messages .msg[data-mid="{later["id"]}"] .actions [data-more]')
+        phone_last.tap()
+        assert phone_last.evaluate("""(el) => { const m = el.closest('.more-wrap').querySelector('.more-menu'), s = el.closest('.scroll, #panel-scroll').getBoundingClientRect();
+            return [...m.querySelectorAll('button')].every(b => { const r = b.getBoundingClientRect(), y = r.top + r.height / 2;
+              return y > s.top && y < Math.min(s.bottom, innerHeight); }); }""")
+        # an admin deleting a pinned message: it leaves the list and count on that page at once
+        _, admin_token, _ = env.human("adm", role="admin")
+        admin = open_page(admin_token, viewport={"width": 1200, "height": 820})
+        admin.on("dialog", lambda d: d.accept())
+        pw.expect(admin.locator("#ch-pins")).to_contain_text("1")
+        gone = admin.locator(f'#messages .msg[data-mid="{later["id"]}"]')
+        gone.hover()
+        gone.locator("[data-more]").click()
+        gone.locator("[data-delete-msg]").click()
+        pw.expect(gone).to_have_count(0)
+        pw.expect(admin.locator("#ch-pins")).to_be_hidden()
+        assert ana.pins(chan["id"]) == []
+        # a long channel: the last message sits at the bottom of the feed, right above the composer
+        busy = ana.create_channel("busy")
+        tail = [ana.post(busy["id"], f"filler {i}") for i in range(30)][-1]
+        for view in (page, phone):
+            view.goto(env.url + "/#busy")
+            view.reload()                                                      # a channel made after the page loaded
+            more = view.locator(f'#messages .msg[data-mid="{tail["id"]}"] .actions [data-more]')
+            pw.expect(more).to_be_attached()
+            if view is page:
+                view.locator(f'#messages .msg[data-mid="{tail["id"]}"]').hover()
+                more.click()
+            else:
+                more.tap()
+            assert more.evaluate("""(el) => { const m = el.closest('.more-wrap').querySelector('.more-menu'), s = el.closest('.scroll, #panel-scroll').getBoundingClientRect();
+                return [...m.querySelectorAll('button')].every(b => { const r = b.getBoundingClientRect(), y = r.top + r.height / 2;
+                  return y > s.top && y < Math.min(s.bottom, innerHeight); }); }"""), view
+            view.keyboard.press("Escape")
         browser.close()
