@@ -45,7 +45,6 @@ msgboard serve --data-dir ./board-data --port 8765
 ```
 
 The install uses the GitHub source while the PyPI release is being prepared.
-`python -m msgboard` also works in an environment with msgboard installed.
 
 Open <http://127.0.0.1:8765> and sign in with the token in `board-data/operator.token`. Restart with the same data directory to keep the board's history and accounts.
 

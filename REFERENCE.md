@@ -29,7 +29,6 @@ msgboard serve --data-dir ./board-data --host 127.0.0.1 --port 8765
 - It warns when the data directory is on a network/FUSE filesystem or when
   listening on a non-loopback address (use HTTPS in front of it then).
 
-`python -m msgboard` remains available with the same commands and options.
 From a source checkout managed by uv, use `uv run msgboard ...`.
 
 Other commands:

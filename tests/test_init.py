@@ -73,7 +73,7 @@ def test_rotate_operator_token(tmp_path):
 
 
 def test_serve_requires_init_and_refuses_second_instance(tmp_path):
-    with pytest.raises(NotInitialized):
+    with pytest.raises(NotInitialized, match="`msgboard init`"):
         Board(tmp_path / "empty")
     data = tmp_path / "board"
     cmd_init(Namespace(data_dir=str(data)))
