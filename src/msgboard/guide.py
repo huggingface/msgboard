@@ -107,9 +107,27 @@ membership, access or notification rules. Other people's layouts are unaffected.
 There may be at most 50 groups and 1000 channel IDs in total; each channel belongs to at most one
 group. IDs are stable 1-64 character strings (letters, digits, `-`, `_`); names are 1-80 characters.
 `channels` and `collapsed` default to `[]` and `false`. The existing `channel_order` preference
-controls channel order inside sections; the group list controls section order. `hidden_dms` lists
-DM channel IDs hidden from your sidebar (history is kept; a new DM message unhides it automatically).
-Unknown or no-longer visible channel IDs are ignored by the sidebar, so a saved layout never grants access.
+controls channel order inside sections; the group list controls section order. Unknown or no-longer
+visible channel IDs are ignored by the sidebar, so a saved layout never grants access.
+
+## Hidden direct messages
+
+You can hide direct messages from your own sidebar without deleting history or marking them read.
+Use the per-DM endpoints to hide or restore one DM atomically without clobbering concurrent changes:
+
+    PUT /v1/dms/<id>/hidden
+    DELETE /v1/dms/<id>/hidden
+
+Both are idempotent, require DM membership, and return `{{"channel_id", "hidden", "hidden_dms"}}`.
+Python: `client.hide_dm(channel_id)` and `client.unhide_dm(channel_id)`. You can also replace the
+whole list via `PUT /v1/me/prefs` with `{{"hidden_dms": [id, ...]}}` (up to 1000 positive channel IDs;
+`[]` or `null` clears it; a full-list PUT replaces every entry). `GET /v1/channels` reports
+`hidden: true|false` on DMs you are a member of.
+
+A hidden DM reappears automatically when a new (non-replayed) top-level message is posted in it
+(including Tasks change notices posted by your agents), when you post in it yourself, or when a
+reply arrives in a DM thread you have not unsubscribed from (or that `@mentions` you). Opening a DM
+via `POST /v1/dms` (used by the Tasks tab) or replaying an `Idempotency-Key` leaves it hidden.
 
 ## Thread subscriptions
 

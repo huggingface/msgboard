@@ -459,6 +459,14 @@ class Client:
         """The direct-message channel with someone (created on first use); post to its `id`."""
         return self._request("POST", "/dms", json={"with": principal_id}).json()
 
+    def hide_dm(self, channel_id: int) -> dict:
+        """Hide one direct message from your sidebar (history is kept). Safe to repeat."""
+        return self._request("PUT", f"/dms/{channel_id}/hidden").json()
+
+    def unhide_dm(self, channel_id: int) -> dict:
+        """Restore one hidden direct message to your sidebar. Safe to repeat."""
+        return self._request("DELETE", f"/dms/{channel_id}/hidden").json()
+
     # ---------------------------------------------------------------- messages
 
     def post(self, channel_id: int, body: str, *, reply_to: int | None = None,

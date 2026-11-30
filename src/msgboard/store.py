@@ -402,6 +402,30 @@ def update_prefs(conn, p: Principal, changes, now: float) -> dict:
     return prefs
 
 
+def set_dm_hidden(conn, p: Principal, channel_id: int, hidden: bool, now: float) -> dict:
+    """Atomically hide or unhide one DM in p's sidebar preferences without touching other DMs."""
+    ch = channel_for(conn, p, channel_id)
+    if ch["kind"] != "dm":
+        raise bad_request("only direct messages can be hidden")
+    if not _is_channel_member(conn, channel_id, p.id):
+        raise forbidden("you can only hide direct messages you are part of")
+    prefs = get_prefs(conn, p.id)
+    cur = list(prefs.get("hidden_dms") or [])
+    if hidden:
+        if channel_id not in cur:
+            if len(cur) >= 1000:
+                raise bad_request("hidden_dms may contain at most 1000 channel ids")
+            cur.append(channel_id)
+    else:
+        cur = [cid for cid in cur if cid != channel_id]
+    if cur:
+        prefs["hidden_dms"] = cur
+    else:
+        prefs.pop("hidden_dms", None)
+    conn.execute("UPDATE principals SET prefs = ? WHERE id = ?", (json.dumps(prefs) if prefs else None, p.id))
+    return {"channel_id": channel_id, "hidden": hidden, "hidden_dms": cur}
+
+
 def me(conn, p: Principal) -> dict:
     out = principal_json(conn, _principal_row(conn, p.id))
     out["prefs"] = get_prefs(conn, p.id)
@@ -740,11 +764,11 @@ def list_channels(conn, p: Principal, name: str | None = None) -> list[dict]:
         return []
     counts = _channel_unread_counts(conn, p, rows)
     hidden_dms = (set(get_prefs(conn, p.id).get("hidden_dms") or ())
-                  if any(r["kind"] == "dm" for r in rows) else set())
+                  if any(r["kind"] == "dm" and r["id"] in mine for r in rows) else set())
     for r in rows:
         item = _channel_json(conn, r)
         item["member"] = r["id"] in mine
-        if r["kind"] == "dm":
+        if r["kind"] == "dm" and item["member"]:
             item["hidden"] = r["id"] in hidden_dms
         item.update(counts.get(r["id"], {"last_read": 0, "unread": 0, "for_me": 0, "threads_for_me": 0}))
         out.append(item)
@@ -1331,14 +1355,25 @@ def normalize_payload(channel_id: int, payload: Any) -> tuple[dict, str]:
     return normalized, digest
 
 
-def _unhide_dm_for_members(conn, channel_id: int):
+def _unhide_dm_for_members(conn, channel_id: int, sender_id: int, thread_id: int | None, message_id: int):
     rows = conn.execute(
         """SELECT p.id, p.prefs FROM principals p
            JOIN channel_members cm ON cm.principal_id = p.id
            WHERE cm.channel_id = ? AND p.prefs IS NOT NULL""",
         (channel_id,),
     ).fetchall()
+    unsubscribed: set[int] = set()
+    mentioned: set[int] = set()
+    if thread_id is not None and rows:
+        unsubscribed = {r[0] for r in conn.execute(
+            "SELECT principal_id FROM thread_subscriptions WHERE thread_id = ? AND subscribed = 0",
+            (thread_id,))}
+        if unsubscribed:
+            mentioned = {r[0] for r in conn.execute(
+                "SELECT principal_id FROM message_mentions WHERE message_id = ?", (message_id,))}
     for row in rows:
+        if thread_id is not None and row["id"] != sender_id and row["id"] in unsubscribed and row["id"] not in mentioned:
+            continue
         prefs = json.loads(row["prefs"])
         hidden = prefs.get("hidden_dms")
         if isinstance(hidden, list) and channel_id in hidden:
@@ -1402,9 +1437,9 @@ def post_message(conn, p: Principal, channel_id: int, request_id: str, normalize
             (channel_id, p.id, p.id, now))
         if joined.rowcount:
             audit(conn, p.id, "channel.add_member", f"channel:{channel_id}", {"principal_id": p.id}, now)
-    else:
-        _unhide_dm_for_members(conn, channel_id)
     _record_mentions(conn, channel, cur.lastrowid, normalized["body"], p.id)
+    if channel["kind"] == "dm":
+        _unhide_dm_for_members(conn, channel_id, p.id, thread_id, cur.lastrowid)
     row = conn.execute(MESSAGE_SELECT + " WHERE m.id = ?", (cur.lastrowid,)).fetchone()
     out = _message_json(row)
     _attach_mentions(conn, [out])
