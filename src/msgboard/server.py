@@ -155,8 +155,9 @@ class Database:
 
 ANY_CHANNEL = -1   # notifier key woken by a post in any channel (activity long-polls wait on it)
 # Writes that cannot change who a token belongs to or what it may do; every other write clears the auth cache.
-AUTH_SAFE_WRITES = frozenset({store.post_message, store.react, store.mark_read, store.mark_thread_read,
-                              store.mark_all_read, store.save_presence, store.set_thread_subscription})
+AUTH_SAFE_WRITES = frozenset({store.post_message, store.react, store.react_message, store.mark_read,
+                              store.mark_thread_read, store.mark_all_read, store.save_presence,
+                              store.set_thread_subscription})
 
 
 class Notifier:

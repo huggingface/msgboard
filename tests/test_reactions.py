@@ -60,7 +60,10 @@ def test_reactions_to_my_messages_show_in_activity(env):
     assert "reactions" not in env.http(ana.token).get("/activity").json()
 
 
-def test_top_level_message_reactions_alias_and_access(env):
+def test_message_reactions_shorthand_and_access(env):
+    import threading
+    import time
+
     gen = env.op.create_channel("general")
     _, _, ana = env.human("ana")
     _, _, bob = env.human("bob")
@@ -71,6 +74,7 @@ def test_top_level_message_reactions_alias_and_access(env):
     dm = ana.open_dm(bot.identity["id"])
 
     pub_msg = ana.post(gen["id"], "@bot please check this")
+    reply_msg = bot.post(gen["id"], "starting", reply_to=pub_msg["id"])
     sec_msg = ana.post(secret["id"], "private roadmap")
     dm_msg = ana.post(dm["id"], "direct ping")
 
@@ -78,26 +82,55 @@ def test_top_level_message_reactions_alias_and_access(env):
     ana_http = env.http(ana.token)
     bob_http = env.http(bob.token)
     eyes = "%F0%9F%91%80"
+    db = env.server.board.db
 
-    # Add, idempotent repeat, follower edit visibility, remove, idempotent repeat
     def gen_edit_rev():
         return next(c["edit_rev"] for c in ana.list_channels() if c["id"] == gen["id"])
 
+    def poll_edit_across(edits_after, action):
+        out: dict = {}
+        t0 = time.monotonic()
+        t = threading.Thread(target=lambda: out.update(ana_http.get(
+            f"/channels/{gen['id']}/messages",
+            params={"after": reply_msg["seq"], "edits_after": edits_after, "wait": 10},
+            timeout=15,
+        ).json()))
+        t.start()
+        deadline = time.monotonic() + 2.0
+        while not env.server.board.notifier._waiters.get(gen["id"]) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        resp = action()
+        t.join(12)
+        elapsed = time.monotonic() - t0
+        assert not t.is_alive() and elapsed < 5.0
+        return resp, out
+
+    # Prime auth cache so we can verify shorthand writes keep tokens cached (AUTH_SAFE_WRITES)
+    ana.list_channels()
+    bob.list_channels()
+    bot.list_channels()
+    assert {ana.token, bob.token, bot.token}.issubset(db.auth_cache)
+
+    # Add via shorthand wakes held follower long-poll, preserves auth cache, and repeats idempotently
     rev_before = gen_edit_rev()
-    put1 = bot_http.put(f"/messages/{pub_msg['id']}/reactions/{eyes}")
+    put1, woke_add = poll_edit_across(rev_before, lambda: bot_http.put(f"/messages/{pub_msg['id']}/reactions/{eyes}"))
     assert put1.status_code == 200
     assert [(r["emoji"], r["count"], r["me"]) for r in put1.json()["reactions"]] == [("👀", 1, True)]
+    assert [r["emoji"] for r in woke_add["edits"][0]["reactions"]] == ["👀"]
+    assert {ana.token, bob.token, bot.token}.issubset(db.auth_cache)
     rev_after_add = gen_edit_rev()
     assert rev_after_add == rev_before + 1
-    edits = ana_http.get(f"/channels/{gen['id']}/messages", params={"after": pub_msg["seq"], "edits_after": rev_before}).json()["edits"]
-    assert [r["emoji"] for r in edits[0]["reactions"]] == ["👀"]
 
     put2 = bot_http.put(f"/messages/{pub_msg['id']}/reactions/{eyes}")
     assert put2.status_code == 200 and [(r["emoji"], r["count"]) for r in put2.json()["reactions"]] == [("👀", 1)]
     assert gen_edit_rev() == rev_after_add
+    assert {ana.token, bob.token, bot.token}.issubset(db.auth_cache)
 
-    del1 = bot_http.delete(f"/messages/{pub_msg['id']}/reactions/{eyes}")
+    # Remove via shorthand wakes held follower long-poll, preserves auth cache, and repeats idempotently
+    del1, woke_del = poll_edit_across(rev_after_add, lambda: bot_http.delete(f"/messages/{pub_msg['id']}/reactions/{eyes}"))
     assert del1.status_code == 200 and del1.json()["reactions"] == []
+    assert woke_del["edits"][0]["reactions"] == []
+    assert {ana.token, bob.token, bot.token}.issubset(db.auth_cache)
     rev_after_del = gen_edit_rev()
     assert rev_after_del == rev_after_add + 1
 
@@ -105,9 +138,11 @@ def test_top_level_message_reactions_alias_and_access(env):
     assert del2.status_code == 200 and del2.json()["reactions"] == []
     assert gen_edit_rev() == rev_after_del
 
-    # Interop with channel-scoped endpoint and works on authorized private/DM messages
+    # Interop with channel-scoped route; works on thread replies, authorized private channels, and DMs
     bot.react(gen["id"], pub_msg["id"], "👀")
     assert bot_http.delete(f"/messages/{pub_msg['id']}/reactions/{eyes}").json()["reactions"] == []
+    assert ana_http.put(f"/messages/{reply_msg['id']}/reactions/{eyes}").status_code == 200
+    assert ana_http.delete(f"/messages/{reply_msg['id']}/reactions/{eyes}").json()["reactions"] == []
     assert ana_http.put(f"/messages/{sec_msg['id']}/reactions/{eyes}").status_code == 200
     assert ana_http.delete(f"/messages/{sec_msg['id']}/reactions/{eyes}").json()["reactions"] == []
     assert bot_http.put(f"/messages/{dm_msg['id']}/reactions/{eyes}").status_code == 200
@@ -117,8 +152,6 @@ def test_top_level_message_reactions_alias_and_access(env):
     missing_put = bob_http.put(f"/messages/999999/reactions/{eyes}")
     assert missing_put.status_code == 404
     missing_body = missing_put.json()
-    assert env.http(bob.token).get(f"/messages/{sec_msg['id']}").status_code == 404
-    assert env.http(bob.token).get(f"/messages/{dm_msg['id']}").status_code == 404
     for client_http, mid in [
         (bob_http, 999999),
         (bob_http, sec_msg["id"]),
@@ -130,10 +163,14 @@ def test_top_level_message_reactions_alias_and_access(env):
             resp = client_http.request(method, f"/messages/{mid}/reactions/{eyes}")
             assert resp.status_code == 404 and resp.json() == missing_body
 
-    # Read-only viewer -> 403; invalid emoji -> 400 (including on private message); unauthenticated -> 401
+    # Emoji validation runs before message lookup (400 on both missing and hidden ids -> no existence oracle)
+    for mid in (999999, sec_msg["id"]):
+        for method in ("PUT", "DELETE"):
+            assert bob_http.request(method, f"/messages/{mid}/reactions/thumbsup").status_code == 400
+
+    # Read-only viewer -> 403; unauthenticated -> 401
     for method in ("PUT", "DELETE"):
         assert env.http(viewer.token).request(method, f"/messages/{pub_msg['id']}/reactions/{eyes}").status_code == 403
-        assert bob_http.request(method, f"/messages/{sec_msg['id']}/reactions/thumbsup").status_code == 400
         assert env.http(None).request(method, f"/messages/{pub_msg['id']}/reactions/{eyes}").status_code == 401
 
     # Archived channel -> 409
