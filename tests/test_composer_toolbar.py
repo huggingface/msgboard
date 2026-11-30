@@ -29,7 +29,7 @@ def dashboard(env):
     _, _, helper = env.agent("helper", owner=owner, channels=[channel["name"]])
     with pw.sync_playwright() as p:
         browser = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
-        context = browser.new_context(viewport={"width": 1280, "height": 900})
+        context = browser.new_context(viewport={"width": 1280, "height": 900}, permissions=["clipboard-read", "clipboard-write"])
         context.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
         page = context.new_page()
         page.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
@@ -195,7 +195,9 @@ def test_aa_toggle_persistence_and_cross_composer_sync(dashboard):
 
 
 def test_formatting_buttons_shortcuts_undo_and_drafts(dashboard):
-    page, _, _, _ = dashboard
+    from markdown_it import MarkdownIt
+
+    page, owner, _, channel = dashboard
     ta = page.locator("#composer textarea")
 
     # Shortcuts work even while the formatting bar is hidden, and never hijack shortcuts outside the textarea.
@@ -278,6 +280,71 @@ def test_formatting_buttons_shortcuts_undo_and_drafts(dashboard):
     assert ta.bounding_box()["height"] > h_before
     fmt("codeblock")
     pw.expect(ta).to_have_value("x = 1")
+
+    # Dynamic inline code & code block delimiters with toggle-off + posted rendered Markdown checks.
+    embedded_inline = "print(`hello`)"
+    select(ta, embedded_inline, 0, len(embedded_inline))
+    fmt("code")
+    pw.expect(ta).to_have_value("``print(`hello`)``")
+    fmt("code")
+    pw.expect(ta).to_have_value(embedded_inline)
+    fmt("code")
+    with page.expect_response(lambda r: r.request.method == "POST" and "/messages" in r.url):
+        ta.press("Enter")
+    posted_inline = owner.read(channel["id"])["messages"][-1]["body"]
+    assert posted_inline == "``print(`hello`)``"
+    rendered_inline = MarkdownIt().render(posted_inline)
+    assert "<code>print(`hello`)</code>" in rendered_inline and rendered_inline.count("<code>") == 1
+
+    # Padded dynamic inline code when selection starts/ends with backticks (both outer & inner toggle-off).
+    edge_ticks = "`a` + `b`"
+    select(ta, edge_ticks, 0, len(edge_ticks))
+    fmt("code")
+    pw.expect(ta).to_have_value("`` `a` + `b` ``")
+    fmt("code")
+    pw.expect(ta).to_have_value(edge_ticks)
+    fmt("code")
+    select(ta, "`` `a` + `b` ``", 0, 15)
+    fmt("code")
+    pw.expect(ta).to_have_value(edge_ticks)
+
+    embedded_fence = "Before:\n```py\nx = 1\n```\nAfter"
+    select(ta, embedded_fence, 0, len(embedded_fence))
+    fmt("codeblock")
+    expected_block = "````\nBefore:\n```py\nx = 1\n```\nAfter\n````"
+    pw.expect(ta).to_have_value(expected_block)
+    fmt("codeblock")
+    pw.expect(ta).to_have_value(embedded_fence)
+    fmt("codeblock")
+    with page.expect_response(lambda r: r.request.method == "POST" and "/messages" in r.url):
+        ta.press("Enter")
+    posted_block = owner.read(channel["id"])["messages"][-1]["body"]
+    assert posted_block == expected_block
+    rendered_block = MarkdownIt().render(posted_block)
+    assert rendered_block.count("<pre><code>") == 1
+    assert f"<pre><code>{embedded_fence}\n</code></pre>" in rendered_block
+
+    # Native clipboard paste of a URL preserves the selected link label when clicking a formatting button.
+    select(ta, "", 0, 0)
+    page.evaluate("url => navigator.clipboard.writeText(url)", "https://example.com/report")
+    ta.press(f"{MOD}+v")
+    pw.expect(ta).to_have_value("[https://example.com/report](https://example.com/report)")
+    fmt("bold")
+    pw.expect(ta).to_have_value("[**https://example.com/report**](https://example.com/report)")
+    # Clicking code block right after a fresh paste settles the plain URL cleanly into a fenced block.
+    select(ta, "", 0, 0)
+    ta.press(f"{MOD}+v")
+    fmt("codeblock")
+    pw.expect(ta).to_have_value("```\nhttps://example.com/report\n```")
+
+    # Line formatting at offset 0 before a leading newline keeps the caret on line 0.
+    for act, prefix in (("ul", "- "), ("ol", "1. "), ("quote", "> ")):
+        select(ta, "\nnext", 0, 0)
+        fmt(act)
+        pw.expect(ta).to_have_value(f"{prefix}\nnext")
+        assert caret(ta) == [len(prefix), len(prefix)], act
+        ta.press_sequentially("item")
+        pw.expect(ta).to_have_value(f"{prefix}item\nnext")
 
     # Collapsed cursor inserts delimiters with caret placed neatly inside.
     collapsed_cases = [

@@ -4917,6 +4917,69 @@ function attachFormatTools(host, input, autosize) {
     for (let i = idx; i >= 0 && i < str.length && str[i] === ch; i += step) n++;
     return n;
   };
+  const maxBacktickRun = (str) => {
+    let max = 0, cur = 0;
+    for (let i = 0; i < str.length; i++) {
+      if (str[i] === "`") { if (++cur > max) max = cur; }
+      else cur = 0;
+    }
+    return max;
+  };
+  const hasExactBacktickRun = (str, k) => {
+    for (let i = 0; i < str.length; ) {
+      if (str[i] !== "`") { i++; continue; }
+      let j = i;
+      while (j < str.length && str[j] === "`") j++;
+      if (j - i === k) return true;
+      i = j;
+    }
+    return false;
+  };
+  const needsCodePad = (text) => text.startsWith("`") || text.endsWith("`")
+    || (text.startsWith(" ") && text.endsWith(" ") && /\S/.test(text));
+  function wrapCode() {
+    const val = input.value;
+    let s = input.selectionStart, e = input.selectionEnd;
+    if (s === e) {
+      const lb = countRun(val, s - 1, "`", -1), la = countRun(val, e, "`", 1);
+      if (lb > 0 && lb === la) replaceUndoable(input, "", s - lb, e + la, s - lb, s - lb);
+      else replaceUndoable(input, "``", s, e, s + 1, s + 1);
+      autosize();
+      return;
+    }
+    const tr = trimmedSelection(input);
+    if (tr.start < tr.end) { s = tr.start; e = tr.end; }
+    const sel = val.slice(s, e), maxRun = maxBacktickRun(sel);
+    if (needsCodePad(sel) && s > 0 && val[s - 1] === " " && val[e] === " ") {
+      const lb = countRun(val, s - 2, "`", -1), la = countRun(val, e + 1, "`", 1);
+      if (lb > 0 && lb === la && lb > maxRun) {
+        const start = s - 1 - lb;
+        replaceUndoable(input, sel, start, e + 1 + la, start, start + sel.length);
+        autosize();
+        return;
+      }
+    }
+    const lb = countRun(val, s - 1, "`", -1), la = countRun(val, e, "`", 1);
+    if (lb > 0 && lb === la && lb > maxRun) {
+      replaceUndoable(input, sel, s - lb, e + la, s - lb, s - lb + sel.length);
+      autosize();
+      return;
+    }
+    const lead = countRun(sel, 0, "`", 1), trail = countRun(sel, sel.length - 1, "`", -1);
+    if (lead > 0 && lead === trail && sel.length >= 2 * lead) {
+      let inner = sel.slice(lead, sel.length - trail);
+      if (!hasExactBacktickRun(inner, lead)) {
+        if (inner.length >= 2 && inner.startsWith(" ") && inner.endsWith(" ") && /\S/.test(inner)) inner = inner.slice(1, -1);
+        replaceUndoable(input, inner, s, e, s, s + inner.length);
+        autosize();
+        return;
+      }
+    }
+    const delim = "`".repeat(maxRun + 1), pad = needsCodePad(sel) ? " " : "";
+    const innerStart = s + delim.length + pad.length;
+    replaceUndoable(input, delim + pad + sel + pad + delim, s, e, innerStart, innerStart + sel.length);
+    autosize();
+  }
   function wrapInline(delim) {
     const val = input.value, dl = delim.length;
     let s = input.selectionStart, e = input.selectionEnd;
@@ -4957,7 +5020,7 @@ function attachFormatTools(host, input, autosize) {
   }
   function prefixLines(kind) {
     const val = input.value, s = input.selectionStart, e = input.selectionEnd, collapsed = s === e;
-    const lineStart = val.lastIndexOf("\n", s - 1) + 1;
+    const lineStart = s === 0 ? 0 : val.lastIndexOf("\n", s - 1) + 1;
     const effEnd = e > s && val[e - 1] === "\n" ? e - 1 : e;
     const lineEndIdx = val.indexOf("\n", effEnd), lineEnd = lineEndIdx === -1 ? val.length : lineEndIdx;
     const lines = val.slice(lineStart, lineEnd).split("\n");
@@ -4984,19 +5047,25 @@ function attachFormatTools(host, input, autosize) {
   }
   function insertCodeBlock() {
     const val = input.value, s = input.selectionStart, e = input.selectionEnd, sel = val.slice(s, e);
-    if (s >= 4 && val.slice(s - 4, s) === "```\n" && val.slice(e, e + 4) === "\n```") {
-      replaceUndoable(input, sel, s - 4, e + 4, s - 4, s - 4 + sel.length);
+    const openM = /(?:^|\n)((`{3,})[^\n]*\n)$/.exec(val.slice(0, s));
+    if (openM) {
+      const closeM = new RegExp("^\\n" + openM[2] + "(?!`)(?:[ \\t]*(?=\\n|$))").exec(val.slice(e));
+      if (closeM) {
+        const start = s - openM[1].length;
+        replaceUndoable(input, sel, start, e + closeM[0].length, start, start + sel.length);
+        autosize();
+        return;
+      }
+    }
+    const innerM = /^(`{3,})[^\n]*\n([\s\S]*)\n(\1)[ \t]*$/.exec(sel);
+    if (innerM && !new RegExp("^[ \\t]*`{" + innerM[1].length + ",}[ \\t]*$", "m").test(innerM[2])) {
+      replaceUndoable(input, innerM[2], s, e, s, s + innerM[2].length);
       autosize();
       return;
     }
-    const innerMatch = /^```[^\n]*\n([\s\S]*)\n```$/.exec(sel);
-    if (innerMatch) {
-      replaceUndoable(input, innerMatch[1], s, e, s, s + innerMatch[1].length);
-      autosize();
-      return;
-    }
-    const before = (s > 0 && val[s - 1] !== "\n" ? "\n" : "") + "```\n";
-    const after = "\n```" + (e < val.length && val[e] !== "\n" ? "\n" : "");
+    const fence = "`".repeat(Math.max(3, maxBacktickRun(sel) + 1));
+    const before = (s > 0 && val[s - 1] !== "\n" ? "\n" : "") + fence + "\n";
+    const after = "\n" + fence + (e < val.length && val[e] !== "\n" ? "\n" : "");
     const selStart = s + before.length;
     replaceUndoable(input, before + sel + after, s, e, selStart, selStart + sel.length);
     autosize();
@@ -5005,7 +5074,7 @@ function attachFormatTools(host, input, autosize) {
     if (act === "bold") wrapInline("**");
     else if (act === "italic") wrapInline("*");
     else if (act === "strike") wrapInline("~~");
-    else if (act === "code") wrapInline("`");
+    else if (act === "code") wrapCode();
     else if (act === "ol" || act === "ul" || act === "quote") prefixLines(act);
     else if (act === "codeblock") insertCodeBlock();
   }
@@ -5036,7 +5105,7 @@ function attachLinkTool(host, input, autosize, saveDraft = () => {}) {
     if (refocus && range && input.value === range.value) { input.focus(); input.setSelectionRange(range.start, range.end); }
   };
   const outside = (e) => { if (pop && !pop.contains(e.target) && !(btn && btn.contains(e.target))) close(false); };
-  input.addEventListener("input", () => close(false));   // the remembered selection is stale once the text changes
+  input.addEventListener("input", () => { close(false); if (fresh && input.value !== fresh.value) drop(); });   // the remembered selection is stale once the text changes
   function open() {
     if (pop) return close(true);
     range = { ...trimmedSelection(input), value: input.value };
@@ -5085,7 +5154,19 @@ function attachLinkTool(host, input, autosize, saveDraft = () => {}) {
     autosize();
   };
   // any click, in the box or elsewhere: settle first, while the box still has focus
-  const clickAway = () => settle();
+  // formatting buttons in the same composer operate on the selected link label instead of collapsing it first
+  const clickAway = (e) => {
+    const fmtBtn = e && e.target && e.target.closest && e.target.closest(".fmt-btn");
+    if (fmtBtn && host.contains(fmtBtn) && fmtBtn.dataset.fmt !== "link") {
+      if (fmtBtn.dataset.fmt === "codeblock" && fresh && input.value === fresh.value) {
+        const f = fresh;
+        settle();
+        input.setSelectionRange(f.linkStart, f.linkStart + f.url.length);
+      }
+      return;
+    }
+    settle();
+  };
   input.addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "u") { e.preventDefault(); settle(); open(); return; }
     if (fresh && !e.isComposing && /^(Enter|Tab|Escape|Arrow\w+|Home|End|Page\w+)$/.test(e.key)) settle();
