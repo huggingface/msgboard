@@ -440,7 +440,7 @@ button.fchip:hover { border-color: var(--ink); }
 .msg-unfurl-head .umeta { font: 11px var(--mono); color: var(--ink-3); min-width: 0; overflow-wrap: anywhere; }
 .msg-unfurl-foot .uobs { display: inline-flex; align-items: center; gap: 4px; font: 10.5px/1 var(--mono); color: var(--ink-3); }
 .msg-unfurl-foot .uobs svg { width: 13px; height: 9px; fill: none; stroke: currentColor; stroke-width: 1.3; }
-.msg-unfurl-body { font-size: 13px; line-height: 1.44; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+.msg-unfurl-body { font-size: 13px; line-height: 1.44; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; cursor: text; }
 .msg-unfurl-body.md { white-space: normal; }
 .msg-unfurl-body.md p { margin: 0; }
 .msg-unfurl-body.md p + p, .msg-unfurl-body.md p + ul, .msg-unfurl-body.md p + ol, .msg-unfurl-body.md ul + p, .msg-unfurl-body.md ol + p { margin-top: 5px; }
@@ -679,7 +679,7 @@ main:has(#chat-view[style*="none"]) .unfurl-notice { bottom: 20px; }
 [data-look="a2"] .older { padding: 0 20px; }
 [data-look="a2"] .composer, [data-look="a2"] #panel .composer { border-top-color: var(--rule-2); }
 main:has(#composer .fmt-bar:not(.hidden)) .new-below,
-main:has(#composer .fmt-bar:not(.hidden)) .unfurl-notice { bottom: calc(var(--composer-h, 145px) + 12px); }
+main:has(#chat-view:not([style*="none"])):has(#composer .fmt-bar:not(.hidden)) .unfurl-notice { bottom: calc(var(--composer-h, 145px) + 12px); }
 #analytics-open { margin-left: auto; margin-right: 2px; }   /* the icons sit together on the right */
 .tool { background: none; border: 0; padding: 0 2px; color: var(--ink-3); display: inline-grid; place-items: center; }
 .tool:hover, .tool[aria-expanded="true"] { color: var(--ink); }
@@ -1489,7 +1489,10 @@ function boardFileId(href) {
   let u; try { u = new URL(href, location.href); } catch { return null; }
   if (u.origin !== location.origin) return null;
   let m = /\/v1\/storage\/([^/]+)\/(.+)$/.exec(u.pathname);
-  if (m) return ("storage:" + decodeURIComponent(m[1]) + "/" + decodeURIComponent(m[2])).replace(/[\x00-\x1f]/g, "");
+  if (m) {
+    try { return ("storage:" + decodeURIComponent(m[1]) + "/" + decodeURIComponent(m[2])).replace(/[\x00-\x1f]/g, ""); }
+    catch { return null; }
+  }
   if ((m = /\/v1\/attachments\/([\w-]+)$/.exec(u.pathname))) return m[1];
   if ((m = /^#file\/([\w-]+)$/.exec(u.hash))) return m[1];
   return null;
@@ -1644,7 +1647,11 @@ function renderBody(text, mentions = []) {
   let html = renderedBodies.get(key);
   if (html === undefined) {
     if (renderedBodies.size > 3000) renderedBodies.clear();
-    try { html = decorate(md ? md(text) : renderPlain(text), mentions); } catch { html = decorate(renderPlain(text), mentions); }
+    try { html = decorate(md ? md(text) : renderPlain(text), mentions); }
+    catch {
+      try { html = decorate(renderPlain(text), mentions); }
+      catch { html = esc(text); }
+    }
     renderedBodies.set(key, html);
   }
   return html;
@@ -1661,7 +1668,7 @@ function renderPlain(text) {
     const stripTags = (html) => html.replace(/<[^>]*>/g, "");
     let out = esc(chunk).replace(/\u0000/g, "");
     out = out.replace(/`([^`\n]+)`/g, (_, code) => stash(`<code>${code}</code>`));
-    out = out.replace(/!\[([^\]]*)\]\(((?:[^()\s\u0000]|\([^()\s\u0000]*\))+)\)/g, (full, alt, href) => {
+    out = out.replace(/!\[([^\[\]]*)\]\(((?:[^()\s\u0000]|\([^()\s\u0000]*\))+)\)/g, (full, alt, href) => {
       const rawHref = href.replace(/&amp;/g, "&");
       const altText = stripTags(restoreOnce(alt));
       const id = boardFileId(rawHref);
@@ -1669,7 +1676,7 @@ function renderPlain(text) {
       if (/^https?:\/\//i.test(rawHref)) return stash(`<a href="${href}" target="_blank" rel="noopener noreferrer">${altText || href}</a>`);
       return full;
     });
-    out = out.replace(/(?<!\!)\[([^\]\n]+)\]\(((?:[^()\s\u0000]|\([^()\s\u0000]*\))+)\)/g, (full, label, href) => {
+    out = out.replace(/(?<!\!)\[([^\[\]\n]+)\]\(((?:[^()\s\u0000]|\([^()\s\u0000]*\))+)\)/g, (full, label, href) => {
       const rawHref = href.replace(/&amp;/g, "&");
       if (!/^(?:https?:\/\/|#|\/v1\/)/i.test(rawHref)) return full;
       // Restore nested placeholders inside the label and unwrap any inner <a> (e.g. linked image badges).
@@ -1890,9 +1897,10 @@ function hydrateBoardImages(root) {
       if (!el.isConnected) return;
       // first load: the placeholder grows into the image, so keep the reader's place (or the bottom) by hand;
       // Safari has no built-in scroll anchoring
-      const sc = el.closest(".scroll"), atBottom = sc && nearBottom(sc), restore = sc && !atBottom ? keepAnchor(sc) : null;
+      const sc = el.closest(".scroll"), anchored = sc && jumpAnchors.has(sc);
+      const atBottom = sc && !anchored && nearBottom(sc), restore = sc && !atBottom ? keepAnchor(sc) : null;
       el.replaceChildren(boardImgEl(id, r)); el.classList.add("ready");
-      if (atBottom) sc.scrollTop = sc.scrollHeight; else if (restore) restore();
+      if (atBottom) setScrollTopAuto(sc, sc.scrollHeight); else if (restore) restore();
     } catch { if (epoch === unfurlEpoch && el.isConnected) el.innerHTML = `<a href="#" data-board-file="${esc(id)}">📎 ${esc(id.split("/").pop())}</a>`; }
   });
 }
@@ -2805,7 +2813,7 @@ function navButton(c) {
   }
   return li;
 }
-$("new-below").onclick = () => { const sc = $("scroll"); sc.scrollTop = sc.scrollHeight; newBelow(0); };
+$("new-below").onclick = () => { const sc = $("scroll"); clearJumpAnchor(sc); setScrollTopAuto(sc, sc.scrollHeight); newBelow(0); };
 $("scroll").addEventListener("scroll", () => { if (unseenBelow && nearBottom($("scroll"))) newBelow(0); }, { passive: true });
 const clearDrop = () => document.querySelectorAll(".drop-before, .drop-after, .group-drop").forEach((x) => x.classList.remove("drop-before", "drop-after", "group-drop"));
 function renderChannels() {
@@ -2919,7 +2927,8 @@ async function openChannel(id, { reveal = false } = {}) {
   if (reveal && isDmHidden(c)) unhideDm(c.id);
   newBelow(0);
   state.byId.clear();
-  jumpAnchor = null;
+  clearJumpAnchor();
+  heldUnfurlCards.clear();
   pruneUnfurlQueue();
   markCrossChannelUnfurlsStale(c.id);
   store.set("channel", c.name);
@@ -3372,6 +3381,7 @@ const UNFURL_CONCURRENCY = 4;
 const UNFURL_TTL_MS = 60_000;
 const UNFURL_UNAVAIL_TTL_MS = 30_000;
 const UNFURL_TIMEOUT_MS = 10_000;
+const JUMP_ANCHOR_TIMEOUT_MS = 10_000;
 const MSG_LINK_RE = /^msg\/(\d+)$/;
 const UNFURL_LOCK = `<svg class="unfurl-ico" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="7"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>`;
 const UNFURL_EYE = `<svg class="eye" viewBox="0 0 13 9" aria-hidden="true"><path d="M.8 4.5C2.3 1.9 4.2.8 6.5.8s4.2 1.1 5.7 3.7c-1.5 2.6-3.4 3.7-5.7 3.7S2.3 7.1.8 4.5Z"/><circle cx="6.5" cy="4.5" r="1.5"/></svg>`;
@@ -3379,20 +3389,54 @@ let unfurlEpoch = 0;
 let unfurlNoticeTimer = 0;
 let unfurlChanSig = "";
 let unfurlActive = 0;
-let jumpAnchor = null;             // { sc, mid } kept anchored until the user actually scrolls
+const jumpAnchors = new Map();     // scrollEl -> { mid, timer }
 const unfurlQueue = [];
-const unfurlCache = new Map();     // targetMsgId -> { status: "ok", msg, fetchedAt, stale?, retryAt?, attempts? } | { status: "unavail", fetchedAt, stale? } | { status: "error", fetchedAt, retryAt, attempts }
+const unfurlCache = new Map();     // targetMsgId -> { status: "ok", msg, fetchedAt, stale?, retryAt?, attempts? } | { status: "unavail", fetchedAt, stale?, retryAt?, attempts? } | { status: "error", fetchedAt, retryAt, attempts }
 const unfurlInflight = new Map();  // targetMsgId -> Promise<entry>
 const unfurlTaskCards = new Map(); // targetMsgId -> Set<Element>
+const heldUnfurlCards = new Map(); // card Element -> { entry, epoch }
 const expandedUnfurls = new Set(); // `${hostMid}:${targetId}`
 const unfurlThumbs = new Map();    // `${epoch}:${fileId}` -> Promise<objectUrl | null>
 const unfurlThumbUrls = [];
 const preparedUnfurlCache = new Map();
 const unfurlObservers = new WeakMap(); // scrollEl -> IntersectionObserver
 
+function clearJumpAnchor(sc) {
+  if (sc) {
+    const a = jumpAnchors.get(sc);
+    if (a) { clearTimeout(a.timer); jumpAnchors.delete(sc); }
+    return;
+  }
+  for (const a of jumpAnchors.values()) clearTimeout(a.timer);
+  jumpAnchors.clear();
+}
+function setJumpAnchor(sc, mid) {
+  if (!sc || !mid) return;
+  clearJumpAnchor(sc);
+  const timer = setTimeout(() => { jumpAnchors.delete(sc); }, JUMP_ANCHOR_TIMEOUT_MS);
+  jumpAnchors.set(sc, { mid: String(mid), timer });
+}
+function maybeReleaseJumpAnchor(sc) {
+  if (!sc || !jumpAnchors.has(sc)) return;
+  const bounds = sc.getBoundingClientRect();
+  for (const c of sc.querySelectorAll('.msg-unfurl[data-unfurl-state="loading"], .msg-unfurl[data-unfurl-stale="1"]')) {
+    const r = c.getBoundingClientRect();
+    if (r.bottom >= bounds.top - 300 && r.top <= bounds.bottom + 300) return;
+  }
+  clearJumpAnchor(sc);
+}
+function isCardNearViewport(card) {
+  if (!card || !card.isConnected) return false;
+  const sc = card.closest(".scroll");
+  if (!sc) return true;
+  const b = sc.getBoundingClientRect();
+  if (b.height <= 0) return false;
+  const r = card.getBoundingClientRect();
+  return r.bottom >= b.top - 300 && r.top <= b.bottom + 300;
+}
 function pruneUnfurlQueue() {
   while (unfurlQueue.length) {
-    const task = unfurlQueue.shift();
+    const task = unfurlQueue.pop();
     if (unfurlInflight.get(task.id) === task.promise) unfurlInflight.delete(task.id);
     unfurlTaskCards.delete(task.id);
     task.resolve(null);
@@ -3401,8 +3445,9 @@ function pruneUnfurlQueue() {
 function clearUnfurlCache() {
   unfurlEpoch++;
   unfurlChanSig = "";
-  jumpAnchor = null;
+  clearJumpAnchor();
   unfurlCache.clear();
+  heldUnfurlCards.clear();
   pruneUnfurlQueue();
   unfurlInflight.clear();
   unfurlTaskCards.clear();
@@ -3519,7 +3564,8 @@ function lookupUnfurlSync(id) {
 }
 function pumpUnfurlQueue() {
   while (unfurlActive < UNFURL_CONCURRENCY && unfurlQueue.length) {
-    const task = unfurlQueue.shift();
+    // Serve the most recently visible card first (LIFO) so scrolled-past cards never starve the current view.
+    const task = unfurlQueue.pop();
     if (task.epoch !== unfurlEpoch) {
       if (unfurlInflight.get(task.id) === task.promise) unfurlInflight.delete(task.id);
       unfurlTaskCards.delete(task.id);
@@ -3527,11 +3573,25 @@ function pumpUnfurlQueue() {
       continue;
     }
     const cards = unfurlTaskCards.get(task.id);
-    if (cards && cards.size && ![...cards].some((c) => c.isConnected)) {
-      if (unfurlInflight.get(task.id) === task.promise) unfurlInflight.delete(task.id);
-      unfurlTaskCards.delete(task.id);
-      task.resolve(null);
-      continue;
+    if (cards && cards.size) {
+      const connected = [...cards].filter((c) => c.isConnected);
+      if (!connected.length) {
+        if (unfurlInflight.get(task.id) === task.promise) unfurlInflight.delete(task.id);
+        unfurlTaskCards.delete(task.id);
+        task.resolve(null);
+        continue;
+      }
+      if (!task.force && !connected.some(isCardNearViewport)) {
+        // Re-observe off-screen cards so they re-queue if the user scrolls back to them.
+        for (const c of connected) {
+          const io = unfurlObserverFor(c.closest(".scroll"));
+          if (io) io.observe(c);
+        }
+        if (unfurlInflight.get(task.id) === task.promise) unfurlInflight.delete(task.id);
+        unfurlTaskCards.delete(task.id);
+        task.resolve(null);
+        continue;
+      }
     }
     unfurlActive++;
     const ctrl = new AbortController();
@@ -3553,8 +3613,8 @@ function pumpUnfurlQueue() {
         const baseMs = Math.min(30_000, 1500 * (2 ** (attempts - 1)));
         const waitMs = Number.isFinite(e && e.retryAfterMs) && e.retryAfterMs > 0 ? e.retryAfterMs : baseMs;
         const retryAt = Date.now() + waitMs;
-        // Failed background revalidation keeps a good cached preview instead of replacing it with an error state.
-        if (prev && prev.status === "ok" && prev.msg) {
+        // Failed background revalidation keeps a cached ok or unavail state instead of flipping to an error card.
+        if (prev && ((prev.status === "ok" && prev.msg) || prev.status === "unavail")) {
           const kept = { ...prev, retryAt, attempts, stale: true };
           if (task.epoch === unfurlEpoch) unfurlCache.set(task.id, kept);
           return kept;
@@ -3588,7 +3648,7 @@ function fetchUnfurl(id, { force = false, card = null } = {}) {
   const epoch = unfurlEpoch;
   let resolve;
   const promise = new Promise((r) => { resolve = r; });
-  const task = { id, epoch, resolve, promise };
+  const task = { id, epoch, force: !!force, resolve, promise };
   unfurlInflight.set(id, promise);
   unfurlQueue.push(task);
   pumpUnfurlQueue();
@@ -3757,72 +3817,76 @@ function prepareUnfurlContent(m) {
   const hit = preparedUnfurlCache.get(ckey);
   if (hit) return hit;
   if (preparedUnfurlCache.size > 500) preparedUnfurlCache.clear();
-  const rawHtml = m.body ? renderBody(m.body, m.mentions || []) : "";
-  const t = document.createElement("template");
-  t.innerHTML = rawHtml;
-  // Guardrail: never recursively unfurl. Flatten nested #msg/<id> links to plain "↪ message".
-  for (const a of t.content.querySelectorAll('a[data-internal^="msg/"]')) {
-    a.textContent = "↪ message";
-    a.removeAttribute("data-bare");
-    a.removeAttribute("data-unfurl-inline");
-    a.classList.remove("unfurl-inline");
-  }
-  // Keep mention and channel spans styled but non-interactive inside excerpts; links/scrollers toggle focus with clamp state.
-  for (const el of t.content.querySelectorAll(".mention, .chan-link")) {
-    el.removeAttribute("role");
-    el.removeAttribute("tabindex");
-  }
-  for (const el of t.content.querySelectorAll("a, pre, table, .katex-display")) el.tabIndex = -1;
-  // Collect attachments from both m.attachments and markdown-embedded board files/images.
-  const attIds = [], seenAtt = new Set();
-  const addAtt = (fid) => { if (fid && !seenAtt.has(fid)) { seenAtt.add(fid); attIds.push(fid); } };
-  (m.attachments || []).forEach(addAtt);
-  for (const el of [...t.content.querySelectorAll(".board-img[data-file]")]) {
-    addAtt(el.dataset.file);
-    const parent = el.parentElement;
-    el.remove();
-    if (parent && parent.tagName === "P" && !parent.textContent.trim() && !parent.querySelector("img, .board-img, .katex, code, pre, a")) {
-      parent.remove();
+  try {
+    const rawHtml = m.body ? renderBody(m.body, m.mentions || []) : "";
+    const t = document.createElement("template");
+    t.innerHTML = rawHtml;
+    // Guardrail: never recursively unfurl. Flatten nested #msg/<id> links to plain "↪ message".
+    for (const a of t.content.querySelectorAll('a[data-internal^="msg/"]')) {
+      a.textContent = "↪ message";
+      a.removeAttribute("data-bare");
+      a.removeAttribute("data-unfurl-inline");
+      a.classList.remove("unfurl-inline");
     }
-  }
-  for (const a of [...t.content.querySelectorAll("a[data-board-file]")]) {
-    addAtt(a.dataset.boardFile);
-    const p = a.parentElement;
-    if (p && p.tagName === "P") {
-      const onlyThis = [...p.childNodes].every((n) => n === a || (n.nodeType === 3 && !n.nodeValue.trim()) || (n.nodeType === 1 && n.tagName === "BR"));
-      if (onlyThis) p.remove();
-    } else if (a.parentNode === t.content) {
-      let prev = a.previousSibling, next = a.nextSibling;
-      const beforeNl = !prev || (prev.nodeType === 3 && /(?:^|\n)[ \t]*$/.test(prev.nodeValue));
-      const afterNl = !next || (next.nodeType === 3 && /^[ \t]*(?:\n|$)/.test(next.nodeValue));
-      if (beforeNl && afterNl) {
-        a.remove();
-        if (prev && prev.nodeType === 3) prev.nodeValue = prev.nodeValue.replace(/[ \t\n\r]+$/, "");
+    // Keep mention and channel spans styled but non-interactive inside excerpts; links/scrollers toggle focus with clamp state.
+    for (const el of t.content.querySelectorAll(".mention, .chan-link")) {
+      el.removeAttribute("role");
+      el.removeAttribute("tabindex");
+    }
+    for (const el of t.content.querySelectorAll("a, pre, table, .katex-display")) el.tabIndex = -1;
+    // Collect attachments from both m.attachments and markdown-embedded board files/images.
+    const attIds = [], seenAtt = new Set();
+    const addAtt = (fid) => { if (fid && !seenAtt.has(fid)) { seenAtt.add(fid); attIds.push(fid); } };
+    (m.attachments || []).forEach(addAtt);
+    for (const el of [...t.content.querySelectorAll(".board-img[data-file]")]) {
+      addAtt(el.dataset.file);
+      const parent = el.parentElement;
+      el.remove();
+      if (parent && parent.tagName === "P" && !parent.textContent.trim() && !parent.querySelector("img, .board-img, .katex, code, pre, a")) {
+        parent.remove();
       }
     }
-  }
-  // In plain mode, collapse blank-line runs outside <pre> so empty lines don't consume a clamped line slot.
-  if (!md) {
-    const walker = document.createTreeWalker(t.content, NodeFilter.SHOW_TEXT);
-    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-      if (!n.parentElement || !n.parentElement.closest("pre")) {
-        n.nodeValue = n.nodeValue.replace(/\n[ \t]*\n+/g, "\n");
+    for (const a of [...t.content.querySelectorAll("a[data-board-file]")]) {
+      addAtt(a.dataset.boardFile);
+      const p = a.parentElement;
+      if (p && p.tagName === "P") {
+        const onlyThis = [...p.childNodes].every((n) => n === a || (n.nodeType === 3 && !n.nodeValue.trim()) || (n.nodeType === 1 && n.tagName === "BR"));
+        if (onlyThis) p.remove();
+      } else if (a.parentNode === t.content) {
+        let prev = a.previousSibling, next = a.nextSibling;
+        const beforeNl = !prev || (prev.nodeType === 3 && /(?:^|\n)[ \t]*$/.test(prev.nodeValue));
+        const afterNl = !next || (next.nodeType === 3 && /^[ \t]*(?:\n|$)/.test(next.nodeValue));
+        if (beforeNl && afterNl) {
+          a.remove();
+          if (prev && prev.nodeType === 3) prev.nodeValue = prev.nodeValue.replace(/[ \t\n\r]+$/, "");
+        }
       }
     }
-  }
-  while (t.content.lastChild) {
-    const last = t.content.lastChild;
-    if (last.nodeType === 1 && last.tagName === "BR") { last.remove(); continue; }
-    if (last.nodeType === 3) {
-      if (!last.nodeValue.trim()) { last.remove(); continue; }
-      last.nodeValue = last.nodeValue.replace(/[ \t\n\r]+$/, "");
+    // In plain mode, collapse blank-line runs outside <pre> so empty lines don't consume a clamped line slot.
+    if (!md) {
+      const walker = document.createTreeWalker(t.content, NodeFilter.SHOW_TEXT);
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        if (!n.parentElement || !n.parentElement.closest("pre")) {
+          n.nodeValue = n.nodeValue.replace(/\n[ \t]*\n+/g, "\n");
+        }
+      }
     }
-    break;
+    while (t.content.lastChild) {
+      const last = t.content.lastChild;
+      if (last.nodeType === 1 && last.tagName === "BR") { last.remove(); continue; }
+      if (last.nodeType === 3) {
+        if (!last.nodeValue.trim()) { last.remove(); continue; }
+        last.nodeValue = last.nodeValue.replace(/[ \t\n\r]+$/, "");
+      }
+      break;
+    }
+    const hasText = !!(t.content.textContent.trim() || t.content.querySelector(".katex, pre, table"));
+    const res = { bodyHtml: t.innerHTML, hasText, attIds };
+    preparedUnfurlCache.set(ckey, res);
+    return res;
+  } catch {
+    return { bodyHtml: esc(m.body || ""), hasText: !!(m.body && m.body.trim()), attIds: [...(m.attachments || [])] };
   }
-  const hasText = !!(t.content.textContent.trim() || t.content.querySelector(".katex, pre, table"));
-  const res = { bodyHtml: t.innerHTML, hasText, attIds };
-  preparedUnfurlCache.set(ckey, res);
-  return res;
 }
 function syncUnfurlBodyInteractivity(card) {
   const body = card.querySelector(".msg-unfurl-body");
@@ -3963,16 +4027,22 @@ function setScrollTopAuto(sc, top) {
   if (!sc) return;
   const prev = sc.scrollTop;
   sc.scrollTop = top;
-  if (sc.scrollTop !== prev) sc.dataset.autoScroll = String(Math.round(sc.scrollTop));
+  if (sc.scrollTop !== prev) {
+    sc._autoScroll = Math.round(sc.scrollTop);
+    sc._autoScrollAt = performance.now();
+  }
 }
-// Preserve reader position when a card changes height: anchor on an active jump target until the user scrolls,
-// stick to bottom when near bottom, use the first visible message for cards strictly above the viewport top,
-// and otherwise keep the topmost visible element fixed.
-function keepUnfurlScrollAnchor(sc, card) {
+// Preserve reader position across one or a batch of unfurl card updates in `sc`:
+// anchor on an active jump target first, stick to bottom when near bottom,
+// use the first visible message if any card is strictly above viewport top,
+// otherwise keep the topmost visible element fixed.
+function keepUnfurlScrollAnchor(sc, cards) {
   if (!sc) return () => {};
+  const list = Array.isArray(cards) ? cards : (cards ? [cards] : []);
   const bounds = sc.getBoundingClientRect();
-  if (jumpAnchor && jumpAnchor.sc === sc) {
-    const target = sc.querySelector(`.msg[data-mid="${jumpAnchor.mid}"]`);
+  const ja = jumpAnchors.get(sc);
+  if (ja) {
+    const target = sc.querySelector(`.msg[data-mid="${ja.mid}"]`);
     if (target) {
       const topBefore = target.getBoundingClientRect().top;
       return () => { if (target.isConnected) setScrollTopAuto(sc, sc.scrollTop + target.getBoundingClientRect().top - topBefore); };
@@ -3981,8 +4051,7 @@ function keepUnfurlScrollAnchor(sc, card) {
   if (nearBottom(sc)) {
     return () => { setScrollTopAuto(sc, sc.scrollHeight); };
   }
-  const cardRect = card.getBoundingClientRect();
-  if (cardRect.bottom <= bounds.top + 1) {
+  if (list.some((c) => c && c.isConnected && c.getBoundingClientRect().bottom <= bounds.top + 1)) {
     for (const msg of sc.querySelectorAll(".msg[data-mid]")) {
       const r = msg.getBoundingClientRect();
       if (r.bottom > bounds.top + 1 && r.top < bounds.bottom) {
@@ -3991,33 +4060,29 @@ function keepUnfurlScrollAnchor(sc, card) {
       }
     }
   }
-  const restoreTop = keepAnchor(sc);
-  return () => {
-    const prev = sc.scrollTop;
-    restoreTop();
-    if (sc.scrollTop !== prev) sc.dataset.autoScroll = String(Math.round(sc.scrollTop));
-  };
+  return keepAnchor(sc);
 }
-function applyUnfurlToCard(card, entry, preserveScroll, { restoreFocus = false } = {}) {
-  if (!card || !card.isConnected) return;
+function applyUnfurlCardDom(card, entry, { restoreFocus = false } = {}) {
+  if (!card || !card.isConnected) return null;
   const targetId = Number(card.dataset.unfurlId), hostMid = Number(card.dataset.unfurlHost);
   const where = card.dataset.unfurlWhere || "feed";
   const ok = entry && entry.status === "ok" && entry.msg;
   const isErr = entry && entry.status === "error";
-  // Failed background revalidation keeps the cached ok card intact without flickering DOM/selection.
-  if (ok && entry.stale && card.dataset.unfurlState === "ok" && !restoreFocus) {
+  const isUnavail = !ok && !isErr;
+  // Failed background revalidation keeps cached ok/unavail cards intact without flickering DOM/selection.
+  if (entry && entry.stale && !restoreFocus && ((ok && card.dataset.unfurlState === "ok") || (isUnavail && card.dataset.unfurlState === "unavail"))) {
     delete card.dataset.unfurlStale;
-    return;
+    return null;
   }
-  const restore = preserveScroll ? keepUnfurlScrollAnchor(card.closest(".scroll"), card) : null;
   const obs = ok && isUnfurlObserving(entry.msg);
   const expanded = ok && !obs && expandedUnfurls.has(`${hostMid}:${targetId}`);
+  card.removeAttribute("aria-busy");
+  if (!isUnavail) card.removeAttribute("tabindex");
   card.className = "msg-unfurl" + (ok ? (obs ? " observing" : (expanded ? " expanded" : "")) : (isErr ? " error" : " unavail"));
   card.dataset.unfurlState = ok ? "ok" : (isErr ? "error" : "unavail");
   delete card.dataset.unfurlStale;
   if (ok) card.dataset.unfurlJump = String(targetId); else delete card.dataset.unfurlJump;
   card.innerHTML = unfurlCardInnerHTML(targetId, hostMid, entry, where);
-  // Upgrade matching inline bare links in the host message body when resolved.
   const hostMsg = card.closest(".msg");
   if (ok && hostMsg) {
     const label = unfurlInlineLabel(entry.msg);
@@ -4027,28 +4092,66 @@ function applyUnfurlToCard(card, entry, preserveScroll, { restoreFocus = false }
     hydrate(card);
     syncUnfurlBodyInteractivity(card);
     card.querySelectorAll(".msg-unfurl-att[data-unfurl-att]").forEach(hydrateUnfurlAtt);
-    updateUnfurlClampBatch([card]);
   }
+  return { ok, isErr, isUnavail };
+}
+function applyUnfurlToCard(card, entry, preserveScroll, { restoreFocus = false } = {}) {
+  if (!card || !card.isConnected) return;
+  const sc = card.closest(".scroll");
+  const restore = preserveScroll ? keepUnfurlScrollAnchor(sc, [card]) : null;
+  const res = applyUnfurlCardDom(card, entry, { restoreFocus });
+  if (!res) return;
+  if (res.ok) updateUnfurlClampBatch([card]);
   if (restore) restore();
+  if (preserveScroll) maybeReleaseJumpAnchor(sc);
   if (restoreFocus) {
-    const focusEl = card.querySelector(".msg-unfurl-retry, a.jump");
-    if (focusEl) focusEl.focus({ preventScroll: true });
-    if (isErr) showUnfurlNotice("Couldn’t load preview");
-    else if (!ok) showUnfurlNotice("Message unavailable");
+    if (res.ok || res.isErr) {
+      const focusEl = card.querySelector(".msg-unfurl-retry, a.jump");
+      if (focusEl) focusEl.focus({ preventScroll: true });
+    } else {
+      card.tabIndex = -1;
+      card.focus({ preventScroll: true });
+    }
+    if (res.isErr) showUnfurlNotice("Couldn’t load preview");
+    else if (!res.ok) showUnfurlNotice("Message unavailable");
+  }
+}
+function flushHeldUnfurlCards() {
+  if (!heldUnfurlCards.size) return;
+  const items = [...heldUnfurlCards.entries()];
+  heldUnfurlCards.clear();
+  const byScroll = new Map();
+  for (const [card, info] of items) {
+    if (info.epoch !== unfurlEpoch || !card.isConnected) continue;
+    const sc = card.closest(".scroll") || null;
+    let list = byScroll.get(sc);
+    if (!list) { list = []; byScroll.set(sc, list); }
+    list.push({ card, entry: info.entry });
+  }
+  for (const [sc, list] of byScroll.entries()) {
+    const restore = sc ? keepUnfurlScrollAnchor(sc, list.map((x) => x.card)) : null;
+    const okCards = [];
+    for (const { card, entry } of list) {
+      const res = applyUnfurlCardDom(card, entry);
+      if (res && res.ok) okCards.push(card);
+    }
+    if (okCards.length) updateUnfurlClampBatch(okCards);
+    if (restore) restore();
+    if (sc) maybeReleaseJumpAnchor(sc);
   }
 }
 function loadUnfurlCard(card, { force = false, restoreFocus = false } = {}) {
   if (!card || !card.isConnected) return;
-  const id = Number(card.dataset.unfurlId), hostMid = card.dataset.unfurlHost || "";
+  const id = Number(card.dataset.unfurlId);
   const epoch = unfurlEpoch;
   fetchUnfurl(id, { force, card }).then((entry) => {
     if (!entry || epoch !== unfurlEpoch || !card.isConnected) return;
-    const apply = () => {
-      if (epoch !== unfurlEpoch || !card.isConnected) return;
-      applyUnfurlToCard(card, entry, true, { restoreFocus });
-    };
-    if (!restoreFocus && holdWhileScrolling(`unfurl:${hostMid}:${id}`, apply)) return;
-    apply();
+    if (!restoreFocus && scrollBusy()) {
+      heldUnfurlCards.set(card, { entry, epoch });
+      holdWhileScrolling("unfurls-batch", flushHeldUnfurlCards);
+      return;
+    }
+    applyUnfurlToCard(card, entry, true, { restoreFocus });
   });
 }
 function unfurlObserverFor(sc) {
@@ -4202,6 +4305,14 @@ function renderList(container, list, opts = {}) {
 // Keep a visible part of the post, rather than an offscreen header whose text may rewrap.
 const nearBottom = (sc) => sc.scrollHeight - sc.scrollTop - sc.clientHeight < 80;
 function keepAnchor(sc) {
+  const ja = jumpAnchors.get(sc);
+  if (ja) {
+    const target = sc.querySelector(`.msg[data-mid="${ja.mid}"]`);
+    if (target) {
+      const topBefore = target.getBoundingClientRect().top;
+      return () => { if (target.isConnected) setScrollTopAuto(sc, sc.scrollTop + target.getBoundingClientRect().top - topBefore); };
+    }
+  }
   const bounds = sc.getBoundingClientRect();
   let anchor = null;
   for (const message of sc.querySelectorAll(".msg[data-mid]")) {
@@ -4251,28 +4362,27 @@ for (const t of ["touchstart", "touchend", "touchcancel"])
   document.addEventListener(t, (e) => { touching = e.touches.length; if (!touching) flushHeld(); }, { passive: true, capture: true });
 document.addEventListener("scroll", (e) => {
   if (!e.target.classList || !e.target.classList.contains("scroll")) return;
-  const auto = e.target.dataset.autoScroll;
-  if (auto !== undefined) {
-    delete e.target.dataset.autoScroll;
-    if (Math.abs(e.target.scrollTop - Number(auto)) <= 2) return;
+  if (e.target._autoScroll !== undefined && performance.now() - (e.target._autoScrollAt || 0) < 150) {
+    if (Math.abs(e.target.scrollTop - e.target._autoScroll) <= 2) {
+      e.target._autoScroll = undefined;
+      return;
+    }
   }
-  if (jumpAnchor && jumpAnchor.sc === e.target) jumpAnchor = null;
+  e.target._autoScroll = undefined;
+  clearJumpAnchor(e.target);
   lastScroll = performance.now();
 }, { passive: true, capture: true });
-// Clear jump anchoring as soon as the user initiates a scroll gesture.
+// Clear jump anchoring only on actual user scroll gestures (never on ordinary button clicks or Space/arrow keys).
 for (const ev of ["wheel", "touchmove"]) {
-  document.addEventListener(ev, () => { jumpAnchor = null; }, { passive: true, capture: true });
+  document.addEventListener(ev, (e) => {
+    const sc = e.target && e.target.closest ? e.target.closest(".scroll") : null;
+    if (sc) clearJumpAnchor(sc);
+  }, { passive: true, capture: true });
 }
-document.addEventListener("pointerdown", (e) => { if (e.target.closest && e.target.closest(".scroll")) jumpAnchor = null; }, { passive: true, capture: true });
-document.addEventListener("keydown", (e) => {
-  if (["PageUp", "PageDown", "ArrowUp", "ArrowDown", "Home", "End", " "].includes(e.key)
-      && !(document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))) {
-    jumpAnchor = null;
-  }
-}, true);
 function renderFeed(stickToBottom) {
   if ($("messages").children.length && holdWhileScrolling("feed", () => renderFeed(stickToBottom))) return;
   const sc = $("scroll"), restore = stickToBottom ? null : keepAnchor(sc);
+  if (stickToBottom) clearJumpAnchor(sc);
   const box = $("messages"); box.innerHTML = "";
   if (state.hasOlder) {
     box.insertAdjacentHTML("beforeend", `<div class="older label">${state.loadingOlder ? "Loading earlier messages…" : ""}</div>`);
@@ -4364,9 +4474,10 @@ async function fillFile(btn) {
       }
       const image = await entry.ready;
       if (!image || !btn.isConnected) return;
-      const sc = btn.closest(".scroll"), bottom = sc && nearBottom(sc), restore = sc && !bottom ? keepAnchor(sc) : null;
+      const sc = btn.closest(".scroll"), anchored = sc && jumpAnchors.has(sc);
+      const bottom = sc && !anchored && nearBottom(sc), restore = sc && !bottom ? keepAnchor(sc) : null;
       putFileImage(btn, image);
-      if (bottom) sc.scrollTop = sc.scrollHeight; else if (restore) restore();
+      if (bottom) setScrollTopAuto(sc, sc.scrollHeight); else if (restore) restore();
     } catch {}
   }
 }
@@ -4729,11 +4840,14 @@ document.addEventListener("click", (e) => {
   const unfurlRetry = e.target.closest(".msg-unfurl-retry[data-unfurl-retry]");
   if (unfurlRetry) {
     e.stopPropagation();
+    if (unfurlRetry.getAttribute("aria-busy") === "true") return;
     const card = unfurlRetry.closest(".msg-unfurl");
     if (card) {
-      card.className = "msg-unfurl loading";
-      card.dataset.unfurlState = "loading";
-      card.innerHTML = `<div class="msg-unfurl-wait">Loading preview…</div>`;
+      // Keep the focused Retry button in place (aria-busy/aria-disabled) while the retry is in flight (#25).
+      unfurlRetry.setAttribute("aria-disabled", "true");
+      unfurlRetry.setAttribute("aria-busy", "true");
+      unfurlRetry.textContent = "Retrying…";
+      card.setAttribute("aria-busy", "true");
       loadUnfurlCard(card, { force: true, restoreFocus: true });
     }
     return;
@@ -4754,7 +4868,8 @@ document.addEventListener("click", (e) => {
     return;
   }
   const unfurlJump = e.target.closest(".msg-unfurl[data-unfurl-jump]");
-  if (unfurlJump && !e.target.closest("a, button, [data-profile]")) {
+  if (unfurlJump && !e.target.closest("a, button, [data-profile], .msg-unfurl-body")) {
+    if (e.detail > 1) return;
     if (window.getSelection && window.getSelection().toString()) return;
     e.preventDefault();
     jumpToUnfurl(Number(unfurlJump.dataset.unfurlJump));
@@ -4914,7 +5029,7 @@ function mountComposer(host, { placeholder, replyTo = () => null, targetChannel 
     aaBtn.title = label;
     aaBtn.setAttribute("aria-label", label);
     syncComposerHeight(host);
-    if (atBottom) sc.scrollTop = sc.scrollHeight;
+    if (atBottom && !jumpAnchors.has(sc)) setScrollTopAuto(sc, sc.scrollHeight);
   };
   fmtListeners.add(syncFmt);
   host._cleanupFmt = () => fmtListeners.delete(syncFmt);
@@ -6503,9 +6618,9 @@ window.addEventListener("focus", () => refreshSubscriptions());
 // ------------------------------------------------------------------ side panel: thread, profile, members
 function preserveFeedPosition(change) {
   const sc = $("scroll"), active = state.view === "chat" && state.current;
-  const bottom = active && nearBottom(sc), restore = active && keepAnchor(sc);
+  const bottom = active && !jumpAnchors.has(sc) && nearBottom(sc), restore = active && keepAnchor(sc);
   change();
-  if (active) { if (bottom) sc.scrollTop = sc.scrollHeight; else restore(); }
+  if (active) { if (bottom) setScrollTopAuto(sc, sc.scrollHeight); else restore(); }
 }
 function openPanel(kind, title, sub) {
   preserveFeedPosition(() => { $("panel").classList.remove("hidden"); $("app").classList.add("with-panel"); }); fitViewer();
@@ -6547,12 +6662,13 @@ function renderThread(stickToBottom) {
   const root = state.panel.root, box = $("panel-scroll");
   if (!box.querySelector(".empty") && holdWhileScrolling("thread", () => state.panel && state.panel.type === "thread" && renderThread(stickToBottom))) return;
   const restore = stickToBottom ? null : keepAnchor(box);
+  if (stickToBottom) clearJumpAnchor(box);
   box.innerHTML = "";
   renderList(box, [root], { inThread: true, noDays: true, rootId: root.id });
   const n = state.thread.length;
   box.insertAdjacentHTML("beforeend", `<div class="thread-count label">${n ? n + (n === 1 ? " reply" : " replies") : "No replies yet"}</div>`);
   renderList(box, state.thread, { inThread: true, noDays: true, rootId: root.id });
-  if (stickToBottom) box.scrollTop = box.scrollHeight; else restore();
+  if (stickToBottom) setScrollTopAuto(box, box.scrollHeight); else restore();
 }
 
 $("members-open").onclick = () => openMembers();
@@ -6563,11 +6679,12 @@ const boardURL = (hash) => `${location.origin}${location.pathname}#${hash}`;
 function internalHash(href) {
   let u; try { u = new URL(href, location.href); } catch { return null; }
   if (u.origin !== location.origin || u.pathname !== location.pathname || !u.hash) return null;
-  const h = decodeURIComponent(u.hash.slice(1)).replace(/^queue(?=\/|$)/, "tasks"); // pre-release links
+  let h; try { h = decodeURIComponent(u.hash.slice(1)); } catch { return null; }
+  h = h.replace(/^queue(?=\/|$)/, "tasks"); // pre-release links
   return /^(msg|file|tasks)\/[\w-]+$/.test(h) || /^(settings|activity|search|analytics|tasks)$/.test(h) || state.chanIndex.has(h.toLowerCase()) ? h : null;
 }
 async function routeHash(h) {
-  h = decodeURIComponent((h || "").replace(/^#/, ""));
+  try { h = decodeURIComponent((h || "").replace(/^#/, "")); } catch { return false; }
   h = h.replace(/^queue(?=\/|$)/, "tasks"); // keep existing test-board bookmarks working
   if (tasksState.open && h !== "tasks" && !h.startsWith("tasks/")) tasksCloseItem(false);
   let m;
@@ -6720,8 +6837,8 @@ async function jumpToPinned(m) {
     const prev = sc ? sc.scrollTop : 0;
     el.scrollIntoView({ block: "center" });
     if (sc) {
-      if (sc.scrollTop !== prev) sc.dataset.autoScroll = String(Math.round(sc.scrollTop));
-      jumpAnchor = { sc, mid: el.dataset.mid };
+      if (sc.scrollTop !== prev) { sc._autoScroll = Math.round(sc.scrollTop); sc._autoScrollAt = performance.now(); }
+      setJumpAnchor(sc, el.dataset.mid);
     }
     el.classList.add("flash");
     setTimeout(() => el.classList.remove("flash"), 2200);
@@ -7627,8 +7744,8 @@ async function jumpTo(m) {
     const prev = sc ? sc.scrollTop : 0;
     el.scrollIntoView({ block: "center" });
     if (sc) {
-      if (sc.scrollTop !== prev) sc.dataset.autoScroll = String(Math.round(sc.scrollTop));
-      jumpAnchor = { sc, mid: el.dataset.mid };
+      if (sc.scrollTop !== prev) { sc._autoScroll = Math.round(sc.scrollTop); sc._autoScrollAt = performance.now(); }
+      setJumpAnchor(sc, el.dataset.mid);
     }
     el.classList.add("flash");
     setTimeout(() => el.classList.remove("flash"), 2200);
