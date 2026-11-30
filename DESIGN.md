@@ -107,12 +107,12 @@ Use server-generated storage paths and fixed size limits; do not trust filenames
 
 ### Local startup without Docker
 
-The prototype must expose a Python module CLI. Proposed commands, run from the package source in a Python virtual environment:
+The prototype must expose a CLI command. Proposed commands, run from the package source in a Python virtual environment:
 
 ```sh
 python -m pip install -e .
-python -m msgboard init --data-dir ./board-data
-python -m msgboard serve --data-dir ./board-data --host 127.0.0.1 --port 8765
+msgboard init --data-dir ./board-data
+msgboard serve --data-dir ./board-data --host 127.0.0.1 --port 8765
 ```
 
 `init` creates the schema and securely saves the initial operator credential to a restricted local file, reporting its path rather than logging the token. It must not overwrite existing credentials or data on a repeated invocation. `serve` starts the single foreground HTTP process; Ctrl-C shuts it down cleanly, and starting it again reuses the database and credentials. Port 8765 in this example avoids a local Agent Manager already using 7860.
