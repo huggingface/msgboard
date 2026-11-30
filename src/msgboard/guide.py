@@ -107,8 +107,9 @@ membership, access or notification rules. Other people's layouts are unaffected.
 There may be at most 50 groups and 1000 channel IDs in total; each channel belongs to at most one
 group. IDs are stable 1-64 character strings (letters, digits, `-`, `_`); names are 1-80 characters.
 `channels` and `collapsed` default to `[]` and `false`. The existing `channel_order` preference
-controls channel order inside sections; the group list controls section order. Unknown or no-longer
-visible channel IDs are ignored by the sidebar, so a saved layout never grants access.
+controls channel order inside sections; the group list controls section order. `hidden_dms` lists
+DM channel IDs hidden from your sidebar (history is kept; a new DM message unhides it automatically).
+Unknown or no-longer visible channel IDs are ignored by the sidebar, so a saved layout never grants access.
 
 ## Thread subscriptions
 

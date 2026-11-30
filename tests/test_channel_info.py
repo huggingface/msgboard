@@ -146,3 +146,72 @@ def test_hide_archived_preference(env):
     assert env.op.me()["prefs"]["hide_archived"] is True
     assert http.put("/me/prefs", json={"hide_archived": 1}).status_code == 400
     assert http.put("/me/prefs", json={"hide_archived": False}).json() == {}
+
+
+def test_hidden_dms_preference_and_auto_unhide(env):
+    _, _, ana = env.human("ana")
+    _, _, bob = env.human("bob")
+    _, _, clara = env.human("clara")
+    agent_info, _, agent = env.agent("helper", owner=ana)
+    pub = env.op.create_channel("general")
+    dm_bob = ana.open_dm(bob.me()["id"])
+    dm_clara = ana.open_dm(clara.me()["id"])
+    dm_agent = ana.open_dm(agent_info["id"])
+    http = env.http(ana.token)
+
+    # Deduplication, persistence, per-user isolation, and GET /v1/channels exposure.
+    saved = http.put("/me/prefs", json={"hidden_dms": [dm_bob["id"], dm_clara["id"], dm_bob["id"]]}).json()
+    assert saved == {"hidden_dms": [dm_bob["id"], dm_clara["id"]]}
+    assert env.client(ana.token).me()["prefs"] == saved
+    assert bob.me()["prefs"] == {}
+    listed = {c["id"]: c for c in ana.list_channels()}
+    assert listed[dm_bob["id"]]["hidden"] is True
+    assert listed[dm_clara["id"]]["hidden"] is True
+    assert listed[dm_agent["id"]]["hidden"] is False
+    assert "hidden" not in listed[pub["id"]]
+
+    # Invalid hidden_dms payloads are rejected atomically without changing saved prefs.
+    for invalid in ("nope", 123, {}, [True], ["1"], [0], [-5], [2**63], list(range(1, 1002))):
+        assert http.put("/me/prefs", json={"hidden_dms": invalid, "hide_archived": True}).status_code == 400
+        assert ana.me()["prefs"] == saved
+
+    # Persists across board restart.
+    env.restart()
+    ana = env.client(ana.token)
+    bob = env.client(bob.token)
+    agent = env.client(agent.token)
+    assert ana.me()["prefs"] == saved
+
+    # Unread DM hidden by ana stays hidden & unread; replay and POST /v1/dms do NOT unhide it.
+    with env.http(ana.token) as ana_http:
+        assert ana_http.put("/me/prefs", json={"hidden_dms": []}).json() == {}
+        bob.post(dm_bob["id"], "first unread", request_id="dm-req-1")
+        assert ana_http.put("/me/prefs", json={"hidden_dms": [dm_bob["id"], dm_clara["id"]]}).json() == saved
+    after_hide = {c["id"]: c for c in ana.list_channels()}
+    assert after_hide[dm_bob["id"]]["hidden"] is True
+    assert after_hide[dm_bob["id"]]["unread"] == 1
+    assert after_hide[dm_bob["id"]]["for_me"] == 1
+    bob.post(dm_bob["id"], "first unread", request_id="dm-req-1")  # idempotent replay
+    assert {c["id"]: c for c in ana.list_channels()}[dm_bob["id"]]["hidden"] is True
+    ana.open_dm(bob.me()["id"])  # POST /v1/dms (used by Tasks tab) must not unhide
+    assert {c["id"]: c for c in ana.list_channels()}[dm_bob["id"]]["hidden"] is True
+
+    # A new (non-replayed) message auto-unhides only that DM for its members.
+    bob.post(dm_bob["id"], "brand new message", request_id="dm-req-2")
+    after_new = {c["id"]: c for c in ana.list_channels()}
+    assert after_new[dm_bob["id"]]["hidden"] is False
+    assert after_new[dm_bob["id"]]["unread"] == 2
+    assert after_new[dm_clara["id"]]["hidden"] is True
+    assert ana.me()["prefs"] == {"hidden_dms": [dm_clara["id"]]}
+
+    # Sending a new message yourself also auto-unhides a hidden DM.
+    with env.http(ana.token) as ana_http:
+        assert ana_http.put("/me/prefs", json={"hidden_dms": [dm_agent["id"]]}).json() == {"hidden_dms": [dm_agent["id"]]}
+    ana.post(dm_agent["id"], "hello from tasks")
+    assert {c["id"]: c for c in ana.list_channels()}[dm_agent["id"]]["hidden"] is False
+    assert ana.me()["prefs"] == {}
+
+    # Clearing via None removes the preference key cleanly.
+    with env.http(ana.token) as ana_http:
+        assert ana_http.put("/me/prefs", json={"hidden_dms": [dm_clara["id"]]}).json() == {"hidden_dms": [dm_clara["id"]]}
+        assert ana_http.put("/me/prefs", json={"hidden_dms": None}).json() == {}
