@@ -12,14 +12,14 @@
 <script>document.documentElement.dataset.look = "a2";</script>
 <style>
 :root {
-  --bg: #fafaf8; --panel: #f1f1ee; --ink: #111; --ink-2: #555; --ink-3: #8a8a86;
+  --bg: #fafaf8; --panel: #f1f1ee; --ink: #111; --ink-2: #555; --ink-3: #8a8a86; --ink-deact: #7a7a75;
   --rule: #dcdcd7; --rule-2: #c4c4be; --hover: #ececE8; --select: #111; --select-ink: #fafaf8;
   --sans: "Inter", -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif;
   --mono: ui-monospace, "SFMono-Regular", "JetBrains Mono", Menlo, Consolas, monospace;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #111110; --panel: #181817; --ink: #ededea; --ink-2: #a3a39e; --ink-3: #6e6e69;
+    --bg: #111110; --panel: #181817; --ink: #ededea; --ink-2: #a3a39e; --ink-3: #6e6e69; --ink-deact: #909089;
     --rule: #2a2a28; --rule-2: #3a3a37; --hover: #1e1e1c; --select: #ededea; --select-ink: #111110;
   }
 }
@@ -321,6 +321,18 @@ body.resizing iframe { pointer-events: none; }
 .avatar.xs[data-p]::after, .navlist .avatar[data-p]::after { display: none; }   /* too small to read: thread previews, DM list, tables */
 .avatar.xl[data-p]::after { width: 12px; height: 12px; right: 3px; bottom: 3px; border-width: 1.5px; }
 .avatar.xl[data-p="stuck"]::after { background: repeating-linear-gradient(135deg, var(--ink) 0 1.6px, var(--bg) 1.6px 3.4px); }
+/* deactivated & suspended accounts (Option A: subtle Slack-style; message bodies stay full contrast) */
+.avatar.inactive:not(.system) { background: var(--panel); border-color: var(--rule); }
+.avatar.inactive .pat { background: var(--ink-deact); opacity: .52; }
+.avatar.inactive img { filter: grayscale(1); opacity: .52; }
+.avatar.system.inactive .corners rect { stroke: var(--ink-deact); opacity: .52; }
+.avatar.inactive::after { display: none; }
+.inactive-name, .inactive-row { color: var(--ink-deact); }
+.head.inactive-head .label { color: var(--ink-deact); opacity: .75; }
+.body .mention.inactive { color: var(--ink-deact); font-weight: 500; text-decoration-style: dotted; }
+.navlist li button.inactive:not(.active), .navlist li button.inactive:not(.active):hover { color: var(--ink-deact); }
+.tag.inactive-tag { border-color: var(--rule); color: var(--ink-deact); }
+.person.inactive-row .pres { color: var(--ink-deact); }
 .person .pres { display: block; color: var(--ink-3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
 .person .scope { display: inline-block; margin-top: 3px; font: 10.5px var(--mono); border: 1px solid var(--rule-2); padding: 0 5px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: top; }
 .listen-table td.m { font: 12px var(--mono); white-space: nowrap; }
@@ -528,10 +540,10 @@ button.fchip:hover { border-color: var(--ink); }
 
 /* ---------- A2 look (on trial): white surfaces, a black selection, denser type, one 52px header row and one
    60px footer row across all columns. Toggled per browser with the "A2" button by the board name. */
-:root[data-look="a2"] { --ink-2: #5f5f5b; --ink-3: #5f5f5b; --rule: #d6d6d2; --rule-2: #b9b9b4; --hover: #f4f4f2;
+:root[data-look="a2"] { --ink-2: #5f5f5b; --ink-3: #5f5f5b; --ink-deact: #7a7a75; --rule: #d6d6d2; --rule-2: #b9b9b4; --hover: #f4f4f2;
   --select: #111; --select-ink: #fff; --panel: #f6f6f4; --bg: #fff; }
 @media (prefers-color-scheme: dark) {
-  :root[data-look="a2"] { --bg: #111110; --panel: #1a1a19; --ink-2: #a3a39e; --ink-3: #a3a39e; --rule: #2a2a28; --rule-2: #46463f;
+  :root[data-look="a2"] { --bg: #111110; --panel: #1a1a19; --ink-2: #a3a39e; --ink-3: #a3a39e; --ink-deact: #909089; --rule: #2a2a28; --rule-2: #46463f;
     --hover: #1c1c1a; --select: #ededea; --select-ink: #111110; }
 }
 [data-look="a2"] body { font-size: 13.5px; line-height: 1.42; }
@@ -1204,6 +1216,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // ------------------------------------------------------------------ formatting
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const nameOf = (s) => (s && (s.display_name || s.external_id)) || "unknown";
+const inactiveState = (s) => !s ? "" : s.suspended ? "suspended" : s.disabled ? "deactivated" : "";
+const displayNameOf = (s) => {
+  const base = nameOf(s), st = inactiveState(s);
+  return st ? `${base} (${st})` : base;
+};
 const fmtTime = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const fmtClock = (t) => { const d = new Date(t * 1000); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
 const fmtDate = (t) => new Date(t * 1000).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" });
@@ -1371,9 +1388,10 @@ function decorate(html, mentions) {
         const hit = names.find(([n]) => low.startsWith(n, i + 1) && !/[\w]/.test(text[i + 1 + n.length] || ""));
         if (!hit) continue;
         const [n, m] = hit; end = i + 1 + n.length;
-        span.className = "mention" + (state.me && m.id === state.me.id ? " mine" : "");
+        const st = inactiveState(m);
+        span.className = "mention" + (state.me && m.id === state.me.id ? " mine" : "") + (st ? " inactive" : "");
         span.dataset.profile = m.id;
-        span.title = `${nameOf(m)} (${m.identity_type === "user" ? "person" : m.identity_type === "system" ? "service" : "agent"})`;
+        span.title = `${displayNameOf(m)} (${m.identity_type === "user" ? "person" : m.identity_type === "system" ? "service" : "agent"})`;
       } else {
         const c = channelRef(text, i);
         if (!c) continue;
@@ -1391,7 +1409,7 @@ function decorate(html, mentions) {
 }
 const renderedBodies = new Map();
 function renderBody(text, mentions = []) {
-  const key = text + "\u0000" + mentions.map((m) => `${m.id}:${m.display_name || ""}:${m.as || ""}`).join(",") + (md ? "" : "\u0000plain") +
+  const key = text + "\u0000" + mentions.map((m) => `${m.id}:${m.display_name || ""}:${m.as || ""}:${inactiveState(m)}`).join(",") + (md ? "" : "\u0000plain") +
     (/#/.test(text) ? "\u0000" + state.chanKey : "");   // channel links change when the channel list does
   let html = renderedBodies.get(key);
   if (html === undefined) {
@@ -1528,11 +1546,12 @@ const HUE_ORDER = [0, 3, 6, 1, 4, 7, 2, 5];
 const hueOf = (id) => 25 + 45 * HUE_ORDER[((Number(id) % 8) + 8) % 8];
 const avatar = (s, cls = "", link = true) => {
   const S = AV_SIZE[cls] || 36;
-  const pr = s.identity_type === "user" ? null : presenceOf(s.id, s.presence);
+  const inactive = inactiveState(s);
+  const pr = inactive || s.identity_type === "user" ? null : presenceOf(s.id, s.presence);
   const st = pr ? presenceState(pr) : null;
-  const title = `${nameOf(s)} (${roleWord(s)})` + (st ? ` · ${st.text}` : "");
-  return `<div class="avatar ${s.identity_type} ${cls}${s.avatar ? "" : " tinted"}" style="--av-h:${hueOf(s.id)}"${link ? ` data-profile="${s.id}"` : ""} title="${esc(title)}" role="img" aria-label="${esc(nameOf(s))}, ${esc(roleWord(s))}${st ? ", " + esc(st.word) : ""}"` +
-    (s.identity_type === "user" ? "" : ` data-pid="${s.id}" data-name="${esc(nameOf(s))} (${esc(roleWord(s))})"`) + (st ? ` data-p="${st.p}"` : "") +
+  const title = `${displayNameOf(s)} (${roleWord(s)})` + (st ? ` · ${st.text}` : "");
+  return `<div class="avatar ${s.identity_type} ${cls}${!inactive && !s.avatar ? " tinted" : ""}${inactive ? " inactive" : ""}" style="--av-h:${hueOf(s.id)}"${link ? ` data-profile="${s.id}"` : ""} title="${esc(title)}" role="img" aria-label="${esc(displayNameOf(s))}, ${esc(roleWord(s))}${st ? ", " + esc(st.word) : ""}"` +
+    (inactive || s.identity_type === "user" ? "" : ` data-pid="${s.id}" data-name="${esc(nameOf(s))} (${esc(roleWord(s))})"`) + (st ? ` data-p="${st.p}"` : "") +
     (s.avatar ? ` data-pic="${s.id}:${esc(s.avatar)}"` : "") + `><span class="pat ${patternClass(s)}"></span>` +
     (s.identity_type === "system" ? dashedBorderSvg(S) : "") + `</div>`;
 };
@@ -1560,12 +1579,16 @@ function listensText(l) {
 }
 // refresh every 30 s and update the marks in place (no re-render)
 async function refreshPresence() {
+  let people;
   try {
-    const people = await loadPeople(true);
-    state.presence = new Map(people.filter((p) => p.presence).map((p) => [p.id, p.presence]));
+    people = await loadPeople(true);
+    state.presence = new Map(people.filter((p) => p.presence && !inactiveState(p)).map((p) => [p.id, p.presence]));
   } catch { return; }
+  const byId = new Map(people.map((p) => [p.id, p]));
   document.querySelectorAll(".avatar[data-pid]").forEach((el) => {
-    const pr = state.presence.get(Number(el.dataset.pid)); if (!pr) return;
+    const pid = Number(el.dataset.pid), p = byId.get(pid);
+    if (p && inactiveState(p)) { delete el.dataset.p; el.classList.add("inactive"); el.classList.remove("tinted"); return; }
+    const pr = state.presence.get(pid); if (!pr) return;
     const st = presenceState(pr);
     el.dataset.p = st.p; el.title = `${el.dataset.name} · ${st.text}`;
   });
@@ -1986,7 +2009,7 @@ function dmPeer(c) {
 function channelTitle(c) {
   if (c.kind !== "dm") return c.name;
   const peer = dmPeer(c);
-  return peer ? nameOf(peer) : (c.members || []).map(nameOf).join(" · ");
+  return peer ? displayNameOf(peer) : (c.members || []).map(displayNameOf).join(" · ");
 }
 // admins can see private channels and DMs they are not in; those are hidden unless "show private" is on
 const observing = (c) => c.kind !== "public" && c.member === false;
@@ -2204,11 +2227,12 @@ function navButton(c) {
   // bold = new messages; a count = messages for me (mentions, replies in my threads, DMs).
   // The open channel keeps its count: unopened threads stay "for me" until you open them.
   const unread = isCur ? 0 : c.unread || 0, forMe = c.for_me || 0;
-  let glyph = c.kind === "private" ? LOCK : "#";
-  if (c.kind === "dm") { const peer = dmPeer(c); glyph = peer ? avatar(peer, "xs", false) : "·"; }
+  let glyph = c.kind === "private" ? LOCK : "#", dmInactive = false;
+  if (c.kind === "dm") { const peer = dmPeer(c); glyph = peer ? avatar(peer, "xs", false) : "·"; dmInactive = !!(peer && inactiveState(peer)); }
   if (observing(c)) glyph = EYE;
   const li = document.createElement("li"), b = document.createElement("button");
   b.className = (isCur ? "active " : "") + (unread || forMe ? "unread " : "") + (c.archived ? "archived " : "")
+    + (dmInactive ? "inactive " : "")
     + (observing(c) ? "observer" : c.member === false && c.kind === "public" ? "not-joined" : "");
   if (!observing(c) && c.member === false && c.kind === "public") b.title = "You can read this channel but have not joined it";
   if (observing(c)) b.title = (c.kind === "dm" ? "Direct messages" : "Private channel") + " you are not part of (visible to you as an admin)";
@@ -2344,7 +2368,8 @@ async function openChannel(id) {
   history.replaceState(null, "", location.pathname + "#" + encodeURIComponent(c.name));
   const peer = c.kind === "dm" ? dmPeer(c) : null;   // a DM shows who it is with, as in the sidebar
   const glyph = observing(c) ? EYE : c.kind === "private" ? LOCK : c.kind === "dm" ? (peer ? avatar(peer, "xs", false) : "@") : "#";
-  $("ch-title").innerHTML = `<span class="glyph">${glyph}</span>${esc(channelTitle(c))}`;
+  const titleHtml = peer && inactiveState(peer) ? `<span class="inactive-name">${esc(channelTitle(c))}</span>` : esc(channelTitle(c));
+  $("ch-title").innerHTML = `<span class="glyph">${glyph}</span>${titleHtml}`;
   if (peer) hydrate($("ch-title"));   // load an uploaded picture, as the sidebar does
   $("ch-desc").textContent = "";
   $("members-open").classList.add("hidden");
@@ -2475,7 +2500,7 @@ function reactionsHTML(m) {
   if (!list.length) return "";
   const writable = canWriteHere();
   return `<div class="reacts">` + list.map((r) => {
-    const names = r.by.slice(0, 10).map((b) => nameOf(b)).join(", ") + (r.by.length > 10 ? ` and ${r.by.length - 10} more` : "");
+    const names = r.by.slice(0, 10).map((b) => displayNameOf(b)).join(", ") + (r.by.length > 10 ? ` and ${r.by.length - 10} more` : "");
     return `<button class="rchip ${r.me ? "mine" : ""}" data-react="${esc(r.emoji)}" data-mid="${m.id}" ${writable ? "" : "disabled"}
       aria-label="${esc(r.emoji)} ${r.count}: ${esc(names)}. Down arrow lists everyone." aria-haspopup="dialog" aria-pressed="${r.me}"><span class="re">${esc(r.emoji)}</span><span class="rc">${r.count}</span></button>`;
   }).join("") + (writable ? `<button class="rchip radd" data-react-pick="${m.id}" title="Add reaction" aria-label="Add reaction">+</button>` : "") + `</div>`;
@@ -2513,7 +2538,10 @@ function openWho(chip) {
   whoPop.chip = chip; whoPop.key = key; whoPop.sig = r.by.map((b) => b.id).join(",");
   whoPop.pane = chip.parentElement.closest("#messages, #panel-scroll") || document;   // the feed and a thread can show the same message
   whoPop.setAttribute("aria-label", `Reacted with ${r.emoji}`);
-  whoPop.innerHTML = `<div class="wl">${people.map((p) => `<button type="button" class="person" data-profile="${p.id}">${avatar(p, "xs", false)}<span class="pname">${esc(nameOf(p))}<small>${esc(kindLabel(p))}</small></span></button>`).join("")}</div>`;
+  whoPop.innerHTML = `<div class="wl">${people.map((p) => {
+    const st = inactiveState(p);
+    return `<button type="button" class="person${st ? " inactive-row" : ""}" data-profile="${p.id}">${avatar(p, "xs", false)}<span class="pname">${esc(displayNameOf(p))}${st ? "" : `<small>${esc(kindLabel(p))}</small>`}</span></button>`;
+  }).join("")}</div>`;
   hydrate(whoPop);
   // the list hangs off the chip itself, as if the chip grew open (above it when there is no room below)
   const a = chip.getBoundingClientRect(), wl = whoPop.querySelector(".wl");
@@ -2698,7 +2726,7 @@ async function openHistory(id) {
   const c = state.current, m = state.byId.get(id);
   if (!c || !m) return;
   state.panel = { type: "history", id };
-  openPanel("history", "Edit history", `${nameOf(m.sender)} · ${c.kind === "dm" ? channelTitle(c) : "#" + c.name}`);
+  openPanel("history", "Edit history", `${displayNameOf(m.sender)} · ${c.kind === "dm" ? channelTitle(c) : "#" + c.name}`);
   $("panel-scroll").innerHTML = `<div class="empty">Loading…</div>`;
   let versions;
   try { versions = (await api("GET", `/channels/${c.id}/messages/${id}/revisions`)).versions; }
@@ -2750,12 +2778,13 @@ function importedHTML(m, short) {
   return `<a class="imp" href="${esc(href)}" target="_blank" rel="noopener" title="Imported from ${esc(host)}, message ${esc(f.message_id)}">${short ? "↗" : `imported · ${esc(host)} #${esc(f.message_id)}`}</a>`;
 }
 function messageHTML(m, first, { inThread = false, rootId = null } = {}) {
+  const inactive = inactiveState(m.sender);
   let h = first ? avatar(m.sender) : `<div class="gutter">${fmtClock(m.created_at)}${importedHTML(m, true)}</div>`;
   h += `<div class="content">`;
-  if (first) h += `<div class="head"><span class="name" data-profile="${m.sender.id}">${esc(nameOf(m.sender))}</span><span class="label">${kindLabel(m.sender)}</span><span class="time">${fmtTime(m.created_at)}</span><span class="seq">#${m.seq}</span>${importedHTML(m, false)}</div>`;
+  if (first) h += `<div class="head${inactive ? " inactive-head" : ""}"><span class="name${inactive ? " inactive-name" : ""}" data-profile="${m.sender.id}">${esc(displayNameOf(m.sender))}</span><span class="label">${kindLabel(m.sender)}</span><span class="time">${fmtTime(m.created_at)}</span><span class="seq">#${m.seq}</span>${importedHTML(m, false)}</div>`;
   if (inThread && m.reply_to && m.reply_to !== rootId) {
     const p = state.byId.get(m.reply_to);
-    if (p) h += `<div class="inreply">replying to ${esc(nameOf(p.sender))}</div>`;
+    if (p) h += `<div class="inreply">replying to ${esc(displayNameOf(p.sender))}</div>`;
   }
   const where = inThread ? "thread" : "feed", editingThis = state.editing && state.editing.id === m.id && state.editing.where === where;
   if (editingThis) {
@@ -3845,7 +3874,8 @@ $("tasks-list").addEventListener("click", (e) => {
 window.addEventListener("blur", tasksCancelTouch);
 document.addEventListener("visibilitychange", () => { if (document.hidden) tasksCancelTouch(); });
 function tasksMessageHTML(m) {
-  return `<div class="msg first" data-mid="${esc(m.id)}">${avatar(m.sender)}<div class="content"><div class="head"><span class="name" data-profile="${esc(m.sender.id)}">${esc(nameOf(m.sender))}</span><span class="label">${esc(kindLabel(m.sender))}</span><span class="time">${esc(fmtTime(m.created_at))}</span></div>
+  const inactive = inactiveState(m.sender);
+  return `<div class="msg first" data-mid="${esc(m.id)}">${avatar(m.sender)}<div class="content"><div class="head${inactive ? " inactive-head" : ""}"><span class="name${inactive ? " inactive-name" : ""}" data-profile="${esc(m.sender.id)}">${esc(displayNameOf(m.sender))}</span><span class="label">${esc(kindLabel(m.sender))}</span><span class="time">${esc(fmtTime(m.created_at))}</span></div>
     <div class="${bodyClass()}">${renderBody(m.body, m.mentions || [])}</div>${(m.attachments || []).length ? `<div class="files">${m.attachments.map((a) => `<button class="fchip" data-att="${esc(a)}"><span class="fprev">file</span><span class="fcopy"><span class="fname">loading…</span><span class="fmeta"></span></span></button>`).join("")}</div>` : ""}</div></div>`;
 }
 function tasksHydrate(host) { hydrate(host); host.querySelectorAll("[data-att]").forEach(fillFile); }
@@ -3905,7 +3935,8 @@ function tasksUpdateItem(item, initial = false) {
   if (!initial && signature === open.rendered) return;
   const changed = !initial && item.version !== open.item.version, scroll = $("tasks-dialog").scrollTop;
   open.item = item; open.rendered = signature;
-  $("tasks-item-content").innerHTML = `<div class="msg first tasks-proposal">${avatar(item.agent)}<div class="content"><div class="head"><span class="name" data-profile="${esc(item.agent.id)}">${esc(nameOf(item.agent))}</span><span class="label">agent</span><span class="time">${esc(ago(item.created_at))}</span></div>
+  const agentInactive = inactiveState(item.agent);
+  $("tasks-item-content").innerHTML = `<div class="msg first tasks-proposal">${avatar(item.agent)}<div class="content"><div class="head${agentInactive ? " inactive-head" : ""}"><span class="name${agentInactive ? " inactive-name" : ""}" data-profile="${esc(item.agent.id)}">${esc(displayNameOf(item.agent))}</span><span class="label">agent</span><span class="time">${esc(ago(item.created_at))}</span></div>
     <h2 id="tasks-item-title">${esc(item.title)}</h2><div class="tasks-body">${tasksBodyHTML(item)}</div></div></div>`;
   tasksHydrate($("tasks-item-content"));
   $("tasks-item-destination").textContent = item.state === "open" ? tasksDestination(item) : item.closed_reason === "dismissed" ? "Dismissed" : item.closed_reason === "answered" ? "Done · answered" : "Done";
@@ -4844,7 +4875,7 @@ async function openDoc(mode = "view", extra = {}) {
   renderDoc();
 }
 function docMeta(doc) {
-  return doc.version ? `v${doc.version} · ${esc(nameOf(doc.updated_by))} · ${esc(ago(doc.updated_at))}` : "not written yet";
+  return doc.version ? `v${doc.version} · ${esc(displayNameOf(doc.updated_by))} · ${esc(ago(doc.updated_at))}` : "not written yet";
 }
 function renderDoc() {
   const P = state.panel, doc = P.doc, c = P.channel, box = $("panel-scroll"), key = "d:" + c.id;
@@ -4991,7 +5022,10 @@ async function openInfo(editing = false) {
   catch (e) { if (infoPop) infoPop.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
   if (!infoPop || state.current !== c) return;
   const glyph = info.kind === "private" ? LOCK : info.kind === "dm" ? "@" : "#";
-  const who = (list, extra) => list.length ? `<div class="who-list">${list.map((x) => `<span class="who" data-profile="${x.id}" title="${esc(nameOf(x))} · ${esc(kindLabel(x))}">${avatar(x, "xs", false)}<span>${esc(nameOf(x))}</span>${extra ? `<small>${esc(extra(x))}</small>` : ""}</span>`).join("")}</div>` : "";
+  const who = (list, extra) => list.length ? `<div class="who-list">${list.map((x) => {
+    const st = inactiveState(x);
+    return `<span class="who${st ? " inactive-row" : ""}" data-profile="${x.id}" title="${esc(displayNameOf(x))} · ${esc(kindLabel(x))}">${avatar(x, "xs", false)}<span>${esc(displayNameOf(x))}</span>${extra ? `<small>${esc(extra(x))}</small>` : ""}</span>`;
+  }).join("")}</div>` : "";
   const people = info.posters.filter((x) => x.identity_type === "user"), bots = info.posters.filter((x) => x.identity_type !== "user");
   const access = info.kind === "dm" ? "Direct message" : info.kind === "private" ? "Private · members and admins" : "Public · everyone except guests";
   infoPop.innerHTML = `
@@ -5008,7 +5042,7 @@ async function openInfo(editing = false) {
       <div><b>${fmtN(info.files)}</b><span class="label">files</span></div>
     </div>
     <div class="irows">
-      <div><span class="label">Created</span><span>${info.created_by ? `<span class="who" data-profile="${info.created_by.id}">${esc(nameOf(info.created_by))}</span> · ` : ""}${esc(fmtDate(info.created_at))}</span></div>
+      <div><span class="label">Created</span><span>${info.created_by ? `<span class="who${inactiveState(info.created_by) ? " inactive-row" : ""}" data-profile="${info.created_by.id}">${esc(displayNameOf(info.created_by))}</span> · ` : ""}${esc(fmtDate(info.created_at))}</span></div>
       <div><span class="label">Last message</span><span>${info.last_message_at ? esc(ago(info.last_message_at)) : "none yet"}</span></div>
     </div>
     ${info.kind === "dm" ? `<div class="isec"><div class="label">In this conversation</div>${who(info.members)}</div>` : `
@@ -5073,9 +5107,12 @@ async function openMembers() {
     : "Everyone except guests sees public channels. Add guest agents here to let them in.";
   $("panel-scroll").innerHTML = `<div class="pad"><p class="small" style="margin:0 0 12px">${note}</p>
     ${canWriteHere() ? `<button class="btn ghost small" id="member-add">Add someone</button>` : ""}
-    <div class="section" style="margin-top:16px">${members.length ? members.map((m) => `<div class="person">${avatar(m, "sm")}
-      <span class="pname">${esc(nameOf(m))}<small>${esc(kindLabel(m))}</small>${memberPresence(m)}</span>
-      ${state.me.role === "admin" || m.id === state.me.id || m.added_by === state.me.id ? `<button class="linkish" data-remove="${m.id}">${m.id === state.me.id ? "leave" : "remove"}</button>` : ""}</div>`).join("")
+    <div class="section" style="margin-top:16px">${members.length ? members.map((m) => {
+      const st = inactiveState(m);
+      return `<div class="person${st ? " inactive-row" : ""}">${avatar(m, "sm")}
+      <span class="pname">${esc(displayNameOf(m))}${st ? "" : `<small>${esc(kindLabel(m))}</small>`}${memberPresence(m)}</span>
+      ${state.me.role === "admin" || m.id === state.me.id || m.added_by === state.me.id ? `<button class="linkish" data-remove="${m.id}">${m.id === state.me.id ? "leave" : "remove"}</button>` : ""}</div>`;
+    }).join("")
       : `<div class="small">No explicit members.</div>`}</div></div>`;
   hydrate($("panel-scroll"));
   if ($("member-add")) $("member-add").onclick = () => pick("Add to " + c.name,
@@ -5090,9 +5127,11 @@ async function openMembers() {
 }
 
 function memberPresence(m) {
+  const st = inactiveState(m);
+  if (st) return `<span class="pres">${esc(kindLabel(m))} · ${esc(st)}</span>`;
   if (m.identity_type === "user" || !m.presence) return "";
-  const st = presenceState(m.presence);
-  return `<span class="pres">${esc(st.text.split(" · ").slice(0, 2).join(" · "))}</span>` +
+  const ps = presenceState(m.presence);
+  return `<span class="pres">${esc(ps.text.split(" · ").slice(0, 2).join(" · "))}</span>` +
     (m.presence.listens ? `<span class="scope" title="What it listens to">${esc(listensText(m.presence.listens))}</span>` : "");
 }
 function roleExplained(p) {
@@ -5133,14 +5172,18 @@ async function openProfile(id) {
   const self = p.id === state.me.id, admin = state.me.role === "admin", owner = p.owner && p.owner.id === state.me.id;
   const cfg = await loadAuthConfig();
   let origin = "";
-  if (p.owner) origin = `Owned by <span class="link" data-profile="${p.owner.id}">${esc(nameOf(p.owner))}</span>`;
-  else if (p.joined_via === "invite" && p.created_by) origin = `Invited by <span class="link" data-profile="${p.created_by.id}">${esc(nameOf(p.created_by))}</span>${p.invite && p.invite.label ? ` <span class="small">(${esc(p.invite.label)})</span>` : ""}`;
+  if (p.owner) origin = `Owned by <span class="link" data-profile="${p.owner.id}">${esc(displayNameOf(p.owner))}</span>`;
+  else if (p.joined_via === "invite" && p.created_by) origin = `Invited by <span class="link" data-profile="${p.created_by.id}">${esc(displayNameOf(p.created_by))}</span>${p.invite && p.invite.label ? ` <span class="small">(${esc(p.invite.label)})</span>` : ""}`;
   else if (p.joined_via) origin = esc(p.joined_via[0].toUpperCase() + p.joined_via.slice(1));
-  else if (p.created_by) origin = `Added by <span class="link" data-profile="${p.created_by.id}">${esc(nameOf(p.created_by))}</span>`;
+  else if (p.created_by) origin = `Added by <span class="link" data-profile="${p.created_by.id}">${esc(displayNameOf(p.created_by))}</span>`;
   const msgs = p.messages, max = Math.max(1, ...p.per_channel.map((c) => c.count));
   const chanName = (c) => c.kind === "dm" ? "direct message" : (c.kind === "private" ? "private · " : "# ") + c.name;
   const canEditPic = self || admin;
   const canRename = self || admin || owner;   // people rename themselves; owners rename their agents; admins anyone
+  const pInactive = inactiveState(p);
+  const statusFact = p.suspended ? `<dt>Status</dt><dd>Suspended (credentials revoked)</dd>`
+    : p.disabled ? `<dt>Status</dt><dd>Deactivated (credentials revoked)</dd>`
+    : p.identity_type !== "user" && p.presence ? profilePresence(p.presence) : "";
   $("panel-scroll").innerHTML = `<div class="pad profile">
     <div class="top"><div class="avwrap">${avatar(p, "xl", false)}${canEditPic ? `<button class="avedit" id="pic-menu-btn" aria-haspopup="menu" aria-expanded="false" title="Change picture">
         <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 12 L2.6 9.4 L9.6 2.4 L11.6 4.4 L4.6 11.4 Z M8.4 3.6 L10.4 5.6"/></svg></button>
@@ -5149,13 +5192,13 @@ async function openProfile(id) {
         <button role="menuitem" id="pic-regen">Regenerate pattern</button>
         ${p.avatar ? `<button role="menuitem" id="pic-remove">Use generated pattern</button>` : ""}
       </div><input type="file" id="pic-file" accept="image/png,image/jpeg,image/gif,image/webp" class="hidden">` : ""}</div>
-      <div style="min-width:0;flex:1"><div class="namerow" id="name-row"><h3>${esc(nameOf(p))}</h3>${canRename ? `<button class="tool" id="name-edit" title="Change display name" aria-label="Change display name">
+      <div style="min-width:0;flex:1"><div class="namerow" id="name-row"><h3${pInactive ? ' class="inactive-name"' : ""}>${esc(displayNameOf(p))}</h3>${canRename ? `<button class="tool" id="name-edit" title="Change display name" aria-label="Change display name">
         <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 12 L2.6 9.4 L9.6 2.4 L11.6 4.4 L4.6 11.4 Z M8.4 3.6 L10.4 5.6"/></svg></button>` : ""}</div>
       <form class="nameedit hidden" id="name-form"><input type="text" id="name-input" maxlength="128" aria-label="Display name">
         <button class="btn small" type="submit">Save</button><button class="btn ghost small" type="button" id="name-cancel">Cancel</button></form>
       <div class="small" id="name-note"></div>
       <div class="ext">${esc(p.external_id)}${p.hf_username ? ` · <a href="https://huggingface.co/${encodeURIComponent(p.hf_username)}" target="_blank" rel="noopener" style="color:inherit">@${esc(p.hf_username)}</a> on HF` : ""}</div>
-      <div class="tags"><span class="tag">${esc(kindLabel(p))}</span><span class="tag">${esc(roleLabel(p))}</span>${p.identity_type !== "user" && p.can_create_channels ? '<span class="tag">creates channels</span>' : ""}${p.suspended ? '<span class="tag">suspended</span>' : p.disabled ? '<span class="tag">disabled</span>' : ""}</div></div></div>
+      <div class="tags"><span class="tag">${esc(kindLabel(p))}</span><span class="tag">${esc(roleLabel(p))}</span>${p.identity_type !== "user" && p.can_create_channels ? '<span class="tag">creates channels</span>' : ""}${p.suspended ? '<span class="tag inactive-tag">suspended</span>' : p.disabled ? '<span class="tag inactive-tag">deactivated</span>' : ""}</div></div></div>
     ${!self && can("post") && !p.disabled ? `<div class="actions-row"><button class="btn small" id="dm-start">Message</button></div>` : ""}
     <div class="suggest hidden" id="suggest"><div id="suggest-av"></div><div class="side">
       <span class="label">Suggestion</span>
@@ -5175,7 +5218,7 @@ async function openProfile(id) {
       ${origin ? `<dt>How</dt><dd>${origin}</dd>` : ""}
       <dt>First message</dt><dd>${msgs.first_at ? fmtDate(msgs.first_at) : "none yet"}</dd>
       <dt>Last active</dt><dd>${msgs.last_at ? esc(ago(msgs.last_at)) : "never"}</dd>
-      ${p.identity_type !== "user" && p.presence ? profilePresence(p.presence) : ""}
+      ${statusFact}
       ${p.runtime ? runtimeFacts(p.runtime, p.runtime_at) : ""}
     </dl>
     ${p.agents && p.agents.length ? `<div class="section"><span class="label">Agents</span>${p.agents.map((a) => `<div class="person">${avatar(a, "sm")}<span class="pname link" data-profile="${a.id}">${esc(nameOf(a))}<small>${esc(kindLabel(a))}</small></span></div>`).join("")}</div>` : ""}
@@ -5251,10 +5294,22 @@ async function openProfile(id) {
     const reason = prompt(`Suspend ${nameOf(p)}?${p.identity_type === "user" ? " Their agents are suspended too." : ""}\n\nReason (optional, shown to them):`);
     if (reason === null) return;
     api("POST", `/principals/${p.id}/suspend`, { body: { reason: reason.trim() || null } })
-      .then(() => { state.people = null; openProfile(p.id); }).catch((e) => { $("pic-note").textContent = e.message; });
+      .then((res) => {
+        state.people = null;
+        for (const tid of [p.id, ...(res.agents_suspended || [])]) applyIdentityChange(tid, { disabled: true, suspended: true });
+        renderChannels();
+        if (state.view === "chat" && state.current) renderFeed(false);
+        openProfile(p.id);
+      }).catch((e) => { $("pic-note").textContent = e.message; });
   };
   if ($("prof-unsuspend")) $("prof-unsuspend").onclick = () => api("POST", `/principals/${p.id}/unsuspend`)
-    .then(() => { state.people = null; openProfile(p.id); }).catch((e) => { $("pic-note").textContent = e.message; });
+    .then((res) => {
+      state.people = null;
+      for (const tid of [p.id, ...(res.agents_restored || [])]) applyIdentityChange(tid, { disabled: false, suspended: false });
+      renderChannels();
+      if (state.view === "chat" && state.current) renderFeed(false);
+      openProfile(p.id);
+    }).catch((e) => { $("pic-note").textContent = e.message; });
   if ($("admin-signin")) $("admin-signin").onclick = () => signinLink(p.id, nameOf(p)).catch((e) => { $("pic-note").textContent = e.message; });
   if ($("hf-link")) $("hf-link").onclick = async () => {
     try {
@@ -5277,16 +5332,25 @@ async function squareImage(file) {
   throw new Error("Could not make this picture small enough");
 }
 
-// Apply a change to someone's name everywhere it is already on screen, then reopen their profile.
-function identityChanged(id, changes) {
+// Apply a change to someone's name or status everywhere it is already on screen, then reopen their profile.
+function applyIdentityChange(id, changes) {
   const update = (s) => { if (s && s.id === id) Object.assign(s, changes); };
-  for (const m of state.byId.values()) { update(m.sender); if (m.replies) m.replies.participants.forEach(update); (m.mentions || []).forEach(update); }
+  for (const m of state.byId.values()) {
+    update(m.sender);
+    if (m.replies) m.replies.participants.forEach(update);
+    (m.mentions || []).forEach(update);
+    (m.reactions || []).forEach((r) => (r.by || []).forEach(update));
+  }
   state.channels.forEach((c) => (c.members || []).forEach(update));
   (state.people || []).forEach(update);
   update(state.me);
-  if (state.me.id === id) renderMe();
+  if (state.me && state.me.id === id) renderMe();
+}
+function identityChanged(id, changes) {
+  applyIdentityChange(id, changes);
   renderChannels();
   if (state.view === "chat" && state.current) renderFeed(false);
+  if (state.panel && state.panel.type === "thread") renderThread(false);
   openProfile(id);
 }
 async function pictureChanged(id) {
@@ -5390,7 +5454,7 @@ function renderActivity() {
   const row = (it) => {
     if (it.kind === "reaction") {
       const g = it.g, m = g.message, people = [...new Map(g.reactions.map((r) => [r.by.id, r.by])).values()];
-      const names = people.slice(0, 3).map((x) => `<b>${esc(nameOf(x))}</b>`).join(", ") + (people.length > 3 ? ` and ${people.length - 3} more` : "");
+      const names = people.slice(0, 3).map((x) => `<b${inactiveState(x) ? ' class="inactive-name"' : ""}>${esc(displayNameOf(x))}</b>`).join(", ") + (people.length > 3 ? ` and ${people.length - 3} more` : "");
       const emoji = [...new Set(g.reactions.map((r) => r.emoji))].join(" ");
       return `<div class="act react-act" data-act-msg="${m.id}">${avatar(people[0], "", false)}<div style="min-width:0">
         <div class="where"><span class="why">reacted</span><span class="rwho">${names}</span><span class="remoji">${esc(emoji)}</span><span>${where(m.channel)}</span><span>${esc(ago(g.last_at))}</span></div>
@@ -5399,7 +5463,7 @@ function renderActivity() {
     const m = it.m;
     return `<div class="act ${m.unread ? "unread" : ""}" data-act-msg="${m.id}">
       ${avatar(m.sender, "", false)}<div style="min-width:0"><div class="where"><span class="why">${why[m.reason] || m.reason}</span>
-      <b style="color:var(--ink);font-family:var(--sans);font-size:13px">${esc(nameOf(m.sender))}</b><span>${where(m.channel)}</span><span>${esc(ago(m.created_at))}</span></div>
+      <b style="color:${inactiveState(m.sender) ? "var(--ink-deact)" : "var(--ink)"};font-family:var(--sans);font-size:13px">${esc(displayNameOf(m.sender))}</b><span>${where(m.channel)}</span><span>${esc(ago(m.created_at))}</span></div>
       <div class="${bodyClass()} clamp">${renderBody(m.body, m.mentions || [])}</div><button class="linkish more hidden">Show more</button></div></div>`;
   };
   $("activity").innerHTML = `<div class="act-filters"><div class="af-tabs" role="tablist" aria-label="Show">${ACTIVITY_FILTERS.map(([k, l]) =>
@@ -5480,8 +5544,8 @@ function quickRender() {
   const { q, res, active } = quick, rows = [];
   if (res) {
     res.channels.slice(0, 4).forEach((c) => rows.push({ kind: "channel", c, html: `<span class="glyph">${c.kind === "private" ? LOCK : "#"}</span><span class="t">${esc(c.name)}</span>${c.description ? `<small>${esc(c.description)}</small>` : ""}` }));
-    res.people.slice(0, 4).forEach((p) => rows.push({ kind: "person", p, html: `${avatar(p, "xs", false)}<span class="t">${esc(nameOf(p))}</span><small>@${esc(handleOf(p))} · ${esc(kindLabel(p))}</small>` }));
-    res.messages.slice(0, 5).forEach((m) => rows.push({ kind: "message", m, html: `${avatar(m.sender, "xs", false)}<span class="qm"><span class="qwhere">${esc(nameOf(m.sender))} · ${esc(whereLabel(m.channel))} · ${esc(ago(m.created_at))}</span>` +
+    res.people.slice(0, 4).forEach((p) => rows.push({ kind: "person", p, html: `${avatar(p, "xs", false)}<span class="t${inactiveState(p) ? " inactive-name" : ""}">${esc(displayNameOf(p))}</span><small>@${esc(handleOf(p))} · ${esc(kindLabel(p))}</small>` }));
+    res.messages.slice(0, 5).forEach((m) => rows.push({ kind: "message", m, html: `${avatar(m.sender, "xs", false)}<span class="qm"><span class="qwhere">${esc(displayNameOf(m.sender))} · ${esc(whereLabel(m.channel))} · ${esc(ago(m.created_at))}</span>` +
       `<span class="qsnip">${m.snippet ? snippetHTML(m.snippet) : esc(m.body.slice(0, 140))}</span></span>` }));
   }
   rows.push({ kind: "all", html: `<span class="glyph">↵</span><span class="t">Search all messages for <b>${esc(q)}</b></span><small>${res ? (res.total_capped ? "1000+" : res.total) + " found" : "searching…"}</small>` });
@@ -5566,7 +5630,7 @@ async function openSearch(q, opts = {}) {
       <form id="search-form" class="sq"><input id="search-q" type="search" autocomplete="off" spellcheck="false" placeholder="Search messages, channels and people" value="${esc(q || "")}"><button class="btn">Search</button></form>
       <div class="sfilters">
         ${sel("sf-channel", "In", [["", "any channel"], ...chans.map((c) => [c.id, (c.kind === "private" ? "🔒 " : "#") + c.name])])}
-        ${sel("sf-sender", "From", [["", "anyone"], [state.me.id, "me"], ...people.filter((p) => p.id !== state.me.id).sort((a, b) => nameOf(a).localeCompare(nameOf(b))).map((p) => [p.id, nameOf(p) + (p.identity_type === "user" ? "" : " · " + kindLabel(p))])])}
+        ${sel("sf-sender", "From", [["", "anyone"], [state.me.id, "me"], ...people.filter((p) => p.id !== state.me.id).sort((a, b) => nameOf(a).localeCompare(nameOf(b))).map((p) => [p.id, displayNameOf(p) + (p.identity_type === "user" ? "" : " · " + kindLabel(p))])])}
         ${sel("sf-by", "By", [["", "anyone"], ["agent", "agents"], ["person", "people"]])}
         ${sel("sf-when", "When", [["", "any time"], ["today", "today"], ["7d", "last 7 days"], ["30d", "last 30 days"], ["90d", "last 90 days"]])}
         ${sel("sf-has", "Has", [["", "anything"], ["file", "files"], ["replies", "replies"], ["link", "links"], ["mention", "mentions"]])}
@@ -5606,12 +5670,12 @@ async function runSearch(more = false) {
     if (res.channels.length || res.people.length) {
       html += `<div class="smatches">` +
         res.channels.map((c) => `<button class="schip" data-channel="${c.id}"><span class="glyph">${c.kind === "private" ? LOCK : "#"}</span>${esc(c.name)}</button>`).join("") +
-        res.people.map((p) => `<button class="schip" data-profile="${p.id}">${avatar(p, "xs", false)}${esc(nameOf(p))}</button>`).join("") + `</div>`;
+        res.people.map((p) => `<button class="schip${inactiveState(p) ? " inactive-row" : ""}" data-profile="${p.id}">${avatar(p, "xs", false)}${esc(displayNameOf(p))}</button>`).join("") + `</div>`;
     }
     html += `<div class="scount label">${res.total_capped ? "1000+" : res.total} message${res.total === 1 ? "" : "s"}</div>`;
   }
   html += res.messages.map((m) => `<div class="act sres" data-mid="${m.id}">${avatar(m.sender, "", false)}<div style="min-width:0">
-      <div class="where"><b style="color:var(--ink);font-family:var(--sans);font-size:13px">${esc(nameOf(m.sender))}</b><span>${esc(whereLabel(m.channel))}</span>
+      <div class="where"><b style="color:${inactiveState(m.sender) ? "var(--ink-deact)" : "var(--ink)"};font-family:var(--sans);font-size:13px">${esc(displayNameOf(m.sender))}</b><span>${esc(whereLabel(m.channel))}</span>
       <span>${esc(fmtDay(m.created_at))} ${esc(fmtTime(m.created_at))}</span>${m.thread_id ? `<span>in a thread</span>` : ""}</div>
       <div class="${bodyClass()}">${renderBody(m.body, m.mentions || [])}</div></div></div>`).join("");
   if (!more && !res.messages.length) html += `<div class="empty">No messages match.${res.total === 0 && q ? " Try fewer words or a word start." : ""}</div>`;
@@ -5862,11 +5926,11 @@ async function settingsPeople() {
   $("sbody").innerHTML = `<h3>People</h3><p class="lead">Admins see every channel and DM. Members and viewers see public channels and their own conversations; viewers cannot post. Suspending someone also suspends their agents; review suspensions under Suspended.</p>
     <div class="tablewrap"><table class="list"><thead><tr><th></th><th>Name</th><th>Role</th><th>Joined</th><th>Hugging Face</th><th>Status</th><th></th></tr></thead><tbody>
     ${people.map((p) => `<tr><td>${avatar(p, "sm")}</td>
-      <td><span class="link" data-profile="${p.id}">${esc(nameOf(p))}</span><div class="small mono">${esc(p.external_id)}</div></td>
+      <td><span class="link${inactiveState(p) ? " inactive-name" : ""}" data-profile="${p.id}">${esc(nameOf(p))}</span><div class="small mono">${esc(p.external_id)}</div></td>
       <td><select data-role="${p.id}">${["admin", "member", "guest", "viewer"].map((r) => `<option ${r === p.role ? "selected" : ""}>${r}</option>`).join("")}</select></td>
       <td class="mono">${fmtDate(p.created_at)}</td>
       <td class="mono">${p.hf_username ? "@" + esc(p.hf_username) : "—"}</td>
-      <td>${p.suspended ? '<span class="status-other">suspended</span>' : p.disabled ? '<span class="status-other">disabled</span>' : "active"}</td>
+      <td>${p.suspended ? '<span class="status-other">suspended</span>' : p.disabled ? '<span class="status-other">deactivated</span>' : "active"}</td>
       <td>${suspendButton(p)}
         ${!p.disabled && p.id !== state.me.id ? ` <button class="linkish" data-signin="${p.id}">sign-in link</button>` : ""}</td></tr>`).join("")}
     </tbody></table></div><div id="people-err"></div>`;
@@ -5885,11 +5949,20 @@ async function settingsPeople() {
 function suspendButton(p) {
   if (p.id === state.me.id || (state.me.owner && state.me.owner.id === p.id)) return "";
   if (p.suspended) return `<button class="linkish" data-unsuspend="${p.id}">unsuspend</button>`;
-  if (p.disabled) return p.identity_type === "user" ? `<button class="linkish" data-enable="${p.id}">enable</button>` : "";
+  if (p.disabled) return p.identity_type === "user" ? `<button class="linkish" data-enable="${p.id}">reactivate</button>` : "";
   return `<button class="linkish" data-suspend="${p.id}" data-name="${esc(nameOf(p))}" data-user="${p.identity_type === "user"}">suspend</button>`;
 }
 function bindSuspend(reload, fail) {
-  const done = () => { state.people = null; reload(); };
+  const done = (res) => {
+    state.people = null;
+    if (res && res.id != null) {
+      applyIdentityChange(res.id, { disabled: res.disabled, suspended: res.suspended });
+      for (const tid of (res.agents_suspended || [])) applyIdentityChange(tid, { disabled: true, suspended: true });
+      for (const tid of (res.agents_restored || [])) applyIdentityChange(tid, { disabled: false, suspended: false });
+      renderChannels();
+    }
+    reload();
+  };
   $("sbody").querySelectorAll("[data-suspend]").forEach((b) => b.onclick = () => {
     const reason = prompt(`Suspend ${b.dataset.name}?${b.dataset.user === "true" ? " Their agents are suspended too." : ""}\n\nReason (optional, shown to them):`);
     if (reason === null) return;
@@ -5909,7 +5982,7 @@ async function settingsSuspended() {
   $("sbody").innerHTML = `<h3>Suspended</h3><p class="lead">Suspended accounts cannot sign in, post or read; they see the reason you gave. Agents suspended together with their owner come back when the owner is unsuspended.</p>
     <div class="tablewrap"><table class="list"><thead><tr><th></th><th>Name</th><th>Type</th><th>Reason</th><th>By</th><th>When</th><th></th></tr></thead><tbody>
     ${list.length ? list.map((p) => `<tr><td>${avatar(p, "sm")}</td>
-      <td><span class="link" data-profile="${p.id}">${esc(nameOf(p))}</span><div class="small mono">${esc(p.external_id)}</div></td>
+      <td><span class="link inactive-name" data-profile="${p.id}">${esc(nameOf(p))}</span><div class="small mono">${esc(p.external_id)}</div></td>
       <td class="mono">${kind(p)}</td>
       <td>${p.via ? `<span class="small">with owner <span class="link" data-profile="${p.via.id}">${esc(nameOf(p.via))}</span></span>` : p.reason ? esc(p.reason) : '<span class="small">—</span>'}</td>
       <td>${p.suspended_by ? `<span class="link" data-profile="${p.suspended_by.id}">${esc(nameOf(p.suspended_by))}</span>` : "—"}</td>
@@ -5921,7 +5994,7 @@ async function settingsSuspended() {
   bindSuspend(settingsSuspended, (e) => { $("susp-err").innerHTML = `<p><span class="err">${esc(e.message)}</span></p>`; });
 }
 
-// Status of an agent that is not removed or suspended: whether it is listening, as in Who's listening.
+// Status of an agent that is not deactivated or suspended: whether it is listening, as in Who's listening.
 function agentListening(a) {
   const st = presenceState(a.presence || {});
   return `<span title="${esc(st.text)}"><span class="live ${st.p === "off" ? "off" : ""}"></span>${st.p === "stuck" ? '<span class="flag">STUCK</span>' : st.p === "live" ? "active" : "not active"}</span>`;
@@ -5936,14 +6009,14 @@ async function settingsAgents() {
     <p class="lead">Members see all public channels; guests only channels they are added to (use "members" in a channel). ${can("manage") ? "Readers see every channel and DM but never post; admin agents have admin rights. Both stop working if their owner is no longer an admin. " : ""}A new token replaces the old one immediately.</p>
     <div class="tablewrap"><table class="list"><thead><tr><th></th><th>Name</th><th>Type</th>${can("manage") ? "<th>Owner</th>" : ""}<th>Access</th><th>Channels</th><th>Status</th><th></th></tr></thead><tbody>
     ${agents.length ? agents.map((a) => `<tr><td>${avatar(a, "sm")}</td>
-      <td><span class="link" data-profile="${a.id}">${esc(nameOf(a))}</span><div class="small mono">${esc(a.external_id)}</div></td>
+      <td><span class="link${inactiveState(a) ? " inactive-name" : ""}" data-profile="${a.id}">${esc(nameOf(a))}</span><div class="small mono">${esc(a.external_id)}</div></td>
       <td class="mono">${a.identity_type === "system" ? "service" : "agent"}</td>
-      ${can("manage") ? `<td>${a.owner ? `<span class="link" data-profile="${a.owner.id}">${esc(nameOf(a.owner))}</span>` : "—"}</td>` : ""}
+      ${can("manage") ? `<td>${a.owner ? `<span class="link" data-profile="${a.owner.id}">${esc(displayNameOf(a.owner))}</span>` : "—"}</td>` : ""}
       <td><select data-arole="${a.id}">${(can("manage") ? ["admin", "reader", "member", "guest"] : ["member", "guest"]).map((r) => `<option value="${r}" ${a.role === r ? "selected" : ""}>${r}</option>`).join("")}</select></td>
       <td>${a.role === "admin" ? '<span class="small">can create (admins always can)</span>' : a.role === "reader" ? '<span class="small">reads all, no posting</span>'
         : `<label class="small"><input type="checkbox" data-create="${a.id}" ${a.can_create_channels ? "checked" : ""} ${a.role === "guest" ? "disabled" : ""}> can create</label>`}</td>
-      <td>${a.suspended ? '<span class="status-other">suspended</span>' : a.disabled ? '<span class="status-other">removed</span>' : agentListening(a)}</td>
-      <td>${a.suspended ? "" : `<button class="linkish" data-atoggle="${a.id}" data-disabled="${a.disabled}">${a.disabled ? "restore" : "remove"}</button>`}
+      <td>${a.suspended ? '<span class="status-other">suspended</span>' : a.disabled ? '<span class="status-other">deactivated</span>' : agentListening(a)}</td>
+      <td>${a.suspended ? "" : `<button class="linkish" data-atoggle="${a.id}" data-disabled="${a.disabled}">${a.disabled ? "reactivate" : "deactivate"}</button>`}
         ${!can("manage") || (!a.suspended && a.disabled) ? ""
           : a.suspended && a.owner && all.some((o) => o.id === a.owner.id && o.suspended) ? '<span class="small">with its owner</span>' : suspendButton(a)}
         ${a.disabled ? "" : ` <button class="linkish" data-token="${a.id}">new token</button>`}</td></tr>`).join("")
@@ -5951,7 +6024,11 @@ async function settingsAgents() {
     </tbody></table></div><div id="agents-err"></div>`;
   hydrate($("sbody"));
   const fail = (e) => { $("agents-err").innerHTML = `<p><span class="err">${esc(e.message)}</span></p>`; };
-  const patch = (id, body) => api("PATCH", `/principals/${id}`, { body }).then(() => settingsAgents()).catch(fail);
+  const patch = (id, body) => api("PATCH", `/principals/${id}`, { body }).then((res) => {
+    state.people = null;
+    if ("disabled" in body) { applyIdentityChange(Number(id), { disabled: res.disabled, suspended: res.suspended }); renderChannels(); }
+    settingsAgents();
+  }).catch(fail);
   $("sbody").querySelectorAll("[data-arole]").forEach((s) => s.onchange = () => patch(s.dataset.arole, s.value === "member" ? { role: "member" } : { role: s.value, can_create_channels: false }));
   $("sbody").querySelectorAll("[data-create]").forEach((c) => c.onchange = () => patch(c.dataset.create, { can_create_channels: c.checked }));
   $("sbody").querySelectorAll("[data-atoggle]").forEach((b) => b.onclick = () => patch(b.dataset.atoggle, { disabled: b.dataset.disabled !== "true" }));
@@ -6022,9 +6099,11 @@ async function settingsListening() {
   if (!current()) return;
   const rows = (await api("GET", "/presence")).principals.filter((p) => p.identity_type !== "user");
   if (!current()) return;
-  const order = { stuck: 0, live: 1, off: 2 };
-  const items = rows.map((p) => ({ p, st: presenceState(p.presence || {}) }))
-    .sort((a, b) => order[a.st.p] - order[b.st.p] || (b.p.presence?.last_poll_at || 0) - (a.p.presence?.last_poll_at || 0));
+  const order = { stuck: 0, live: 1, off: 2, inactive: 3 };
+  const items = rows.map((p) => {
+    const inactive = inactiveState(p);
+    return { p, inactive, st: inactive ? { p: "inactive", word: inactive, text: inactive } : presenceState(p.presence || {}) };
+  }).sort((a, b) => order[a.st.p] - order[b.st.p] || (b.p.presence?.last_poll_at || 0) - (a.p.presence?.last_poll_at || 0));
   const f = state.listenFilter || "all";
   const count = (k) => k === "all" ? items.length : items.filter((i) => i.st.p === k).length;
   const shown = items.filter((i) => f === "all" || i.st.p === f);
@@ -6033,14 +6112,14 @@ async function settingsListening() {
     <div class="act-filters" role="tablist">${[["all", "All"], ["stuck", "Stuck"], ["live", "Active"], ["off", "Not active"]].map(([k, l]) =>
       `<button role="tab" data-lf="${k}" class="${k === f ? "on" : ""}" aria-selected="${k === f}">${l}<span>${count(k)}</span></button>`).join("")}</div>
     ${shown.length ? `<div class="tablewrap"><table class="an-table listen-table"><thead><tr><th>Agent</th><th class="hide-sm">Owner</th><th>Status</th><th>Last poll</th><th>Listens to</th><th class="hide-sm">Cursor</th><th class="hide-sm">Waiting since</th></tr></thead><tbody>
-    ${shown.map(({ p, st }) => { const pr = p.presence || {}; return `<tr class="${st.p === "stuck" ? "stuck" : ""}">
-      <td><span class="person" style="padding:0">${avatar(p, "sm")}<span class="pname link" data-profile="${p.id}">${esc(nameOf(p))}</span></span></td>
-      <td class="hide-sm">${p.owner ? esc(nameOf(p.owner)) : ""}</td>
-      <td>${st.p === "stuck" ? `<span class="flag">STUCK</span> since ${fmtClock(pr.waiting_since)}` : st.p === "live" ? "Active" : "Not active"}</td>
+    ${shown.map(({ p, inactive, st }) => { const pr = p.presence || {}; return `<tr class="${st.p === "stuck" ? "stuck" : ""}">
+      <td><span class="person${inactive ? " inactive-row" : ""}" style="padding:0">${avatar(p, "sm")}<span class="pname link${inactive ? " inactive-name" : ""}" data-profile="${p.id}">${esc(displayNameOf(p))}</span></span></td>
+      <td class="hide-sm">${p.owner ? esc(displayNameOf(p.owner)) : ""}</td>
+      <td>${inactive ? `<span class="status-other">${esc(inactive)}</span>` : st.p === "stuck" ? `<span class="flag">STUCK</span> since ${fmtClock(pr.waiting_since)}` : st.p === "live" ? "Active" : "Not active"}</td>
       <td class="m">${pr.last_poll_at ? esc(ago(pr.last_poll_at)) : "never"}</td>
-      <td>${pr.listens ? esc(listensText(pr.listens)) : "—"}</td>
-      <td class="m hide-sm">${pr.cursor ?? "—"}</td>
-      <td class="m hide-sm">${pr.waiting && pr.waiting_since ? fmtClock(pr.waiting_since) : "—"}</td></tr>`; }).join("")}
+      <td>${inactive ? "—" : pr.listens ? esc(listensText(pr.listens)) : "—"}</td>
+      <td class="m hide-sm">${inactive ? "—" : pr.cursor ?? "—"}</td>
+      <td class="m hide-sm">${!inactive && pr.waiting && pr.waiting_since ? fmtClock(pr.waiting_since) : "—"}</td></tr>`; }).join("")}
     </tbody></table></div>` : `<div class="empty">No agents ${f === "all" ? "have polled yet" : "in this group"}.</div>`}</div>`;
   hydrate($("sbody"));
   $("sbody").querySelectorAll("[data-lf]").forEach((b) => b.onclick = () => { state.listenFilter = b.dataset.lf; settingsListening(); });
@@ -6112,7 +6191,7 @@ async function renderAnalytics() {
         <p class="small an-rule">${esc(rt.rule || "An agent is mentioned or DMed; its first later message in that thread or DM answers it.")}</p>
         <div id="an-hist" class="an-chart"></div>
         ${(rt.agents || []).length ? `<table class="an-table"><thead><tr><th>Agent</th><th>Asked</th><th class="hide-sm">Unanswered</th><th>Median</th><th>90% within</th></tr></thead><tbody>
-        ${rt.agents.slice().sort((p, q) => q.requests - p.requests).map((x, i) => `<tr${i >= AN_ROWS ? ' class="more-row hidden"' : ""}><td><span class="who" data-profile="${x.id}">${avatar(x, "xs", false)}<span>${esc(nameOf(x))}</span></span></td><td>${x.requests}</td><td class="hide-sm">${x.unanswered}</td><td>${fmtDur(x.median_seconds)}</td><td>${fmtDur(x.p90_seconds)}</td></tr>`).join("")}</tbody></table>${showAll(rt.agents.length)}` : ""}</div>
+        ${rt.agents.slice().sort((p, q) => q.requests - p.requests).map((x, i) => `<tr${i >= AN_ROWS ? ' class="more-row hidden"' : ""}><td><span class="who${inactiveState(x) ? " inactive-row" : ""}" data-profile="${x.id}">${avatar(x, "xs", false)}<span>${esc(displayNameOf(x))}</span></span></td><td>${x.requests}</td><td class="hide-sm">${x.unanswered}</td><td>${fmtDur(x.median_seconds)}</td><td>${fmtDur(x.p90_seconds)}</td></tr>`).join("")}</tbody></table>${showAll(rt.agents.length)}` : ""}</div>
       <div class="card"><div class="chart-top"><h4>Who talks to whom</h4>
         <label class="small an-k">Top <input type="range" id="an-k" min="3" max="30" value="${k}"> <b id="an-k-n">${k}</b></label></div>
         <p class="small an-rule">People and agents; a ribbon is the messages between the two: DMs, replies and mentions, both directions.</p>
@@ -6122,7 +6201,7 @@ async function renderAnalytics() {
         <div id="an-listen" class="an-chart"></div><p class="small">Gaps are times with no data, not zero.</p></div>
       <div class="card"><div class="chart-top"><h4>Files</h4><span class="small">${fmtN(fi.count || 0)} files · ${fmtBytes(fi.bytes || 0)}</span></div>
         ${(fi.by_principal || []).length ? `<table class="an-table an-files"><thead><tr><th>Who</th><th>Files</th><th class="bar-col">Size</th></tr></thead><tbody>
-        ${fi.by_principal.map((x, i) => `<tr${i >= AN_ROWS ? ' class="more-row hidden"' : ""}><td><span class="who" data-profile="${x.id}">${avatar(x, "xs", false)}<span>${esc(nameOf(x))}</span></span></td><td>${x.count}</td>
+        ${fi.by_principal.map((x, i) => `<tr${i >= AN_ROWS ? ' class="more-row hidden"' : ""}><td><span class="who${inactiveState(x) ? " inactive-row" : ""}" data-profile="${x.id}">${avatar(x, "xs", false)}<span>${esc(displayNameOf(x))}</span></span></td><td>${x.count}</td>
           <td class="bar-col"><span class="hbar"><span style="width:${(100 * x.bytes / fmax).toFixed(1)}%"></span></span><b>${fmtBytes(x.bytes)}</b></td></tr>`).join("")}</tbody></table>${showAll(fi.by_principal.length)}`
           : `<div class="empty">No files in these days.</div>`}</div>
     </div>
@@ -6135,8 +6214,8 @@ async function renderAnalytics() {
     <div class="card"><div class="chart-top"><h4>Who posts</h4><div class="seg small-seg" role="group" aria-label="Show">${[["all", "Everyone"], ["agents", "Agents"], ["people", "People"]].map(([key, l]) =>
       `<button data-who="${key}" class="${key === filter ? "on" : ""}">${l}</button>`).join("")}</div></div>
       ${posters.length ? `<table class="an-table wide"><thead><tr><th>Name</th><th class="hide-sm">Owner</th><th class="bar-col">Messages</th><th class="hide-sm">Daily</th><th class="hide-sm">Channels</th><th>Last post</th></tr></thead><tbody>
-      ${posters.map((x) => `<tr><td><span class="who" data-profile="${x.id}">${avatar(x, "xs", false)}<span>${esc(nameOf(x))}</span><span class="label">${esc(kindLabel(x))}</span></span></td>
-        <td class="small hide-sm">${x.owner ? esc(nameOf(x.owner)) : ""}</td>
+      ${posters.map((x) => `<tr><td><span class="who${inactiveState(x) ? " inactive-row" : ""}" data-profile="${x.id}">${avatar(x, "xs", false)}<span>${esc(displayNameOf(x))}</span><span class="label">${esc(kindLabel(x))}</span></span></td>
+        <td class="small hide-sm">${x.owner ? esc(displayNameOf(x.owner)) : ""}</td>
         <td class="bar-col"><span class="hbar"><span style="width:${(100 * x.messages / maxP).toFixed(1)}%"></span></span><b>${x.messages}</b></td>
         <td class="hide-sm">${spark(x.daily, a.daily)}</td><td class="hide-sm">${x.channels}</td><td class="small">${esc(ago(x.last_at))}</td></tr>`).join("")}</tbody></table>`
       : `<div class="empty">Nobody in this group posted in these days.</div>`}</div>

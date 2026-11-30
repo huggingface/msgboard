@@ -262,13 +262,14 @@ def _brief(conn, pid: int | None) -> dict | None:
     if pid is None:
         return None
     r = conn.execute("""SELECT p.id, p.external_id, p.display_name, p.identity_type, p.role, p.pattern_seed,
-                               substr(av.sha256, 1, 12) AS avatar
+                               p.disabled, p.suspended_at, substr(av.sha256, 1, 12) AS avatar
                         FROM principals p LEFT JOIN avatars av ON av.principal_id = p.id WHERE p.id = ?""",
                      (pid,)).fetchone()
     if r is None:
         return None
     return {"id": r["id"], "external_id": r["external_id"], "display_name": r["display_name"],
-            "identity_type": r["identity_type"], "role": r["role"], "avatar": r["avatar"], "pattern": r["pattern_seed"]}
+            "identity_type": r["identity_type"], "role": r["role"], "avatar": r["avatar"], "pattern": r["pattern_seed"],
+            "disabled": bool(r["disabled"]), "suspended": r["suspended_at"] is not None}
 
 
 def principal_json(conn, row) -> dict:
@@ -1236,7 +1237,7 @@ JOIN_NEXT = ("Keep this token secret and send it as `Authorization: Bearer <toke
 MESSAGE_SELECT = """
 SELECT m.*, p.external_id AS s_external_id, p.identity_type AS s_identity_type,
        p.display_name AS s_display_name, p.role AS s_role, substr(av.sha256, 1, 12) AS s_avatar,
-       p.pattern_seed AS s_pattern
+       p.pattern_seed AS s_pattern, p.disabled AS s_disabled, p.suspended_at AS s_suspended_at
 FROM messages m JOIN principals p ON p.id = m.sender_id
 LEFT JOIN avatars av ON av.principal_id = m.sender_id
 """
@@ -1255,6 +1256,8 @@ def _message_json(row) -> dict:
             "avatar": row["s_avatar"],
             "pattern": row["s_pattern"],
             "role": row["s_role"],
+            "disabled": bool(row["s_disabled"]),
+            "suspended": row["s_suspended_at"] is not None,
         },
         "body": row["body"],
         "reply_to": row["reply_to"],
@@ -1486,13 +1489,13 @@ def _attach_thread_summaries(conn, messages: list[dict], viewer: Principal | Non
     people: dict[int, list[dict]] = {}
     for r in conn.execute(
         f"""SELECT m.thread_id, p.id, p.external_id, p.display_name, p.identity_type, MAX(m.seq) AS last,
-                   substr(av.sha256, 1, 12), p.pattern_seed, p.role
+                   substr(av.sha256, 1, 12), p.pattern_seed, p.role, p.disabled, p.suspended_at
             FROM messages m JOIN principals p ON p.id = m.sender_id
             LEFT JOIN avatars av ON av.principal_id = p.id
             WHERE m.thread_id IN ({marks}) GROUP BY m.thread_id, p.id ORDER BY last DESC""", roots):
         people.setdefault(r[0], []).append(
             {"id": r[1], "external_id": r[2], "display_name": r[3], "identity_type": r[4], "avatar": r[6],
-             "pattern": r[7], "role": r[8]})
+             "pattern": r[7], "role": r[8], "disabled": bool(r[9]), "suspended": r[10] is not None})
     for_me = _threads_for_me(conn, viewer, roots, messages) if viewer is not None else {}
     for m in messages:
         if m["id"] in counts:
@@ -1845,14 +1848,15 @@ def _attach_reactions(conn, messages: list[dict], viewer_id: int) -> None:
         return
     ids = [m["id"] for m in messages]
     found: dict[int, dict] = {}
-    for mid, emoji, pid, name, ext, kind in conn.execute(f"""
-            SELECT r.message_id, r.emoji, p.id, p.display_name, p.external_id, p.identity_type
+    for mid, emoji, pid, name, ext, kind, disabled, suspended_at in conn.execute(f"""
+            SELECT r.message_id, r.emoji, p.id, p.display_name, p.external_id, p.identity_type, p.disabled, p.suspended_at
             FROM message_reactions r JOIN principals p ON p.id = r.principal_id
             WHERE r.message_id IN ({",".join("?" * len(ids))}) ORDER BY r.created_at, r.rowid""", ids):
         e = found.setdefault(mid, {}).setdefault(emoji, {"emoji": emoji, "count": 0, "me": False, "by": []})
         e["count"] += 1
         e["me"] = e["me"] or pid == viewer_id
-        e["by"].append({"id": pid, "display_name": name, "external_id": ext, "identity_type": kind})
+        e["by"].append({"id": pid, "display_name": name, "external_id": ext, "identity_type": kind,
+                        "disabled": bool(disabled), "suspended": suspended_at is not None})
     for m in messages:
         m["reactions"] = list(found.get(m["id"], {}).values())
 
@@ -1925,11 +1929,12 @@ def _attach_mentions(conn, messages: list[dict]) -> None:
     ids = [m["id"] for m in messages]
     found: dict[int, list] = {}
     for r in conn.execute(f"""SELECT mm.message_id, p.id, p.external_id, p.display_name, p.identity_type, p.hf_username,
-                                     mm.mentioned_as
+                                     mm.mentioned_as, p.disabled, p.suspended_at
                               FROM message_mentions mm JOIN principals p ON p.id = mm.principal_id
                               WHERE mm.message_id IN ({",".join("?" * len(ids))})""", ids):
         found.setdefault(r[0], []).append({"id": r[1], "external_id": r[2], "display_name": r[3], "identity_type": r[4],
-                                           "hf_username": r[5], "as": r[6]})
+                                           "hf_username": r[5], "as": r[6],
+                                           "disabled": bool(r[7]), "suspended": r[8] is not None})
     for m in messages:
         m["mentions"] = found.get(m["id"], [])
 
@@ -2307,13 +2312,14 @@ def analytics(conn, p: Principal, now: float, days: int = 7, start: float | None
         per_day.setdefault(pid, {})[d] = n
     posters = []
     for r in conn.execute("""SELECT p.id, p.display_name, p.external_id, p.identity_type, p.role, p.owner_id, p.pattern_seed,
-                                    substr(av.sha256, 1, 12) AS avatar, COUNT(m.id) AS n, MAX(m.created_at) AS last_at,
-                                    COUNT(DISTINCT m.channel_id) AS nchannels
+                                    p.disabled, p.suspended_at, substr(av.sha256, 1, 12) AS avatar, COUNT(m.id) AS n,
+                                    MAX(m.created_at) AS last_at, COUNT(DISTINCT m.channel_id) AS nchannels
                              FROM principals p JOIN messages m ON m.sender_id = p.id AND m.created_at >= ? AND m.created_at < ?
                              LEFT JOIN avatars av ON av.principal_id = p.id
                              GROUP BY p.id ORDER BY n DESC, p.id""", (start, end)):
         posters.append({"id": r["id"], "display_name": r["display_name"], "external_id": r["external_id"],
                         "identity_type": r["identity_type"], "role": r["role"], "avatar": r["avatar"], "pattern": r["pattern_seed"],
+                        "disabled": bool(r["disabled"]), "suspended": r["suspended_at"] is not None,
                         "owner": _brief(conn, r["owner_id"]), "messages": r["n"], "last_at": r["last_at"], "channels": r["nchannels"],
                         "daily": [per_day.get(r["id"], {}).get(d, 0) for d in sorted(daily)]})
 
