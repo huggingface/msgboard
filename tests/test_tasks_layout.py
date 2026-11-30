@@ -128,6 +128,7 @@ def test_thread_panel_preserves_channel_reading_position(env):
         page.once('dialog', lambda dialog: dialog.accept())
         panel_reply = page.locator('#panel-scroll .msg[data-mid]').last
         panel_reply.hover()
+        panel_reply.locator('[data-more]').click()
         panel_reply.locator('[data-delete-msg]').click()
         pw.expect(long.locator('.replies')).to_have_count(0)
         page.wait_for_function("({id,top}) => Math.abs(document.querySelector('#messages .msg[data-mid=\"'+id+'\"]').getBoundingClientRect().top-top)<3", arg={"id":long_id,"top":message_top}, timeout=3000)
