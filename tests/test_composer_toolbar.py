@@ -324,18 +324,20 @@ def test_formatting_buttons_shortcuts_undo_and_drafts(dashboard):
     assert rendered_block.count("<pre><code>") == 1
     assert f"<pre><code>{embedded_fence}\n</code></pre>" in rendered_block
 
-    # Native clipboard paste of a URL preserves the selected link label when clicking a formatting button.
+    # Native clipboard paste of a bare URL inserts it plainly with caret at the end; formatting buttons wrap selected URLs cleanly.
+    url = "https://example.com/report"
     select(ta, "", 0, 0)
-    page.evaluate("url => navigator.clipboard.writeText(url)", "https://example.com/report")
+    page.evaluate("u => navigator.clipboard.writeText(u)", url)
     ta.press(f"{MOD}+v")
-    pw.expect(ta).to_have_value("[https://example.com/report](https://example.com/report)")
+    pw.expect(ta).to_have_value(url)
+    assert caret(ta) == [len(url), len(url)]
+    ta.press(f"{MOD}+a")
     fmt("bold")
-    pw.expect(ta).to_have_value("[**https://example.com/report**](https://example.com/report)")
-    # Clicking code block right after a fresh paste settles the plain URL cleanly into a fenced block.
-    select(ta, "", 0, 0)
-    ta.press(f"{MOD}+v")
+    pw.expect(ta).to_have_value(f"**{url}**")
+    fmt("bold")
+    pw.expect(ta).to_have_value(url)
     fmt("codeblock")
-    pw.expect(ta).to_have_value("```\nhttps://example.com/report\n```")
+    pw.expect(ta).to_have_value(f"```\n{url}\n```")
 
     # Line formatting at offset 0 before a leading newline keeps the caret on line 0.
     for act, prefix in (("ul", "- "), ("ol", "1. "), ("quote", "> ")):
