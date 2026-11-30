@@ -1,0 +1,24 @@
+{
+  "source": "604b598ef543a39bdb0c88fe6f6ae13811066ee1",
+  "base_after_57": "54c926c668fefc34fc3da54864db2d6db5a3c6f2",
+  "reviewed_combination": "3f96166ac9e898223ac9d05e86710be22d1141c6",
+  "current_main_before_merges": "f39ad1c200a45c14355c6bb99dfb27bfe789faf5",
+  "integration_tree": "b68d3d6a211fdb06c76dd030ff6e5574c2bc8615",
+  "full_suite": {
+    "passed": 282,
+    "failed": 1,
+    "live_excluded": 1,
+    "seconds": 328.68,
+    "failure": "Added regression clicked Delete without opening the newer More menu; corrected in test only"
+  },
+  "corrected_browser_checks": {
+    "passed": 2,
+    "seconds": 67.48
+  },
+  "change_scope": [
+    "src/msgboard/dashboard.html",
+    "tests/test_tasks_layout.py"
+  ],
+  "schema": 34,
+  "native_safari_ios_verified": false
+}
