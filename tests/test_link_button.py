@@ -41,18 +41,30 @@ def paste(input, text):
         el.dispatchEvent(ev); return ev.defaultPrevented; }""", text)
 
 
-def test_button_sits_between_emoji_and_attach(dashboard):
+def test_link_button_lives_in_formatting_bar_and_shortcut_works_collapsed(dashboard):
     page, *_ = dashboard
     order = page.locator("#composer .bar .left > *").evaluate_all(
-        "els => els.map(e => e.classList.contains('emoji-btn') ? 'emoji' : e.classList.contains('link-btn') ? 'link' : e.className)")
-    assert order[:3] == ["emoji", "link", "attach"]
+        "els => els.map(e => e.classList.contains('attach-btn') ? 'attach' : e.classList.contains('aa-btn') ? 'aa' : e.classList.contains('emoji-btn') ? 'emoji' : e.className)")
+    assert order == ["attach", "aa", "emoji"]
     btn = page.locator("#composer .link-btn")
+    pw.expect(btn).not_to_be_visible()
     assert btn.get_attribute("aria-label") == "Add link"
     assert "Shift+U" in btn.get_attribute("title")
+    # Ctrl/⌘+Shift+U still opens the Add link dialog even while the formatting bar is collapsed.
+    input = page.locator("#composer textarea")
+    input.focus()
+    input.press(f"{MOD}+Shift+u")
+    pop = page.get_by_role("dialog", name="Add link")
+    pw.expect(pop).to_be_visible()
+    pop.locator(".link-text").press("Escape")
+    pw.expect(pop).not_to_be_visible()
+    page.locator("#composer .aa-btn").click()
+    pw.expect(btn).to_be_visible()
 
 
 def test_selected_text_becomes_link_text_and_undo_restores_it(dashboard, tmp_path):
     page, owner, _, channel = dashboard
+    page.locator("#composer .aa-btn").click()
     input = page.locator("#composer textarea")
     before = "Here are the eval results for run 12"
     select(input, before, 9, 26)                       # "the eval results "
@@ -82,6 +94,7 @@ def test_selected_text_becomes_link_text_and_undo_restores_it(dashboard, tmp_pat
 
 def test_empty_text_bare_domain_selected_url_and_cancel(dashboard):
     page, *_ = dashboard
+    page.locator("#composer .aa-btn").click()
     input = page.locator("#composer textarea")
     pop = page.get_by_role("dialog", name="Add link")
     # nothing selected: Text starts focused; leaving it empty inserts just the URL; a bare domain gets https://
@@ -128,6 +141,7 @@ def test_empty_text_bare_domain_selected_url_and_cancel(dashboard):
 def test_link_text_and_targets_survive_markdown(dashboard):
     from markdown_it import MarkdownIt
     page, *_ = dashboard
+    page.locator("#composer .aa-btn").click()
     input = page.locator("#composer textarea")
     pop = page.get_by_role("dialog", name="Add link")
     cases = [  # text, link typed, Markdown inserted, link text and target as rendered
@@ -271,6 +285,7 @@ def test_thread_and_tasks_composers_have_it(dashboard):
     message.hover()
     message.locator("[data-thread]").click()
     thread = page.locator("#panel-composer textarea")
+    page.locator("#panel-composer .aa-btn").click()
     select(thread, "the PR", 0, 6)
     page.locator("#panel-composer .link-btn").click()
     pop = page.locator("#panel-composer").get_by_role("dialog", name="Add link")
