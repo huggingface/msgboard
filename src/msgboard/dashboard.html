@@ -14,6 +14,7 @@
 :root {
   --bg: #fafaf8; --panel: #f1f1ee; --ink: #111; --ink-2: #555; --ink-3: #8a8a86; --ink-deact: #6e6e69;
   --rule: #dcdcd7; --rule-2: #c4c4be; --hover: #ececE8; --select: #111; --select-ink: #fafaf8;
+  --x-hover: #e5e5e0; --select-x-hover: rgba(255, 255, 255, 0.16);
   --sans: "Inter", -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif;
   --mono: ui-monospace, "SFMono-Regular", "JetBrains Mono", Menlo, Consolas, monospace;
 }
@@ -21,6 +22,7 @@
   :root {
     --bg: #111110; --panel: #181817; --ink: #ededea; --ink-2: #a3a39e; --ink-3: #6e6e69; --ink-deact: #909089;
     --rule: #2a2a28; --rule-2: #3a3a37; --hover: #1e1e1c; --select: #ededea; --select-ink: #111110;
+    --x-hover: #2c2c29; --select-x-hover: rgba(17, 17, 16, 0.14);
   }
 }
 * { box-sizing: border-box; }
@@ -582,6 +584,7 @@ button.fchip:hover { border-color: var(--ink); }
 [data-look="a2"] .navlist li button.active .name { font-weight: 650; }
 [data-look="a2"] .side-foot { border-top: 0; }
 [data-look="a2"] .side-toggles { padding-bottom: 8px; }
+[data-look="a2"] .side-toggles:not(:has(> :not(.hidden))) { padding-bottom: 0; }
 [data-look="a2"] .me { height: 60px; padding: 0 16px; border-top: 1px solid var(--rule-2); }
 [data-look="a2"] .msg { grid-template-columns: 34px minmax(0, 1fr); column-gap: 8px; padding: 3px 20px; }
 [data-look="a2"] .msg.first { padding-top: 8px; }
@@ -1045,6 +1048,64 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 .sidebar-menu button { overflow-wrap:anywhere; }
 #group-name { width:100%; }
 @media (hover:none) { .navlist .channel-options { opacity:1; width:30px; } .group-head button { min-height:28px; } }
+
+/* Direct message hover/focus hide button, undo bar, and picker hidden badge. */
+.navlist li.dm-row { position: relative; display: flex; align-items: center; }
+.navlist li.dm-row button.dm-link { width: 100%; min-width: 0; }
+.navlist li.dm-row .count, .navlist li.dm-row .draft { flex: none; }
+.navlist li.dm-row.is-active button.dm-link,
+.navlist li.dm-row.is-active:hover button.dm-link { background: var(--select); color: var(--select-ink); }
+.navlist li.dm-row button.dm-hide {
+  position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+  width: 22px; height: 22px; min-height: 22px; padding: 0; border: 0; gap: 0;
+  background: transparent; color: var(--ink-3);
+  display: grid; place-items: center; font: 15px/1 var(--mono);
+  opacity: 0; pointer-events: none;
+}
+.navlist li.dm-row.is-active button.dm-hide { color: var(--select-ink); opacity: 0; }
+.navlist li.dm-row:has(.dm-hide):not(:has(.count, .draft)):has(:focus-visible) button.dm-link { padding-right: 28px; }
+.navlist li.dm-row:has(.dm-hide):has(:focus-visible) .count,
+.navlist li.dm-row:has(.dm-hide):has(:focus-visible) .draft { opacity: 0; pointer-events: none; }
+.navlist li.dm-row:has(:focus-visible) button.dm-hide { opacity: 1; pointer-events: auto; }
+.navlist li.dm-row button.dm-hide:focus-visible { background: var(--x-hover); color: var(--ink); outline: 2px solid currentColor; outline-offset: -2px; }
+.navlist li.dm-row.is-active:has(:focus-visible) button.dm-hide { opacity: .72; }
+.navlist li.dm-row.is-active button.dm-hide:focus-visible { opacity: 1; background: var(--select-x-hover); color: var(--select-ink); outline: 2px solid currentColor; outline-offset: -2px; }
+@media (hover: hover) {
+  .navlist li.dm-row:hover button.dm-link { background: var(--hover); color: var(--ink); }
+  .navlist li.dm-row.is-active:hover button.dm-link { background: var(--select); color: var(--select-ink); }
+  .navlist li.dm-row:has(.dm-hide):not(:has(.count, .draft)):hover button.dm-link,
+  .navlist li.dm-row:has(.dm-hide):not(:has(.count, .draft)):focus-within button.dm-link { padding-right: 28px; }
+  .navlist li.dm-row:has(.dm-hide):hover .count,
+  .navlist li.dm-row:has(.dm-hide):focus-within .count,
+  .navlist li.dm-row:has(.dm-hide):hover .draft,
+  .navlist li.dm-row:has(.dm-hide):focus-within .draft { opacity: 0; pointer-events: none; }
+  .navlist li.dm-row:hover button.dm-hide,
+  .navlist li.dm-row:focus-within button.dm-hide { opacity: 1; pointer-events: auto; }
+  .navlist li.dm-row button.dm-hide:hover { background: var(--x-hover); color: var(--ink); }
+  .navlist li.dm-row.is-active:hover button.dm-hide,
+  .navlist li.dm-row.is-active:focus-within button.dm-hide { opacity: .72; }
+  .navlist li.dm-row.is-active button.dm-hide:hover { opacity: 1; background: var(--select-x-hover); color: var(--select-ink); }
+}
+.undo-bar {
+  border-top: 1px solid var(--rule); background: var(--panel); padding: 6px 12px;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  font-size: 12px; flex: none;
+}
+.undo-bar.toast {
+  position: fixed; left: 12px; right: 12px; bottom: 16px; z-index: 9;
+  border: 1px solid var(--ink); box-shadow: 4px 4px 0 var(--rule); padding: 8px 12px;
+}
+.undo-bar .undo-msg { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
+.undo-bar .undo-msg b { color: var(--ink); font-weight: 600; }
+.undo-btn {
+  flex: none; border: 1px solid var(--rule-2); background: var(--bg); color: var(--ink);
+  padding: 2px 7px; font: 11px/1.2 var(--mono);
+}
+.undo-btn:hover { border-color: var(--ink); background: var(--ink); color: var(--bg); }
+.tag-pill {
+  flex: none; font: 9.5px/1 var(--mono); letter-spacing: .05em; text-transform: uppercase;
+  border: 1px solid var(--rule-2); padding: 2px 5px; color: var(--ink-2);
+}
 </style>
 <style id="avatar-styles"></style>
 </head>
@@ -1063,6 +1124,10 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
       <div id="channels"></div>
       <div class="side-head"><span class="label">Direct messages</span><button id="new-dm" class="hidden" title="New direct message">+</button></div>
       <ul class="navlist" id="dms"></ul>
+    </div>
+    <div class="undo-bar hidden" id="dm-undo" role="status" aria-live="polite">
+      <span class="undo-msg" id="dm-undo-text"></span>
+      <button type="button" class="undo-btn" id="dm-undo-btn">Undo</button>
     </div>
     <div class="side-foot">
       <div class="side-toggles">
@@ -1771,13 +1836,17 @@ async function loadMentionCandidates(c) {
   }
   return mentionCandidates.get(c.id);
 }
-async function pick(title, filterFn, onPick) {
+async function pick(title, filterFn, onPick, opts = {}) {
   $("pick-title").textContent = title; $("pick-filter").value = ""; $("pick-error").classList.add("hidden");
   const people = (await loadPeople(true)).filter(filterFn);
+  if (opts.sort) people.sort(opts.sort);
   const render = () => {
     const q = $("pick-filter").value.toLowerCase();
     const list = people.filter((p) => !q || nameOf(p).toLowerCase().includes(q) || p.external_id.toLowerCase().includes(q));
-    $("pick-list").innerHTML = list.length ? list.map((p) => `<div class="person" data-pick="${p.id}">${avatar(p, "sm", false)}<span class="pname">${esc(nameOf(p))}<small>${esc(kindLabel(p))}${p.owner ? " of " + esc(nameOf(p.owner)) : ""}</small></span></div>`).join("")
+    $("pick-list").innerHTML = list.length ? list.map((p) => {
+      const tag = opts.badge ? opts.badge(p) : "";
+      return `<div class="person" data-pick="${p.id}">${avatar(p, "sm", false)}<span class="pname">${esc(nameOf(p))}<small>${esc(kindLabel(p))}${p.owner ? " of " + esc(nameOf(p.owner)) : ""}</small></span>${tag ? `<span class="tag-pill">${esc(tag)}</span>` : ""}</div>`;
+    }).join("")
       : `<div class="small" style="padding:10px 4px">Nobody to show.</div>`;
     hydrate($("pick-list"));
   };
@@ -1803,6 +1872,7 @@ async function loadAuthConfig() {
   return { hf_login: false };
 }
 function showLoginBox(html) {
+  clearDmUndo();
   $("app").classList.add("hidden"); $("login").classList.remove("hidden");
   $("login-box").innerHTML = `<div class="label">message board</div><h1>msgboard</h1>` + html;
 }
@@ -1916,13 +1986,19 @@ async function boot() {
   if (/^#(?:tasks|queue)(?:\/[^/]+)?$/.test(location.hash) && state.me.identity_type === "user") return openTasks(location.hash.split("/")[1] || null);
   if (location.hash === "#analytics" && canAnalytics()) return openAnalytics();
   if (/^#(msg|file)\//.test(location.hash)) {   // a shared link: open a channel first, then the message or file
-    const first = state.channels.find((c) => c.name === store.get("channel")) || state.channels.find((c) => c.kind !== "dm") || state.channels[0];
+    const ordered = orderedSidebarChannels();
+    const first = state.channels.find((c) => c.name === store.get("channel") && !isDmHidden(c))
+      || firstVisibleChannel(ordered) || firstVisibleDm(ordered);
     const target = location.hash;
     if (first && target.startsWith("#file/")) await openChannel(first.id);
     return routeHash(target);
   }
-  const want = decodeURIComponent(location.hash.slice(1)) || store.get("channel");
-  const pick = state.channels.find((c) => c.name === want) || state.channels.find((c) => c.kind !== "dm") || state.channels[0];
+  const hashWant = decodeURIComponent(location.hash.slice(1));
+  const storedWant = !hashWant ? store.get("channel") : null;
+  const ordered = orderedSidebarChannels();
+  const pick = (hashWant && state.channels.find((c) => c.name === hashWant))
+    || (storedWant && state.channels.find((c) => c.name === storedWant && !isDmHidden(c)))
+    || firstVisibleChannel(ordered) || firstVisibleDm(ordered);
   if (pick) openChannel(pick.id); else showNoChannels();
   if (!refreshTimer) { refreshTimer = setInterval(refreshChannels, 10000); setInterval(refreshPresence, 30000); refreshPresence(); }
 }
@@ -2028,8 +2104,20 @@ function setChannelMembership(c, member) {
 async function refreshChannels() {
   const active = state.current, memberAtStart = active && active.member;
   const revisionAtStart = active && active.localMemberRevision;
+  const ownerAtStart = state.me && state.me.id;
+  const hiddenRevAtStart = dmHiddenRev;
   try { state.channels = (await api("GET", "/channels")).channels; }
   catch (e) { if (e.status === 401) return showLogin(signinError(e)); return; }
+  if (state.me && state.me.id === ownerAtStart) {
+    const merged = new Set(state.channels.filter((c) => c.kind === "dm" && c.hidden).map((c) => c.id));
+    for (const [cid, info] of dmHiddenTouched) {
+      if (dmHiddenPending.has(cid) || info.rev > hiddenRevAtStart) {
+        if (info.hidden) merged.add(cid); else merged.delete(cid);
+      }
+    }
+    applyHiddenDms([...merged], false);
+    if (lastHiddenDm && !merged.has(lastHiddenDm.id)) clearDmUndo({ moveFocus: true });
+  }
   const fresh = active && state.channels.find((c) => c.id === active.id);
   // Reconcile the header too, without overwriting a newer local join/send while this read was in flight.
   if (fresh && state.current === active && active.localMemberRevision === revisionAtStart &&
@@ -2079,6 +2167,8 @@ async function joinChannel(c) {
 }
 const showPrivate = () => !!(state.me && state.me.prefs && state.me.prefs.show_private);
 const hideArchived = () => !!(state.me && state.me.prefs && state.me.prefs.hide_archived);
+const hiddenDms = () => (state.me && state.me.prefs && state.me.prefs.hidden_dms) || [];
+const isDmHidden = (c) => c.kind === "dm" && !observing(c) && hiddenDms().includes(c.id);
 // Personal sidebar layout uses the existing account preferences endpoint.
 const channelGroups = () => (state.me.prefs && state.me.prefs.channel_groups) || [];
 let prefQueue = Promise.resolve(), prefRevision = 0, prefChanged = {}, prefConfirmed = null, prefOwner = null;
@@ -2108,6 +2198,167 @@ function saveSidebarPrefs(changes) {
   });
   prefQueue = result; return result;
 }
+// Atomic per-DM hide/unhide mutations avoid overwriting concurrent server auto-unhides or other tabs.
+let dmHiddenQueue = Promise.resolve(), dmHiddenRev = 0, dmHiddenOwner = null;
+const dmHiddenPending = new Map(), dmHiddenTouched = new Map();
+function applyHiddenDms(ids, redraw = true) {
+  if (!state.me) return;
+  if (!state.me.prefs) state.me.prefs = {};
+  const list = [...new Set(ids)];
+  if (list.length) state.me.prefs.hidden_dms = list; else delete state.me.prefs.hidden_dms;
+  if (prefConfirmed && prefOwner === state.me.id) {
+    if (list.length) prefConfirmed = { ...prefConfirmed, hidden_dms: list };
+    else { const next = { ...prefConfirmed }; delete next.hidden_dms; prefConfirmed = next; }
+  }
+  if (redraw) renderChannels();
+}
+function setDmHidden(channelId, hidden) {
+  const owner = state.me.id;
+  if (dmHiddenOwner !== owner) { dmHiddenOwner = owner; dmHiddenPending.clear(); dmHiddenTouched.clear(); }
+  const rev = ++dmHiddenRev;
+  const prevHidden = hiddenDms().includes(channelId);
+  dmHiddenPending.set(channelId, { hidden, rev });
+  dmHiddenTouched.set(channelId, { hidden, rev });
+  const optimistic = new Set(hiddenDms());
+  if (hidden) optimistic.add(channelId); else optimistic.delete(channelId);
+  applyHiddenDms([...optimistic]);
+  const result = dmHiddenQueue.then(async () => {
+    if (!state.me || state.me.id !== owner) return false;
+    try {
+      const res = await api(hidden ? "PUT" : "DELETE", `/dms/${channelId}/hidden`);
+      if (!state.me || state.me.id !== owner) return false;
+      if (dmHiddenPending.get(channelId)?.rev === rev) dmHiddenPending.delete(channelId);
+      const merged = new Set(res.hidden_dms || []);
+      for (const [cid, entry] of dmHiddenPending) {
+        if (entry.hidden) merged.add(cid); else merged.delete(cid);
+      }
+      applyHiddenDms([...merged]);
+      return true;
+    } catch (e) {
+      if (state.me && state.me.id === owner && dmHiddenPending.get(channelId)?.rev === rev) {
+        dmHiddenPending.delete(channelId);
+        if (dmHiddenTouched.get(channelId)?.rev === rev) dmHiddenTouched.delete(channelId);
+        const reverted = new Set(hiddenDms());
+        if (prevHidden) reverted.add(channelId); else reverted.delete(channelId);
+        applyHiddenDms([...reverted]);
+        alert("Could not save the sidebar: " + e.message);
+      }
+      return false;
+    }
+  });
+  dmHiddenQueue = result; return result;
+}
+let lastHiddenDm = null, dmUndoTimer = null, dmUndoHovered = false, dmUndoFocused = false;
+const isNarrow = () => window.matchMedia("(max-width: 720px)").matches;
+function syncDmUndoHost() {
+  const bar = $("dm-undo"); if (!bar) return;
+  const toast = isNarrow();
+  const active = document.activeElement;
+  const hadFocus = bar.contains(active);
+  bar.classList.toggle("toast", toast);
+  if (toast) {
+    if (bar.parentElement !== document.body) document.body.appendChild(bar);
+  } else {
+    const aside = document.querySelector("#app > aside"), foot = aside && aside.querySelector(".side-foot");
+    if (aside && foot && bar.parentElement !== aside) aside.insertBefore(bar, foot);
+  }
+  if (hadFocus && active && document.activeElement !== active) active.focus({ preventScroll: true });
+}
+function focusAfterDmUndo(targetId = null) {
+  const row = targetId ? sideControl("dm-" + targetId) : null;
+  const dmVisible = !isNarrow() || $("app").classList.contains("nav");
+  const candidates = dmVisible
+    ? [row, $("dms").querySelector("button.dm-link"), $("new-dm"), $("menu")]
+    : [$("menu")];
+  const target = candidates.find((el) => el && el.getClientRects().length);
+  if (target) target.focus({ preventScroll: true });
+}
+function clearDmUndo({ moveFocus = false } = {}) {
+  const bar = $("dm-undo");
+  const hadFocus = bar && bar.contains(document.activeElement);
+  lastHiddenDm = null;
+  dmUndoHovered = false; dmUndoFocused = false;
+  clearTimeout(dmUndoTimer); dmUndoTimer = null;
+  if (bar) bar.classList.add("hidden");
+  if (moveFocus && hadFocus) focusAfterDmUndo();
+}
+function scheduleDmUndo() {
+  clearTimeout(dmUndoTimer); dmUndoTimer = null;
+  if (!lastHiddenDm || dmUndoHovered || dmUndoFocused) return;
+  dmUndoTimer = setTimeout(() => clearDmUndo({ moveFocus: true }), 6000);
+}
+function showDmUndo(id, name, wasActive) {
+  const bar = $("dm-undo");
+  syncDmUndoHost();
+  lastHiddenDm = { id, name, wasActive };
+  $("dm-undo-text").innerHTML = `Hid <b>${esc(name)}</b>`;
+  bar.classList.remove("hidden");
+  dmUndoHovered = bar.matches(":hover");
+  dmUndoFocused = bar.contains(document.activeElement);
+  scheduleDmUndo();
+}
+$("dm-undo").addEventListener("mouseenter", () => { dmUndoHovered = true; clearTimeout(dmUndoTimer); dmUndoTimer = null; });
+$("dm-undo").addEventListener("mouseleave", () => { dmUndoHovered = false; scheduleDmUndo(); });
+$("dm-undo").addEventListener("focusin", () => { dmUndoFocused = true; clearTimeout(dmUndoTimer); dmUndoTimer = null; });
+$("dm-undo").addEventListener("focusout", (e) => {
+  if (!$("dm-undo").contains(e.relatedTarget)) { dmUndoFocused = false; scheduleDmUndo(); }
+});
+window.addEventListener("resize", syncDmUndoHost);
+function firstVisibleChannel(ordered) {
+  const chans = ordered.filter((x) => x.kind !== "dm" && (!observing(x) || showPrivate()) && (!x.archived || !hideArchived()));
+  if (!chans.length) return null;
+  const grouped = new Set(channelGroups().flatMap((g) => g.channels));
+  const ungrouped = chans.find((x) => !grouped.has(x.id));
+  if (ungrouped) return ungrouped;
+  for (const g of channelGroups()) {
+    const inG = chans.find((x) => g.channels.includes(x.id));
+    if (inG) return inG;
+  }
+  return chans[0];
+}
+function firstVisibleDm(ordered) {
+  return ordered.find((x) => x.kind === "dm" && (!observing(x) || showPrivate()) && (!x.archived || !hideArchived()) && !isDmHidden(x)) || null;
+}
+function hideDm(c) {
+  if (!c || c.kind !== "dm" || observing(c)) return;
+  const ordered = orderedSidebarChannels();
+  const visibleDmsBefore = ordered.filter((x) => x.kind === "dm" && (!observing(x) || showPrivate()) && (!x.archived || !hideArchived()) && (!isDmHidden(x) || x.id === c.id));
+  const dmIdx = visibleDmsBefore.findIndex((x) => x.id === c.id);
+  const wasActive = state.view === "chat" && state.current && state.current.id === c.id;
+  let next = null;
+  if (wasActive) {
+    closeInfo();
+    const remainingDms = visibleDmsBefore.filter((x) => x.id !== c.id);
+    next = remainingDms[dmIdx] || remainingDms[dmIdx - 1] || firstVisibleChannel(ordered);
+    if (next) openChannel(next.id);
+    else {
+      if (state.poll) state.poll.abort();
+      state.current = null; closePanel();
+      store.del("channel");
+      history.replaceState(null, "", location.pathname);
+    }
+  }
+  showDmUndo(c.id, channelTitle(c), wasActive);
+  const save = setDmHidden(c.id, true);
+  if (wasActive && !next) showNoChannels();
+  return save.then((ok) => {
+    if (!ok && lastHiddenDm && lastHiddenDm.id === c.id) clearDmUndo({ moveFocus: true });
+    return ok;
+  });
+}
+function unhideDm(id, { select = false, focusRow = false } = {}) {
+  const cur = hiddenDms();
+  if (lastHiddenDm && lastHiddenDm.id === id) clearDmUndo();
+  const res = cur.includes(id) ? setDmHidden(id, false) : Promise.resolve(true);
+  if (select && state.channels.some((c) => c.id === id)) openChannel(id);
+  if (focusRow) focusAfterDmUndo(id);
+  return res;
+}
+$("dm-undo-btn").onclick = () => {
+  if (!lastHiddenDm) return;
+  const { id, wasActive } = lastHiddenDm;
+  unhideDm(id, { select: wasActive, focusRow: true });
+};
 function orderedSidebarChannels() {
   const pos = new Map(((state.me.prefs && state.me.prefs.channel_order) || []).map((id, i) => [id, i]));
   return [...state.channels].sort((a, b) => (observing(a) ? 1 : 0) - (observing(b) ? 1 : 0)
@@ -2297,7 +2548,18 @@ function navButton(c) {
     (draft ? `<span class="draft" title="Unsent draft">✎</span>` : "") + (forMe ? `<span class="count">${forMe > 99 ? "99+" : forMe}</span>` : "");
   b.onclick = () => { $("app").classList.remove("nav"); openChannel(c.id); };
   li.appendChild(b);
-  if (c.kind !== "dm") {
+  if (c.kind === "dm") {
+    li.className = "dm-row" + (isCur ? " is-active" : ""); li.dataset.cid = c.id;
+    b.type = "button"; b.classList.add("dm-link"); b.dataset.sideKey = "dm-" + c.id;
+    if (!observing(c)) {
+      const hide = document.createElement("button"); hide.type = "button"; hide.className = "dm-hide";
+      hide.textContent = "×"; hide.title = "Hide direct message";
+      hide.setAttribute("aria-label", "Hide direct message with " + channelTitle(c));
+      hide.dataset.sideKey = "dm-hide-" + c.id;
+      hide.onclick = (e) => { e.stopPropagation(); hideDm(c); };
+      li.appendChild(hide);
+    }
+  } else {
     li.className = "channel-row"; b.classList.add("channel-link"); b.dataset.sideKey = "channel-" + c.id;
     const options = document.createElement("button"); options.type = "button"; options.className = "channel-options";
     options.textContent = "⋯"; options.dataset.sideKey = "channel-options-" + c.id;
@@ -2336,11 +2598,12 @@ function renderChannels() {
   $("tasks-open").classList.toggle("active", state.view === "tasks"); tasksPaintBadge();
   $("activity-open").className = (state.view === "activity" ? "active " : "") + (total ? "unread" : "");
   $("activity-open").innerHTML = $("activity-open").innerHTML.replace(/<span class="count">.*?<\/span>/, "") + (total ? `<span class="count">${total > 99 ? "99+" : total}</span>` : "");
-  const focused = $("channels").contains(document.activeElement) && document.activeElement.dataset.sideKey;
+  const inChannels = $("channels").contains(document.activeElement), inDms = $("dms").contains(document.activeElement);
+  const focused = (inChannels || inDms) && document.activeElement.dataset.sideKey;
   $("channels").innerHTML = ""; $("dms").innerHTML = "";
   const ordered = orderedSidebarChannels();
   const isCur = (c) => state.view === "chat" && state.current && state.current.id === c.id;
-  const visible = ordered.filter((c) => ((!observing(c) || showPrivate()) && (!c.archived || !hideArchived())) || isCur(c));
+  const visible = ordered.filter((c) => ((!observing(c) || showPrivate()) && (!c.archived || !hideArchived()) && !isDmHidden(c)) || isCur(c));
   $("show-archived-row").classList.toggle("hidden", !state.channels.some((c) => c.archived));
   $("show-archived").checked = !hideArchived(); $("show-private").checked = showPrivate();
   const grouped = new Set(channelGroups().flatMap((g) => g.channels));
@@ -2356,16 +2619,23 @@ function renderChannels() {
   ungroupedTarget.ondrop = (e) => { if (isChannelDrag(e)) { e.preventDefault(); clearDrop(); moveChannel(Number(e.dataTransfer.getData("text/x-channel")), null); } };
   if (focused) {
     const control = sideControl(focused), heading = control && control.closest(".channel-group")?.querySelector(".group-toggle");
-    const target = [control, heading, $("new-channel"), $("menu")].find((el) => el && el.getClientRects().length);
+    const fallbacks = inDms ? [control, $("dm-undo-btn"), $("new-dm"), $("menu")] : [control, heading, $("new-channel"), $("menu")];
+    const target = fallbacks.find((el) => el && el.getClientRects().length);
     if (target) target.focus({ preventScroll: true });
   }
   positionSidebarMenu();
-  if (!$("dms").children.length) $("dms").innerHTML = `<li class="small" style="padding:2px 16px">None yet</li>`;
+  if (!$("dms").children.length) {
+    const anyHidden = state.channels.some((c) => isDmHidden(c));
+    $("dms").innerHTML = `<li class="small" style="padding:2px 16px">${anyHidden ? (can("post") ? "All DMs hidden. Use + to reopen." : "All DMs hidden.") : "None yet"}</li>`;
+  }
   hydrate($("dms"));
 }
 function showNoChannels() {
+  const anyHidden = state.channels.some((c) => isDmHidden(c));
   $("ch-title").textContent = ""; $("ch-desc").textContent = ""; $("ch-meta").textContent = "";
-  $("messages").innerHTML = `<div class="empty">No channels you can read yet.</div>`;
+  $("members-open").classList.add("hidden"); $("ch-info").classList.add("hidden");
+  $("ch-doc").classList.add("hidden"); $("ch-pins").classList.add("hidden"); $("ch-join").classList.add("hidden"); closeInfo();
+  $("messages").innerHTML = `<div class="empty">${anyHidden ? "All your DMs are hidden. Use + or Search to reopen one." : "No channels you can read yet."}</div>`;
   $("composer").classList.add("hidden");
 }
 // A read the server confirmed: what it covers stops being unread in the Activity list on hand. An Activity answer
@@ -2419,7 +2689,7 @@ function renderCurrentChannelHeader() {
   if (ta) ta.placeholder = c.kind === "dm" ? "Message " + channelTitle(c) : "Message #" + c.name;
 }
 let channelNavigation = 0;
-async function openChannel(id) {
+async function openChannel(id, { reveal = false } = {}) {
   const c = state.channels.find((x) => x.id === id);
   if (!c) return;
   const navigation = ++channelNavigation;
@@ -2428,6 +2698,7 @@ async function openChannel(id) {
   if (state.poll) state.poll.abort();
   if (state.panel && state.panel.type !== "profile") closePanel();
   Object.assign(state, { current: c, roots: [], cursor: c.last_seq, oldest: null, hasOlder: false, loadingOlder: false, editCursor: c.edit_rev || 0, editing: null });
+  if (reveal && isDmHidden(c)) unhideDm(c.id);
   newBelow(0);
   state.byId.clear();
   store.set("channel", c.name);
@@ -3405,7 +3676,7 @@ document.addEventListener("click", (e) => {
     return;
   }
   const ch = e.target.closest("[data-channel]");
-  if (ch) { const c = state.channels.find((x) => x.id === Number(ch.dataset.channel)); if (c) { closePanel(); openChannel(c.id); } }
+  if (ch) { const c = state.channels.find((x) => x.id === Number(ch.dataset.channel)); if (c) { closePanel(); openChannel(c.id, { reveal: true }); } }
 });
 
 // ------------------------------------------------------------------ composer
@@ -5244,6 +5515,8 @@ async function openInfo(editing = false) {
     <div class="isec"><div class="label">People posting here · ${people.length}</div>${who(people, (x) => x.messages + (x.messages === 1 ? " msg" : " msgs")) || `<span class="small">None yet</span>`}</div>
     <div class="isec"><div class="label">Added as members · ${info.members.length}</div>${who(info.members)}
       <button class="linkish" id="info-members">${canWriteHere() ? "manage members" : "see members"}</button></div>`}
+    ${info.kind === "dm" && !observing(c) ? `<div class="ifoot"><button type="button" class="btn ghost small" id="info-hide-dm">Hide from sidebar</button>
+      <span class="small">Keeps history. Returns on new messages or via +.</span></div>` : ""}
     ${info.can_archive ? `<div class="ifoot"><button class="btn ghost small" id="info-archive">${info.archived ? "Unarchive channel" : "Archive channel"}</button>
       <span class="small">${info.archived ? "Archived: history is read-only." : "Keeps the history, stops new messages."}</span></div>` : ""}
     ${info.can_delete ? `<div class="ifoot danger"><button class="btn ghost small" id="info-delete">Delete channel…</button>
@@ -5258,6 +5531,7 @@ async function openInfo(editing = false) {
   on("info-edit", () => openInfo(true));
   on("info-cancel", () => openInfo(false));
   on("info-members", () => { closeInfo(); openMembers(); });
+  on("info-hide-dm", () => { closeInfo(); hideDm(c); });
   on("info-archive", async () => {
     if (!info.archived && !confirm(`Archive #${info.name}? Nobody can post in it afterwards; the history stays.`)) return;
     try { await api("PATCH", `/channels/${c.id}`, { body: { archived: !info.archived } }); await after(); }
@@ -5270,7 +5544,8 @@ async function openInfo(editing = false) {
     try {
       await api("DELETE", `/channels/${c.id}?confirm=${encodeURIComponent(info.name)}`);
       closeInfo(); await refreshChannels();
-      const next = state.channels.find((x) => x.kind !== "dm") || state.channels[0];
+      const ordered = orderedSidebarChannels();
+      const next = firstVisibleChannel(ordered) || firstVisibleDm(ordered);
       if (next) openChannel(next.id); else showNoChannels();
     } catch (e) { alert("Not deleted: " + e.message); }
   });
@@ -5315,7 +5590,12 @@ async function openMembers() {
   $("panel-scroll").querySelectorAll("[data-remove]").forEach((b) => b.onclick = async () => {
     const r = await api("DELETE", `/channels/${c.id}/members/${b.dataset.remove}`);
     mentionCandidates.delete(c.id);
-    if (r.left) { closePanel(); await refreshChannels(); const first = state.channels[0]; if (first) openChannel(first.id); }
+    if (r.left) {
+      closePanel(); await refreshChannels();
+      const ordered = orderedSidebarChannels();
+      const first = firstVisibleChannel(ordered) || firstVisibleDm(ordered);
+      if (first) openChannel(first.id); else showNoChannels();
+    }
     else openMembers();
   });
 }
@@ -5586,9 +5866,15 @@ async function pictureChanged(id) {
 }
 async function startDm(otherId) {
   const c = await api("POST", "/dms", { body: { with: otherId } });
-  await refreshChannels(); closePanel(); openChannel(c.id);
+  await refreshChannels(); closePanel(); openChannel(c.id, { reveal: true });
 }
-$("new-dm").onclick = () => pick("New direct message", (p) => p.id !== state.me.id && !p.disabled, (p) => startDm(p.id));
+$("new-dm").onclick = () => {
+  const hiddenPeers = new Set(state.channels.filter(isDmHidden).map(dmPeer).filter(Boolean).map((p) => p.id));
+  pick("New direct message", (p) => p.id !== state.me.id && !p.disabled, (p) => startDm(p.id), {
+    sort: (a, b) => (hiddenPeers.has(b.id) ? 1 : 0) - (hiddenPeers.has(a.id) ? 1 : 0),
+    badge: (p) => hiddenPeers.has(p.id) ? "hidden" : "",
+  });
+};
 
 // 30 daily bars, one series in ink; hover shows the day and count.
 function drawActivity(host, days) {
@@ -5917,7 +6203,7 @@ async function runSearch(more = false) {
 async function jumpTo(m) {
   await refreshChannels();
   if (!state.channels.some((c) => c.id === m.channel.id)) return;
-  await openChannel(m.channel.id);
+  await openChannel(m.channel.id, { reveal: true });
   const rootId = m.thread_id || m.id;
   for (let i = 0; i < 40 && !state.byId.has(rootId) && state.hasOlder; i++) await loadOlder();
   const flash = (el) => { if (!el) return; el.scrollIntoView({ block: "center" }); el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 2200); };

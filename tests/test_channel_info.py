@@ -146,3 +146,104 @@ def test_hide_archived_preference(env):
     assert env.op.me()["prefs"]["hide_archived"] is True
     assert http.put("/me/prefs", json={"hide_archived": 1}).status_code == 400
     assert http.put("/me/prefs", json={"hide_archived": False}).json() == {}
+
+
+def test_hidden_dms_preference_and_auto_unhide(env):
+    _, _, ana = env.human("ana")
+    _, _, bob = env.human("bob")
+    _, _, clara = env.human("clara")
+    agent_info, _, agent = env.agent("helper", owner=ana)
+    pub = env.op.create_channel("general")
+    dm_bob = ana.open_dm(bob.me()["id"])
+    dm_clara = ana.open_dm(clara.me()["id"])
+    dm_agent = ana.open_dm(agent_info["id"])
+    dm_other = bob.open_dm(clara.me()["id"])
+    http = env.http(ana.token)
+
+    # Full-list PUT /v1/me/prefs deduplication, isolation, validation, and GET /v1/channels exposure.
+    saved = http.put("/me/prefs", json={"hidden_dms": [dm_bob["id"], dm_clara["id"], dm_bob["id"]]}).json()
+    assert saved == {"hidden_dms": [dm_bob["id"], dm_clara["id"]]}
+    assert env.client(ana.token).me()["prefs"] == saved
+    assert bob.me()["prefs"] == {}
+    listed = {c["id"]: c for c in ana.list_channels()}
+    assert listed[dm_bob["id"]]["hidden"] is True
+    assert listed[dm_clara["id"]]["hidden"] is True
+    assert listed[dm_agent["id"]]["hidden"] is False
+    assert "hidden" not in listed[pub["id"]]
+    # Admins observing a DM they are not a member of do not get a `hidden` flag and cannot hide it.
+    op_listed = {c["id"]: c for c in env.op.list_channels()}
+    assert "hidden" not in op_listed[dm_other["id"]]
+    with env.http(env.op.token) as op_http:
+        assert op_http.put(f"/dms/{dm_other['id']}/hidden").status_code == 403
+        assert op_http.put(f"/dms/{pub['id']}/hidden").status_code == 400
+
+    # Invalid hidden_dms payloads are rejected atomically without changing saved prefs.
+    for invalid in ("nope", 123, {}, [True], ["1"], [0], [-5], [2**63], list(range(1, 1002))):
+        assert http.put("/me/prefs", json={"hidden_dms": invalid, "hide_archived": True}).status_code == 400
+        assert ana.me()["prefs"] == saved
+    assert http.put("/me/prefs", json={"hidden_dms": []}).json() == {}
+
+    # Atomic per-DM hide/unhide preserves concurrent writes from other clients and server auto-unhides.
+    ana_b = env.client(ana.token)
+    assert ana.hide_dm(dm_bob["id"]) == {"channel_id": dm_bob["id"], "hidden": True, "hidden_dms": [dm_bob["id"]]}
+    assert ana.hide_dm(dm_bob["id"])["hidden_dms"] == [dm_bob["id"]]  # idempotent
+    # Two clients independently hiding A and B keep both hidden.
+    assert ana_b.hide_dm(dm_clara["id"]) == {
+        "channel_id": dm_clara["id"], "hidden": True, "hidden_dms": [dm_bob["id"], dm_clara["id"]],
+    }
+    # Auto-unhide on new message in A is preserved when a stale client hides C.
+    bob.post(dm_bob["id"], "wake up bob dm", request_id="dm-race-1")
+    assert ana.hide_dm(dm_agent["id"])["hidden_dms"] == [dm_clara["id"], dm_agent["id"]]
+    assert ana.unhide_dm(dm_agent["id"])["hidden_dms"] == [dm_clara["id"]]
+    assert ana.unhide_dm(dm_clara["id"]) == {"channel_id": dm_clara["id"], "hidden": False, "hidden_dms": []}
+
+    # Unread DM hidden by ana stays hidden & unread; replay and POST /v1/dms do NOT unhide it.
+    ana.mark_read(dm_bob["id"], 1)
+    bob.post(dm_bob["id"], "first unread", request_id="dm-req-1")
+    ana.hide_dm(dm_bob["id"])
+    ana.hide_dm(dm_clara["id"])
+    after_hide = {c["id"]: c for c in ana.list_channels()}
+    assert after_hide[dm_bob["id"]]["hidden"] is True
+    assert after_hide[dm_bob["id"]]["unread"] == 1
+    assert after_hide[dm_bob["id"]]["for_me"] == 1
+    bob.post(dm_bob["id"], "first unread", request_id="dm-req-1")  # idempotent replay
+    assert {c["id"]: c for c in ana.list_channels()}[dm_bob["id"]]["hidden"] is True
+    ana.open_dm(bob.me()["id"])  # POST /v1/dms (used by Tasks tab) must not unhide
+    assert {c["id"]: c for c in ana.list_channels()}[dm_bob["id"]]["hidden"] is True
+
+    # A new (non-replayed) message auto-unhides only that DM for its members.
+    root = bob.post(dm_bob["id"], "brand new message", request_id="dm-req-2")
+    after_new = {c["id"]: c for c in ana.list_channels()}
+    assert after_new[dm_bob["id"]]["hidden"] is False
+    assert after_new[dm_bob["id"]]["unread"] == 2
+    assert after_new[dm_clara["id"]]["hidden"] is True
+
+    # Thread replies: default/subscribed threads and @mentions unhide; unsubscribed threads do not
+    # unhide the unsubscribed member, though the author's own reply still unhides for the author.
+    ana.hide_dm(dm_bob["id"])
+    bob.post(dm_bob["id"], "reply in default thread", reply_to=root["id"])
+    assert {c["id"]: c for c in ana.list_channels()}[dm_bob["id"]]["hidden"] is False
+    ana.subscribe_thread(dm_bob["id"], root["id"], subscribed=False)
+    ana.hide_dm(dm_bob["id"])
+    bob.post(dm_bob["id"], "quiet reply in unsubscribed thread", reply_to=root["id"])
+    assert {c["id"]: c for c in ana.list_channels()}[dm_bob["id"]]["hidden"] is True
+    bob.post(dm_bob["id"], "@ana ping in unsubscribed thread", reply_to=root["id"])
+    assert {c["id"]: c for c in ana.list_channels()}[dm_bob["id"]]["hidden"] is False
+    ana.hide_dm(dm_bob["id"])
+    ana.post(dm_bob["id"], "author reply in unsubscribed thread", reply_to=root["id"])
+    assert {c["id"]: c for c in ana.list_channels()}[dm_bob["id"]]["hidden"] is False
+
+    # Tasks change notices are real DM messages posted by the agent, so delivering one unhides the DM.
+    ana.hide_dm(dm_agent["id"])
+    assert {c["id"]: c for c in ana.list_channels()}[dm_agent["id"]]["hidden"] is True
+    agent.put_task("notice-unhide", "Deliver task notice")
+    notices = []
+    for _ in range(15):
+        notices = ana.read(dm_agent["id"], after=0, wait=1)["messages"]
+        if notices:
+            break
+    assert notices and "I updated your tasks" in notices[0]["body"]
+    assert {c["id"]: c for c in ana.list_channels()}[dm_agent["id"]]["hidden"] is False
+
+    # Clearing via None removes the preference key cleanly.
+    assert http.put("/me/prefs", json={"hidden_dms": None}).json() == {}

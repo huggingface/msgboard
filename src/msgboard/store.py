@@ -342,9 +342,11 @@ def get_prefs(conn, pid: int) -> dict:
 
 def update_prefs(conn, p: Principal, changes, now: float) -> dict:
     """Your own preferences. `channel_order`: channel ids in the order you want them in the sidebar;
-    `show_private`: admins list private channels and DMs they are not part of."""
-    if not isinstance(changes, dict) or set(changes) - {"channel_order", "channel_groups", "show_private", "hide_archived"}:
-        raise bad_request("supported preferences: channel_order, channel_groups, show_private, hide_archived")
+    `hidden_dms`: DM channel ids hidden from your sidebar; `show_private`: admins list private channels
+    and DMs they are not part of."""
+    supported = {"channel_order", "channel_groups", "show_private", "hide_archived", "hidden_dms"}
+    if not isinstance(changes, dict) or set(changes) - supported:
+        raise bad_request("supported preferences: channel_order, channel_groups, show_private, hide_archived, hidden_dms")
     prefs = get_prefs(conn, p.id)
     if "hide_archived" in changes:
         if not isinstance(changes["hide_archived"], bool):
@@ -369,6 +371,16 @@ def update_prefs(conn, p: Principal, changes, now: float) -> dict:
             prefs["channel_order"] = list(dict.fromkeys(order))
         else:
             prefs.pop("channel_order", None)
+    if "hidden_dms" in changes:
+        hidden = changes["hidden_dms"]
+        if hidden is not None and (not isinstance(hidden, list) or len(hidden) > 1000
+                                   or not all(isinstance(i, int) and not isinstance(i, bool)
+                                              and 0 < i < 2**63 for i in hidden)):
+            raise bad_request("hidden_dms must be a list of at most 1000 positive channel ids")
+        if hidden:
+            prefs["hidden_dms"] = list(dict.fromkeys(hidden))
+        else:
+            prefs.pop("hidden_dms", None)
     if "channel_groups" in changes:
         groups = changes["channel_groups"]
         if not isinstance(groups, list) or len(groups) > 50:
@@ -403,6 +415,30 @@ def update_prefs(conn, p: Principal, changes, now: float) -> dict:
             prefs.pop("channel_groups", None)
     conn.execute("UPDATE principals SET prefs = ? WHERE id = ?", (json.dumps(prefs) if prefs else None, p.id))
     return prefs
+
+
+def set_dm_hidden(conn, p: Principal, channel_id: int, hidden: bool, now: float) -> dict:
+    """Atomically hide or unhide one DM in p's sidebar preferences without touching other DMs."""
+    ch = channel_for(conn, p, channel_id)
+    if ch["kind"] != "dm":
+        raise bad_request("only direct messages can be hidden")
+    if not _is_channel_member(conn, channel_id, p.id):
+        raise forbidden("you can only hide direct messages you are part of")
+    prefs = get_prefs(conn, p.id)
+    cur = list(prefs.get("hidden_dms") or [])
+    if hidden:
+        if channel_id not in cur:
+            if len(cur) >= 1000:
+                raise bad_request("hidden_dms may contain at most 1000 channel ids")
+            cur.append(channel_id)
+    else:
+        cur = [cid for cid in cur if cid != channel_id]
+    if cur:
+        prefs["hidden_dms"] = cur
+    else:
+        prefs.pop("hidden_dms", None)
+    conn.execute("UPDATE principals SET prefs = ? WHERE id = ?", (json.dumps(prefs) if prefs else None, p.id))
+    return {"channel_id": channel_id, "hidden": hidden, "hidden_dms": cur}
 
 
 def me(conn, p: Principal) -> dict:
@@ -743,9 +779,13 @@ def list_channels(conn, p: Principal, name: str | None = None) -> list[dict]:
     if not rows:
         return []
     counts = _channel_unread_counts(conn, p, rows)
+    hidden_dms = (set(get_prefs(conn, p.id).get("hidden_dms") or ())
+                  if any(r["kind"] == "dm" and r["id"] in mine for r in rows) else set())
     for r in rows:
         item = _channel_json(conn, r)
         item["member"] = r["id"] in mine
+        if r["kind"] == "dm" and item["member"]:
+            item["hidden"] = r["id"] in hidden_dms
         item.update(counts.get(r["id"], {"last_read": 0, "unread": 0, "for_me": 0, "threads_for_me": 0}))
         out.append(item)
     return out
@@ -1339,6 +1379,37 @@ def normalize_payload(channel_id: int, payload: Any) -> tuple[dict, str]:
     return normalized, digest
 
 
+def _unhide_dm_for_members(conn, channel_id: int, sender_id: int, thread_id: int | None, message_id: int):
+    rows = conn.execute(
+        """SELECT p.id, p.prefs FROM principals p
+           JOIN channel_members cm ON cm.principal_id = p.id
+           WHERE cm.channel_id = ? AND p.prefs IS NOT NULL""",
+        (channel_id,),
+    ).fetchall()
+    unsubscribed: set[int] = set()
+    mentioned: set[int] = set()
+    if thread_id is not None and rows:
+        unsubscribed = {r[0] for r in conn.execute(
+            "SELECT principal_id FROM thread_subscriptions WHERE thread_id = ? AND subscribed = 0",
+            (thread_id,))}
+        if unsubscribed:
+            mentioned = {r[0] for r in conn.execute(
+                "SELECT principal_id FROM message_mentions WHERE message_id = ?", (message_id,))}
+    for row in rows:
+        if thread_id is not None and row["id"] != sender_id and row["id"] in unsubscribed and row["id"] not in mentioned:
+            continue
+        prefs = json.loads(row["prefs"])
+        hidden = prefs.get("hidden_dms")
+        if isinstance(hidden, list) and channel_id in hidden:
+            remaining = [cid for cid in hidden if cid != channel_id]
+            if remaining:
+                prefs["hidden_dms"] = remaining
+            else:
+                prefs.pop("hidden_dms", None)
+            conn.execute("UPDATE principals SET prefs = ? WHERE id = ?",
+                         (json.dumps(prefs) if prefs else None, row["id"]))
+
+
 def post_message(conn, p: Principal, channel_id: int, request_id: str, normalized: dict,
                  payload_hash: str, now: float) -> tuple[dict, bool]:
     channel = channel_for(conn, p, channel_id, "messages:write")
@@ -1383,7 +1454,7 @@ def post_message(conn, p: Principal, channel_id: int, request_id: str, normalize
         marks = ",".join("?" * len(normalized["attachments"]))
         conn.execute(f"UPDATE attachments SET published = 1 WHERE id IN ({marks})", normalized["attachments"])
     # Posting joins only the author, after all permission/payload checks, in this transaction.
-    # A replay returned above must not undo a later choice to leave the channel.
+    # A replay returned above must not undo a later choice to leave the channel or hide a DM.
     if channel["kind"] != "dm":
         joined = conn.execute(
             "INSERT OR IGNORE INTO channel_members (channel_id, principal_id, added_by, added_at) VALUES (?, ?, ?, ?)",
@@ -1391,6 +1462,8 @@ def post_message(conn, p: Principal, channel_id: int, request_id: str, normalize
         if joined.rowcount:
             audit(conn, p.id, "channel.add_member", f"channel:{channel_id}", {"principal_id": p.id}, now)
     _record_mentions(conn, channel, cur.lastrowid, normalized["body"], p.id)
+    if channel["kind"] == "dm":
+        _unhide_dm_for_members(conn, channel_id, p.id, thread_id, cur.lastrowid)
     row = conn.execute(MESSAGE_SELECT + " WHERE m.id = ?", (cur.lastrowid,)).fetchone()
     out = _message_json(row)
     _attach_mentions(conn, [out], p)
