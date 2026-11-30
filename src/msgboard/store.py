@@ -938,7 +938,7 @@ def list_members(conn, p: Principal, channel_id: int) -> list[dict]:
 
 
 def mention_candidates(conn, p: Principal, channel_id: int) -> list[dict]:
-    """Channel members, plus people elsewhere who can read a non-DM channel."""
+    """Channel members, plus readable non-members outside DMs."""
     ch = channel_for(conn, p, channel_id)
     allowed = _directory_ids(conn, p)
     members = {r[0] for r in conn.execute(
@@ -948,7 +948,7 @@ def mention_candidates(conn, p: Principal, channel_id: int) -> list[dict]:
         if row["id"] == p.id or (allowed is not None and row["id"] not in allowed):
             continue
         member = row["id"] in members
-        if not member and (ch["kind"] == "dm" or row["identity_type"] != "user"):
+        if not member and ch["kind"] == "dm":
             continue
         if not can_see(conn, _principal_obj(row), ch):
             continue

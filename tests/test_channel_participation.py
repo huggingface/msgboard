@@ -65,21 +65,26 @@ def test_failed_posts_do_not_join_or_grant_access(env):
     assert who["id"] not in {p["id"] for p in members(env.op, work)}
 
 
-def test_candidates_include_readable_nonmember_people_and_mentions_notify(env):
+def test_candidates_include_readable_nonmembers_and_mentions_notify(env):
     channel = env.op.create_channel("work")["id"]
     _, _, sender = env.human("sender")
     person, _, recipient = env.human("person", display_name="Person A")
     _, _, _ = env.human("reader", role="viewer")
     _, _, _ = env.human("guest-person", role="guest")
     _, _, _ = env.agent("member-bot", channels=["work"])
-    _, _, _ = env.agent("outside-bot")
+    outside, _, outside_bot = env.agent("outside-bot")
+    service, _, _ = env.agent("outside-service", identity_type="system")
+    inactive, _, _ = env.agent("inactive-bot")
+    env.op.update_identity(inactive["id"], disabled=True)
     disabled, _, _ = env.human("disabled-person")
     env.op.update_identity(disabled["id"], disabled=True)
 
     got = candidates(sender, channel)
-    assert {"operator", "member-bot", "person", "reader"} <= set(got)
-    assert not ({"sender", "guest-person", "outside-bot", "disabled-person"} & set(got))
+    assert {"operator", "member-bot", "person", "reader", "outside-bot", "outside-service"} <= set(got)
+    assert not ({"sender", "guest-person", "inactive-bot", "disabled-person"} & set(got))
     assert got["member-bot"]["member"] and not got["person"]["member"]
+    assert not got["outside-bot"]["member"] and not got["outside-service"]["member"]
+    assert list(got).index("member-bot") < list(got).index("outside-bot")
     assert "hf_username" not in got["person"]                  # same directory privacy as /principals
     message = sender.post(channel, "@Person A please look")
     assert [m["id"] for m in message["mentions"]] == [person["id"]]
@@ -87,6 +92,12 @@ def test_candidates_include_readable_nonmember_people_and_mentions_notify(env):
     assert [(m["id"], m["reason"]) for m in activity] == [(message["id"], "mention")]
     assert person["id"] not in {p["id"] for p in members(env.op, channel)}
     assert person["id"] not in {m["id"] for m in sender.post(channel, "@humans joined only")["mentions"]}
+    message = sender.post(channel, "@outside-bot @outside-service please look")
+    assert {m["id"] for m in message["mentions"]} == {outside["id"], service["id"]}
+    assert any(m["id"] == message["id"] and m["reason"] == "mention"
+               for m in outside_bot.activity_page(0, channels="joined")["messages"])
+    assert outside["id"] not in {m["id"] for m in members(env.op, channel)}
+    assert {m["external_id"] for m in sender.post(channel, "@agents joined only")["mentions"]} == {"member-bot"}
 
 
 def test_candidates_preserve_private_dm_and_guest_directory_boundaries(env):
@@ -95,16 +106,19 @@ def test_candidates_preserve_private_dm_and_guest_directory_boundaries(env):
     friend, _, _ = env.human("friend")
     admin, admin_token, administrator = env.human("another-admin", role="admin")
     _, outsider_token, outsider = env.human("outsider")
+    env.agent("outside-bot")
+    env.agent("reader-bot", owner=administrator, role="reader")
     guest_id, guest_token, guest = env.agent("guest", role="guest")
     owner.add_member(hidden, friend["id"])
     owner.add_member(hidden, guest_id["id"])
 
     got = candidates(owner, hidden)
-    assert {"friend", "guest", "operator", "another-admin"} <= set(got)
-    assert "outsider" not in got
+    assert {"friend", "guest", "operator", "another-admin", "reader-bot"} <= set(got)
+    assert not ({"outsider", "outside-bot"} & set(got))
     assert not got["another-admin"]["member"]  # an admin can read private channels
     # Guests must not gain directory access to people merely because those people are admins.
     assert "another-admin" not in candidates(guest, hidden)
+    assert "reader-bot" not in candidates(guest, hidden)
     with env.http(outsider_token) as http:
         assert http.get(f"/channels/{hidden}/mention-candidates").status_code == 404
 

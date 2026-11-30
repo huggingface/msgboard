@@ -19,7 +19,7 @@ def test_myagents_suggestions_labels_and_recipient_highlights(env, tmp_path):
         env.agent("other-" + str(i), owner=other_owner, channels=["project"])
     person, _, _ = env.human("helper", display_name="Helper")
     owner.add_member(cid, person["id"])
-    env.agent("outside-helper", owner=owner)
+    outside, _, outside_client = env.agent("outside-helper", owner=owner)
     errors = []
     with pw.sync_playwright() as p:
         browser = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
@@ -43,6 +43,21 @@ def test_myagents_suggestions_labels_and_recipient_highlights(env, tmp_path):
         pw.expect(options.first).to_contain_text("Omega Helper")
         pw.expect(options.nth(1)).to_contain_text("Zeta Helper")
         pw.expect(options.nth(2)).to_contain_text("Helper")
+        pw.expect(options.nth(3)).to_contain_text("Alpha Helper")
+        pw.expect(options.nth(4)).to_contain_text("outside-helper")
+        pw.expect(options.nth(4)).to_contain_text("not joined")
+        pw.expect(options.nth(4).locator(".mention-yours")).to_have_text("Yours")
+        field.fill("@outside")
+        pw.expect(options).to_have_count(1)
+        field.press("Tab")
+        pw.expect(field).to_have_value("@outside-helper ")
+        with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith(f"/channels/{cid}/messages")) as sent:
+            field.press("Enter")
+        outside_message = sent.value.json()
+        assert [m["id"] for m in outside_message["mentions"]] == [outside["id"]]
+        assert any(m["id"] == outside_message["id"] and m["reason"] == "mention"
+                   for m in outside_client.activity_page(0, channels="joined")["messages"])
+        assert outside["id"] not in {m["id"] for m in owner._request("GET", f"/channels/{cid}/members").json()["members"]}
         field.fill("@alpha")
         pw.expect(options.first).to_contain_text("Person B’s agent")
         pw.expect(options.locator(".mention-yours")).to_have_count(0)
@@ -66,6 +81,10 @@ def test_myagents_suggestions_labels_and_recipient_highlights(env, tmp_path):
         reply = page.locator("#panel-composer textarea")
         reply.fill("@")
         pw.expect(page.locator("#panel-composer [role=option]").first).to_contain_text("Omega Helper")
+        reply.fill("@outside")
+        pw.expect(page.locator("#panel-composer [role=option]").first).to_contain_text("not joined")
+        reply.press("Tab")
+        pw.expect(reply).to_have_value("@outside-helper ")
         reply.fill("@my")
         reply.press("Tab")
         pw.expect(reply).to_have_value("@myagents ")
@@ -83,6 +102,10 @@ def test_myagents_suggestions_labels_and_recipient_highlights(env, tmp_path):
         answer = page.locator("#tasks-answer-composer textarea")
         answer.fill("@")
         pw.expect(page.locator("#tasks-answer-composer [role=option]").first).to_contain_text("Omega Helper")
+        answer.fill("@outside")
+        pw.expect(page.locator("#tasks-answer-composer [role=option]").first).to_contain_text("not joined")
+        answer.press("Tab")
+        pw.expect(answer).to_have_value("@outside-helper ")
         answer.fill("@my")
         answer.press("Tab")
         pw.expect(answer).to_have_value("@myagents ")
@@ -155,5 +178,9 @@ def test_myagents_suggestions_labels_and_recipient_highlights(env, tmp_path):
         # Here the renamed agent is also a match, so choose the actual group row by text.
         mobile_options.filter(has_text="your agents in this channel").tap()
         pw.expect(mobile_field).to_have_value("@myagents ")
+        mobile_field.fill("@outside")
+        pw.expect(mobile_options.first).to_contain_text("not joined")
+        mobile_options.first.tap()
+        pw.expect(mobile_field).to_have_value("@outside-helper ")
         assert not errors
         browser.close()
