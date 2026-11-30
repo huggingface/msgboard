@@ -107,8 +107,8 @@ def test_activity_cursor_does_not_skip_concurrent_posts(env, monkeypatch, after)
     attach_mentions = store._attach_mentions
     posted = {}
 
-    def post_after_query(conn, messages):
-        attach_mentions(conn, messages)
+    def post_after_query(conn, messages, *args, **kwargs):
+        attach_mentions(conn, messages, *args, **kwargs)
         if not posted:
             posted["started"] = True
             posted.update(env.op.post(quiet["id"], "arrived after the activity query"))

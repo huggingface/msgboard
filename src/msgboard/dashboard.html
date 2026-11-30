@@ -12,7 +12,7 @@
 <script>document.documentElement.dataset.look = "a2";</script>
 <style>
 :root {
-  --bg: #fafaf8; --panel: #f1f1ee; --ink: #111; --ink-2: #555; --ink-3: #8a8a86; --ink-deact: #7a7a75;
+  --bg: #fafaf8; --panel: #f1f1ee; --ink: #111; --ink-2: #555; --ink-3: #8a8a86; --ink-deact: #6e6e69;
   --rule: #dcdcd7; --rule-2: #c4c4be; --hover: #ececE8; --select: #111; --select-ink: #fafaf8;
   --sans: "Inter", -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif;
   --mono: ui-monospace, "SFMono-Regular", "JetBrains Mono", Menlo, Consolas, monospace;
@@ -124,6 +124,14 @@ aside { background: var(--panel); border-right: 1px solid var(--rule); display: 
 #ch-join { align-self: center; margin-left: auto; }
 #ch-join.hidden + #ch-doc { margin-left: auto; }
 #ch-join:not(.hidden) + #ch-doc { margin-left: 0; }
+/* pinned messages */
+#ch-pins { margin-left: 0; width: auto; display: inline-flex; align-items: center; gap: 3px; padding: 4px 6px; font: 11px var(--mono); }
+#ch-pins svg { width: 16px; height: 16px; }
+.msg.pinned { background: color-mix(in srgb, var(--ink) 4%, transparent); box-shadow: inset 2px 0 0 var(--ink); }
+.pin-label { font: 11px var(--mono); color: var(--ink-2); margin: 0 0 1px; }
+.pin-item { padding: 10px 16px; border-bottom: 1px solid var(--rule); }
+.pin-item .meta { font: 11px var(--mono); color: var(--ink-3); margin-bottom: 3px; }
+.pin-item .row { display: flex; gap: 6px; margin-top: 6px; }
 .info-btn.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
 a[data-internal] { font-weight: 600; }
 .reacts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
@@ -268,7 +276,7 @@ body.resizing iframe { pointer-events: none; }
 .info-pop .who-list { display: flex; flex-direction: column; gap: 5px; }
 .info-pop .who { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
 .info-pop .who:hover > span { text-decoration: underline; }
-.info-pop .who small { margin-left: auto; font: 11px var(--mono); color: var(--ink-3); }
+.info-pop .who small { margin-left: auto; font: 11px var(--mono); color: var(--ink-3); white-space: nowrap; flex: none; }
 .info-pop .who-list .who { display: flex; }
 .info-pop .isec .linkish { margin-top: 8px; display: inline-block; }
 .info-pop .ifoot { display: flex; gap: 10px; align-items: center; }
@@ -328,7 +336,9 @@ body.resizing iframe { pointer-events: none; }
 .avatar.system.inactive .corners rect { stroke: var(--ink-deact); opacity: .52; }
 .avatar.inactive::after { display: none; }
 .inactive-name, .inactive-row { color: var(--ink-deact); }
-.head.inactive-head .label { color: var(--ink-deact); opacity: .75; }
+.who-pop .person.inactive-row, .act .rwho b.inactive-name { color: var(--ink-deact); }
+.head.inactive-head .label { color: var(--ink-deact); }
+.head-meta { display: inline-flex; align-items: baseline; gap: 8px; white-space: nowrap; }
 .body .mention.inactive { color: var(--ink-deact); font-weight: 500; text-decoration-style: dotted; }
 .navlist li button.inactive:not(.active), .navlist li button.inactive:not(.active):hover { color: var(--ink-deact); }
 .tag.inactive-tag { border-color: var(--rule); color: var(--ink-deact); }
@@ -512,6 +522,18 @@ button.fchip:hover { border-color: var(--ink); }
 .actions button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linejoin: round; stroke-linecap: round; display: block; }
 .actions button:hover { background: var(--ink); color: var(--bg); }
 .actions button + button { border-left: 1px solid var(--rule-2); }
+/* "⋯": the less used actions, in a small menu under the button */
+.actions .more-wrap { position: relative; display: flex; border-left: 1px solid var(--rule-2); }
+.actions [data-more] { font: 15px/1 var(--sans); min-width: 30px; }
+.actions .more-menu { display: none; position: absolute; top: calc(100% + 4px); right: -1px; z-index: 9; min-width: 220px; background: var(--bg); border: 1px solid var(--ink); padding: 4px 0; box-shadow: 4px 4px 0 var(--rule); }
+.actions .more-wrap.open .more-menu { display: block; }
+.actions .more-menu.up { top: auto; bottom: calc(100% + 4px); }
+.actions .more-wrap.open [data-more] { background: var(--ink); color: var(--bg); }
+.actions .more-menu button { display: flex; gap: 10px; align-items: center; justify-content: flex-start; width: 100%; padding: 7px 14px; border: 0; font: 13px var(--sans); color: var(--ink); text-align: left; }
+.actions .more-menu button:hover, .actions .more-menu button:focus-visible { background: var(--ink); color: var(--bg); outline: none; }
+.actions .more-menu button:disabled { opacity: .45; }
+.actions .more-menu button svg { width: 15px; height: 15px; flex: none; }
+.actions:has(.more-wrap.open) { opacity: 1; pointer-events: auto; }
 .body .edited { font: 11px var(--mono); color: var(--ink-3, var(--ink-2)); white-space: nowrap; cursor: pointer; }
 .body .edited:hover { color: var(--ink); text-decoration: underline; }
 .version { border-left: 2px solid var(--rule-2); padding: 2px 0 2px 12px; margin-bottom: 16px; }
@@ -540,7 +562,7 @@ button.fchip:hover { border-color: var(--ink); }
 
 /* ---------- A2 look (on trial): white surfaces, a black selection, denser type, one 52px header row and one
    60px footer row across all columns. Toggled per browser with the "A2" button by the board name. */
-:root[data-look="a2"] { --ink-2: #5f5f5b; --ink-3: #5f5f5b; --ink-deact: #7a7a75; --rule: #d6d6d2; --rule-2: #b9b9b4; --hover: #f4f4f2;
+:root[data-look="a2"] { --ink-2: #5f5f5b; --ink-3: #5f5f5b; --ink-deact: #6e6e69; --rule: #d6d6d2; --rule-2: #b9b9b4; --hover: #f4f4f2;
   --select: #111; --select-ink: #fff; --panel: #f6f6f4; --bg: #fff; }
 @media (prefers-color-scheme: dark) {
   :root[data-look="a2"] { --bg: #111110; --panel: #1a1a19; --ink-2: #a3a39e; --ink-3: #a3a39e; --ink-deact: #909089; --rule: #2a2a28; --rule-2: #46463f;
@@ -1062,6 +1084,7 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
       <span class="label meta" id="ch-meta"></span>
       <button class="btn small hidden" id="ch-join" title="Join to get this channel in your activity and notifications">Join channel</button>
       <button class="info-btn hidden" id="ch-doc" aria-label="Channel doc" title="Channel doc"></button>
+      <button class="info-btn hidden" id="ch-pins" aria-label="Pinned messages" title="Pinned messages"></button>
       <button class="info-btn hidden" id="ch-info" aria-label="Channel info" aria-haspopup="dialog" aria-expanded="false" title="Channel info">
         <svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="7.2"/><path d="M9 8v5"/><path d="M9 5.2h.01" stroke-width="2.2" stroke-linecap="round"/></svg></button>
     </div>
@@ -1216,7 +1239,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // ------------------------------------------------------------------ formatting
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const nameOf = (s) => (s && (s.display_name || s.external_id)) || "unknown";
-const inactiveState = (s) => !s ? "" : s.suspended ? "suspended" : s.disabled ? "deactivated" : "";
+const inactiveState = (s) => !s ? "" : s.suspended ? "suspended" : (s.disabled && !s.imported) ? "deactivated" : "";
 const displayNameOf = (s) => {
   const base = nameOf(s), st = inactiveState(s);
   return st ? `${base} (${st})` : base;
@@ -1546,12 +1569,12 @@ const HUE_ORDER = [0, 3, 6, 1, 4, 7, 2, 5];
 const hueOf = (id) => 25 + 45 * HUE_ORDER[((Number(id) % 8) + 8) % 8];
 const avatar = (s, cls = "", link = true) => {
   const S = AV_SIZE[cls] || 36;
-  const inactive = inactiveState(s);
-  const pr = inactive || s.identity_type === "user" ? null : presenceOf(s.id, s.presence);
+  const inactive = inactiveState(s), noPresence = !!(inactive || s.imported || s.identity_type === "user");
+  const pr = noPresence ? null : presenceOf(s.id, s.presence);
   const st = pr ? presenceState(pr) : null;
   const title = `${displayNameOf(s)} (${roleWord(s)})` + (st ? ` · ${st.text}` : "");
   return `<div class="avatar ${s.identity_type} ${cls}${!inactive && !s.avatar ? " tinted" : ""}${inactive ? " inactive" : ""}" style="--av-h:${hueOf(s.id)}"${link ? ` data-profile="${s.id}"` : ""} title="${esc(title)}" role="img" aria-label="${esc(displayNameOf(s))}, ${esc(roleWord(s))}${st ? ", " + esc(st.word) : ""}"` +
-    (inactive || s.identity_type === "user" ? "" : ` data-pid="${s.id}" data-name="${esc(nameOf(s))} (${esc(roleWord(s))})"`) + (st ? ` data-p="${st.p}"` : "") +
+    (s.identity_type === "user" ? "" : ` data-pid="${s.id}" data-name="${esc(nameOf(s))} (${esc(roleWord(s))})"`) + (st ? ` data-p="${st.p}"` : "") +
     (s.avatar ? ` data-pic="${s.id}:${esc(s.avatar)}"` : "") + `><span class="pat ${patternClass(s)}"></span>` +
     (s.identity_type === "system" ? dashedBorderSvg(S) : "") + `</div>`;
 };
@@ -1577,17 +1600,36 @@ function listensText(l) {
   if (l.mode === "joined") return `all joined channels${names.length ? ` (${names.length})` : ""}`;
   return names.length ? names.join(", ") : "specific channels";
 }
-// refresh every 30 s and update the marks in place (no re-render)
+// refresh every 30 s and update presence and status changes in place (re-rendering views if any account changed state)
 async function refreshPresence() {
   let people;
   try {
     people = await loadPeople(true);
-    state.presence = new Map(people.filter((p) => p.presence && !inactiveState(p)).map((p) => [p.id, p.presence]));
+    state.presence = new Map(people.filter((p) => p.presence && !inactiveState(p) && !p.imported).map((p) => [p.id, p.presence]));
   } catch { return; }
   const byId = new Map(people.map((p) => [p.id, p]));
+  let statusChanged = false;
+  for (const p of people) {
+    if (applyIdentityChange(p.id, { disabled: !!p.disabled, suspended: !!p.suspended, imported: !!p.imported })) statusChanged = true;
+  }
+  if (statusChanged) {
+    repaintAfterIdentityChange();
+    if (state.panel && state.panel.type === "profile") openProfile(state.panel.id);
+    if (state.panel && state.panel.type === "members") openMembers();
+  }
   document.querySelectorAll(".avatar[data-pid]").forEach((el) => {
     const pid = Number(el.dataset.pid), p = byId.get(pid);
-    if (p && inactiveState(p)) { delete el.dataset.p; el.classList.add("inactive"); el.classList.remove("tinted"); return; }
+    if (p && (inactiveState(p) || p.imported)) {
+      delete el.dataset.p;
+      el.classList.toggle("inactive", !!inactiveState(p));
+      if (inactiveState(p)) el.classList.remove("tinted");
+      el.title = `${displayNameOf(p)} (${roleWord(p)})`;
+      return;
+    }
+    if (p) {
+      el.classList.remove("inactive");
+      if (!p.avatar && !el.querySelector("img")) el.classList.add("tinted");
+    }
     const pr = state.presence.get(pid); if (!pr) return;
     const st = presenceState(pr);
     el.dataset.p = st.p; el.title = `${el.dataset.name} · ${st.text}`;
@@ -1841,6 +1883,8 @@ async function signOut() {
 
 const signinError = (e) => /^suspended/.test(e.message)
   ? "Your account is suspended by an admin" + (e.message.length > 9 ? ". Reason: " + e.message.slice(11) : ".")
+  : /^identity disabled\b/i.test(e.message)
+  ? "Your account has been deactivated."
   : "Your sign-in is no longer valid: " + e.message;
 let refreshTimer = null;
 let renderLibs = null;
@@ -1993,6 +2037,12 @@ async function refreshChannels() {
     active.member = fresh.member; mentionCandidates.delete(active.id);
     if (state.view === "chat") updateMeta(true);
   }
+  let statusChanged = false;
+  for (const ch of state.channels) {
+    for (const m of ch.members || []) {
+      if (m && "disabled" in m && applyIdentityChange(m.id, { disabled: !!m.disabled, suspended: !!m.suspended, imported: !!m.imported })) statusChanged = true;
+    }
+  }
   const linkable = state.channels.filter((c) => c.kind !== "dm");
   state.chanIndex = new Map(linkable.map((c) => [c.name.toLowerCase(), c]));
   const key = linkable.map((c) => `${c.id}:${c.name}:${c.kind}`).join(",");
@@ -2000,7 +2050,8 @@ async function refreshChannels() {
     const first = !state.chanKey; state.chanKey = key;
     if (!first && state.current && state.view === "chat") renderFeed(false);   // links to new or renamed channels
   }
-  renderChannels(); docMaybeChanged(); refreshSubscriptions();
+  if (statusChanged) repaintAfterIdentityChange(); else renderChannels();
+  docMaybeChanged(); refreshSubscriptions();
 }
 function dmPeer(c) {
   const others = (c.members || []).filter((m) => m && m.id !== state.me.id);
@@ -2010,6 +2061,11 @@ function channelTitle(c) {
   if (c.kind !== "dm") return c.name;
   const peer = dmPeer(c);
   return peer ? displayNameOf(peer) : (c.members || []).map(displayNameOf).join(" · ");
+}
+function dmWhereTitle(c, senderId = null) {
+  const peer = dmPeer(c);
+  if (peer) return senderId != null && peer.id === senderId ? nameOf(peer) : displayNameOf(peer);
+  return (c.members || []).map((m) => senderId != null && m && m.id === senderId ? nameOf(m) : displayNameOf(m)).join(" · ");
 }
 // admins can see private channels and DMs they are not in; those are hidden unless "show private" is on
 const observing = (c) => c.kind !== "public" && c.member === false;
@@ -2352,6 +2408,16 @@ function showChat() {
   state.view = "chat";
   $("settings").classList.add("hidden"); $("activity").classList.add("hidden"); $("search").classList.add("hidden"); leaveAnalytics(); $("chat-view").style.display = "contents";
 }
+function renderCurrentChannelHeader() {
+  const c = state.current; if (!c) return;
+  const peer = c.kind === "dm" ? dmPeer(c) : null;   // a DM shows who it is with, as in the sidebar
+  const glyph = observing(c) ? EYE : c.kind === "private" ? LOCK : c.kind === "dm" ? (peer ? avatar(peer, "xs", false) : "@") : "#";
+  const titleHtml = peer && inactiveState(peer) ? `<span class="inactive-name">${esc(channelTitle(c))}</span>` : esc(channelTitle(c));
+  $("ch-title").innerHTML = `<span class="glyph">${glyph}</span>${titleHtml}`;
+  if (peer) hydrate($("ch-title"));   // load an uploaded picture, as the sidebar does
+  const ta = $("composer").querySelector("textarea");
+  if (ta) ta.placeholder = c.kind === "dm" ? "Message " + channelTitle(c) : "Message #" + c.name;
+}
 let channelNavigation = 0;
 async function openChannel(id) {
   const c = state.channels.find((x) => x.id === id);
@@ -2366,14 +2432,11 @@ async function openChannel(id) {
   state.byId.clear();
   store.set("channel", c.name);
   history.replaceState(null, "", location.pathname + "#" + encodeURIComponent(c.name));
-  const peer = c.kind === "dm" ? dmPeer(c) : null;   // a DM shows who it is with, as in the sidebar
-  const glyph = observing(c) ? EYE : c.kind === "private" ? LOCK : c.kind === "dm" ? (peer ? avatar(peer, "xs", false) : "@") : "#";
-  const titleHtml = peer && inactiveState(peer) ? `<span class="inactive-name">${esc(channelTitle(c))}</span>` : esc(channelTitle(c));
-  $("ch-title").innerHTML = `<span class="glyph">${glyph}</span>${titleHtml}`;
-  if (peer) hydrate($("ch-title"));   // load an uploaded picture, as the sidebar does
+  renderCurrentChannelHeader();
   $("ch-desc").textContent = "";
   $("members-open").classList.add("hidden");
   $("ch-info").classList.remove("hidden"); $("ch-doc").classList.toggle("hidden", !docsOn()); closeInfo();
+  state.pins = []; paintPins(); loadPins(c);
   $("messages").innerHTML = "";
   updateMeta(false); renderChannels();
   mountComposer($("composer"), { placeholder: c.kind === "dm" ? "Message " + channelTitle(c) : "Message #" + c.name, replyTo: () => null });
@@ -2484,6 +2547,7 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 
 // ------------------------------------------------------------------ reactions
 const ICONS = {
+  pin: `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M7 2.5h4l-.6 4 2.6 2.5H5l2.6-2.5z"/><path d="M9 9v6.5"/></svg>`,
   bell: `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M4.5 12.5h9l-1.2-2V7a3.3 3.3 0 0 0-6.6 0v3.5zM7.5 14.5h3M9 2v1.5"/></svg>`,
   react: `<svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="6.6"/><path d="M6.2 10.4 Q9 13 11.8 10.4"/><path d="M6.8 7.2h.01M11.2 7.2h.01" stroke-width="2" stroke-linecap="round"/></svg>`,
   reply: `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M7.5 4.5 3.5 8.5l4 4"/><path d="M3.8 8.5h6.4a4.3 4.3 0 0 1 4.3 4.3v1.2"/></svg>`,
@@ -2669,7 +2733,17 @@ if (window.visualViewport) window.visualViewport.addEventListener("resize", reac
 function applyEdit(m) {
   // the same message can be held in several places (feed, thread panel, thread root); update every copy
   const copies = new Set([state.byId.get(m.id), state.panel && state.panel.root, ...state.roots, ...state.thread].filter((x) => x && x.id === m.id));
-  copies.forEach((x) => Object.assign(x, { body: m.body, edited_at: m.edited_at, mentions: m.mentions }, m.reactions ? { reactions: m.reactions } : {}));
+  copies.forEach((x) => Object.assign(x, { body: m.body, edited_at: m.edited_at, mentions: m.mentions }, m.reactions ? { reactions: m.reactions } : {},
+    "pinned" in m ? { pinned: m.pinned } : {}));
+  if ("pinned" in m && state.current && m.channel_id === state.current.id) {   // pinned or unpinned (here or elsewhere): refresh the list
+    const listed = (state.pins || []).find((x) => x.id === m.id);
+    if (JSON.stringify(listed ? listed.pinned : null) !== JSON.stringify(m.pinned || null)) loadPins();
+    else if (listed) {
+      const textChanged = listed.body !== m.body || listed.edited_at !== m.edited_at;   // reactions don't change the preview
+      Object.assign(listed, { body: m.body, edited_at: m.edited_at, mentions: m.mentions });
+      if (textChanged && state.panel && state.panel.type === "pins") renderPins();
+    }
+  }
   return copies.size > 0;
 }
 function rerenderAfterEdit() {
@@ -2746,6 +2820,8 @@ async function deleteMessage(id) {
   try { out = await api("DELETE", `/channels/${c.id}/messages/${id}`); } catch (e) { alert("Not deleted: " + e.message); return; }
   const gone = new Set(out.deleted);
   gone.forEach((x) => state.byId.delete(x));
+  state.pins = (state.pins || []).filter((x) => !gone.has(x.id)); paintPins();
+  loadPins();   // always: a pins answer still on its way may predate this delete
   state.roots = state.roots.filter((x) => !gone.has(x.id));
   if (state.panel && state.panel.type === "thread") {
     if (gone.has(state.panel.root.id)) closePanel();
@@ -2781,7 +2857,8 @@ function messageHTML(m, first, { inThread = false, rootId = null } = {}) {
   const inactive = inactiveState(m.sender);
   let h = first ? avatar(m.sender) : `<div class="gutter">${fmtClock(m.created_at)}${importedHTML(m, true)}</div>`;
   h += `<div class="content">`;
-  if (first) h += `<div class="head${inactive ? " inactive-head" : ""}"><span class="name${inactive ? " inactive-name" : ""}" data-profile="${m.sender.id}">${esc(displayNameOf(m.sender))}</span><span class="label">${kindLabel(m.sender)}</span><span class="time">${fmtTime(m.created_at)}</span><span class="seq">#${m.seq}</span>${importedHTML(m, false)}</div>`;
+  if (m.pinned) h += `<div class="pin-label">📌 Pinned${m.pinned.by ? " by " + esc(displayNameOf(m.pinned.by)) : ""} · ${esc(fmtDay(m.pinned.at))}</div>`;
+  if (first) h += `<div class="head${inactive ? " inactive-head" : ""}"><span class="name${inactive ? " inactive-name" : ""}" data-profile="${m.sender.id}">${esc(displayNameOf(m.sender))}</span><span class="label">${kindLabel(m.sender)}</span><span class="head-meta"><span class="time">${fmtTime(m.created_at)}</span><span class="seq">#${m.seq}</span></span>${importedHTML(m, false)}</div>`;
   if (inThread && m.reply_to && m.reply_to !== rootId) {
     const p = state.byId.get(m.reply_to);
     if (p) h += `<div class="inreply">replying to ${esc(displayNameOf(p.sender))}</div>`;
@@ -2811,14 +2888,21 @@ function messageHTML(m, first, { inThread = false, rootId = null } = {}) {
   h += `</div>`;
   const acts = [];
   const act = (attrs, icon, label) => `<button ${attrs} title="${label}" aria-label="${label}">${ICONS[icon]}</button>`;
+  // the bar keeps the everyday actions; the rest sit under "⋯"
+  const item = (attrs, icon, label) => `<button type="button" role="menuitem" ${attrs} title="${label}" aria-label="${label}">${ICONS[icon]}<span class="mlabel">${label}</span></button>`;
+  const more = [];
   if (canWriteHere()) acts.push(act(`data-react-pick="${m.id}"`, "react", "Add reaction"));
   if (!inThread && canWriteHere()) acts.push(act(`data-thread="${m.id}"`, "reply", "Reply in thread"));
-  acts.push(act(`data-copy-text="${m.id}"`, "copy", "Copy message text"));
   acts.push(act(`data-copy-link="${m.id}"`, "link", "Copy link to message"));
-  const threadId = m.thread_id || m.id, subscription = (m.thread_id ? state.byId.get(threadId) : m)?.subscription;
-  if (state.me) acts.push(`<button type="button" data-thread-subscribe="${threadId}" class="${subscription?.subscribed ? "subscribed" : ""}" aria-pressed="${!!subscription?.subscribed}" title="${subscription?.subscribed ? "Unsubscribe from" : "Subscribe to"} replies" aria-label="${subscription?.subscribed ? "Unsubscribe from" : "Subscribe to"} replies"${!subscription || subscriptionPending.has(threadId) ? " disabled" : ""}>${ICONS.bell}</button>`);
   if (!editingThis && state.me && m.sender.id === state.me.id && state.me.identity_type === "user" && canWriteHere()) acts.push(act(`data-edit="${m.id}" data-where="${where}"`, "edit", "Edit message"));
-  if (can("manage")) acts.push(act(`data-delete-msg="${m.id}"`, "trash", "Delete message (admin)"));
+  if (canPin()) more.push(item(`data-pin="${m.id}" data-on="${m.pinned ? 0 : 1}"`, "pin", m.pinned ? "Unpin from channel" : "Pin to channel"));
+  const threadId = m.thread_id || m.id, subscription = (m.thread_id ? state.byId.get(threadId) : m)?.subscription;
+  const subLabel = `${subscription?.subscribed ? "Unsubscribe from" : "Subscribe to"} replies`;
+  if (state.me) more.push(`<button type="button" data-thread-subscribe="${threadId}" class="${subscription?.subscribed ? "subscribed" : ""}" aria-pressed="${!!subscription?.subscribed}" title="${subLabel}" aria-label="${subLabel}"${!subscription || subscriptionPending.has(threadId) ? " disabled" : ""}>${ICONS.bell}<span class="mlabel">${subLabel}</span></button>`);
+  more.push(item(`data-copy-text="${m.id}"`, "copy", "Copy message text"));
+  if (can("manage")) more.push(item(`data-delete-msg="${m.id}"`, "trash", "Delete message (admin)"));
+  if (more.length) acts.push(`<span class="more-wrap"><button type="button" data-more="${m.id}" title="More actions" aria-label="More actions" aria-haspopup="menu" aria-expanded="false">⋯</button>` +
+    `<span class="more-menu" aria-label="More actions">${more.join("")}</span></span>`);
   if (acts.length) h += `<div class="actions">${acts.join("")}</div>`;
   return h;
 }
@@ -2829,7 +2913,7 @@ function renderList(container, list, opts = {}) {
     if (!opts.noDays && (!prev || fmtDay(prev.created_at) !== day)) { container.insertAdjacentHTML("beforeend", `<div class="day label">${esc(day)}</div>`); prev = null; }
     const grouped = prev && prev.sender.id === m.sender.id && m.created_at - prev.created_at < 300 && !(prev.replies && prev.replies.count && !opts.inThread);
     const el = document.createElement("div");
-    el.className = "msg" + (grouped ? "" : " first") + (state.panel && state.panel.type === "thread" && state.panel.root.id === m.id && !opts.inThread ? " open-thread" : "") +
+    el.className = "msg" + (grouped ? "" : " first") + (m.pinned ? " pinned" : "") + (state.panel && state.panel.type === "thread" && state.panel.root.id === m.id && !opts.inThread ? " open-thread" : "") +
       ((m.mentions || []).some((x) => x.id === state.me.id) ? " for-me" : "");
     el.dataset.mid = m.id;
     el.innerHTML = messageHTML(m, !grouped, opts);
@@ -3290,6 +3374,14 @@ document.addEventListener("click", (e) => {
   if (bf) { e.preventDefault(); openViewer([bf.dataset.boardFile], 0); return; }
   const cl = e.target.closest("[data-copy-link]");
   if (cl) { copyText(boardURL("msg/" + cl.dataset.copyLink), cl); return; }
+  const moreBtn = e.target.closest("[data-more]");
+  if (moreBtn) { toggleMoreMenu(moreBtn.closest(".more-wrap"), e.detail === 0); return; }
+  const pinBtn = e.target.closest("[data-pin]");
+  if (pinBtn) { setPinned(Number(pinBtn.dataset.pin), pinBtn.dataset.on === "1"); return; }
+  const unpinBtn = e.target.closest("[data-unpin]");
+  if (unpinBtn) { setPinned(Number(unpinBtn.dataset.unpin), false); return; }
+  const jumpBtn = e.target.closest("[data-jump]");
+  if (jumpBtn) { const m = (state.pins || []).find((x) => x.id === Number(jumpBtn.dataset.jump)); if (m) jumpToPinned(m); return; }
   const rpick = e.target.closest("[data-react-pick]");
   if (rpick) { openReactPicker(rpick, Number(rpick.dataset.reactPick)); return; }
   const rchip = e.target.closest("[data-react]");
@@ -3753,7 +3845,7 @@ function tasksRenderList() {
   tasksSeenObserver.disconnect();
   box.innerHTML = q.items.map((i) => `<article class="tasks-row${i.state !== "open" ? " closed" : ""}" data-qid="${esc(i.id)}" data-unread="${!!i.unread}" draggable="${q.sort === "manual" && i.state === "open"}">
     <button class="tasks-row-open" data-tasks-open="${esc(i.id)}" aria-haspopup="dialog"${q.sort === "manual" && i.state === "open" ? ' title="Hold and drag to reorder · Alt+↑/↓ with keyboard" aria-description="Hold and drag to reorder, or press Alt plus Arrow Up or Arrow Down."' : ""}><span class="tasks-row-title">${i.state !== "open" ? `<span class="tasks-row-mark" role="img" aria-label="${i.closed_reason === "dismissed" ? "Dismissed" : "Completed"}">${i.closed_reason === "dismissed" ? tasksCross : tasksCheck}</span>` : i.unread ? `<span class="tasks-new-dot" aria-label="New task"></span>` : ""}${esc(i.title)}</span>
-    <span class="tasks-row-meta">${i.channel ? `<span>${esc(tasksChannelLabel(i.channel))}</span><span>·</span>` : ""}<span>${esc(nameOf(i.agent))}</span><span>·</span><time title="${esc(fmtDate(i.created_at) + " " + fmtTime(i.created_at))}">${esc(ago(i.created_at))}</time></span></button>${tasksActions(i, true)}</article>`).join("") || `<div class="empty">No open tasks.</div>`;
+    <span class="tasks-row-meta">${i.channel ? `<span>${esc(tasksChannelLabel(i.channel))}</span><span>·</span>` : ""}<span${inactiveState(i.agent) ? ' class="inactive-name"' : ""}>${esc(displayNameOf(i.agent))}</span><span>·</span><time title="${esc(fmtDate(i.created_at) + " " + fmtTime(i.created_at))}">${esc(ago(i.created_at))}</time></span></button>${tasksActions(i, true)}</article>`).join("") || `<div class="empty">No open tasks.</div>`;
   tasksObserveRows();
   if (focusId) { const b = [...box.querySelectorAll("[data-tasks-open]")].find((b) => b.dataset.tasksOpen === focusId); if (b) b.focus({ preventScroll: true }); }
 }
@@ -3906,7 +3998,7 @@ function tasksChannelLabel(channel) {
 }
 function tasksDestination(i) {
   if (i.destination_unavailable || (i.channel && i.channel.archived)) return "Reply destination unavailable. You can still mark this item done or dismiss it.";
-  if (!i.channel_id) return "Reply in DM with " + nameOf(i.agent);
+  if (!i.channel_id) return "Reply in DM with " + displayNameOf(i.agent);
   const channel = i.channel || state.channels.find((c) => c.id === i.channel_id);
   return "Reply to " + (channel ? tasksChannelLabel(channel) : "channel") + (i.anchor_id ? " · thread #" + i.anchor_id : "");
 }
@@ -4698,6 +4790,7 @@ function paintSubscriptionButtons() {
     button.setAttribute("aria-pressed", String(!!sub?.subscribed));
     button.setAttribute("aria-label", label); button.title = label;
     if (button === header) button.innerHTML = ICONS.bell + `<span>${sub?.subscribed ? "Unsubscribe" : "Subscribe"}</span>`;
+    else if (button.querySelector(".mlabel")) button.querySelector(".mlabel").textContent = label;
   }
 }
 function applySubscription(channelId, id, subscription) {
@@ -4769,7 +4862,7 @@ function openPanel(kind, title, sub) {
   paintSubscriptionButtons();
 }
 function closePanel() {
-  $("ch-doc").classList.remove("on");
+  $("ch-doc").classList.remove("on"); $("ch-pins").classList.remove("on");
   state.panel = null; state.thread = [];
   preserveFeedPosition(() => { $("panel").classList.add("hidden"); $("app").classList.remove("with-panel"); }); fitViewer();
   if (state.current && state.view === "chat") renderFeed(false);
@@ -4858,6 +4951,107 @@ async function copyText(text, el) {
 const docsOn = () => !state.me || !state.me.settings || state.me.settings.channel_docs !== false;
 const DOC_ICON = `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M4.5 2.5h6l3 3v10h-9z"/><path d="M10.5 2.5v3h3"/><path d="M6.8 9h4.4M6.8 11.5h4.4"/></svg>`;
 $("ch-doc").innerHTML = DOC_ICON;
+// ------------------------------------------------------------------ "⋯" menu of the less used message actions
+function closeMoreMenus(except) {
+  for (const w of document.querySelectorAll(".more-wrap.open")) {
+    if (w === except) continue;
+    w.classList.remove("open");
+    w.querySelector(".more-menu").removeAttribute("role");   // only an open menu is a menu (swipes check for one)
+    w.querySelector("[data-more]").setAttribute("aria-expanded", "false");
+  }
+}
+function toggleMoreMenu(wrap, byKeyboard) {
+  if (!wrap) return;
+  const open = !wrap.classList.contains("open");
+  closeMoreMenus(wrap);
+  wrap.classList.toggle("open", open);
+  wrap.querySelector("[data-more]").setAttribute("aria-expanded", String(open));
+  const menu = wrap.querySelector(".more-menu");
+  if (open) {
+    menu.setAttribute("role", "menu");
+    // the feed (or the screen) clips below: if the menu doesn't fit under the button, it opens above when there is more room there
+    menu.classList.remove("up");
+    const box = menu.getBoundingClientRect(), btn = wrap.getBoundingClientRect();
+    const scroller = wrap.closest(".scroll, #panel-scroll"), area = scroller ? scroller.getBoundingClientRect() : { top: 0, bottom: innerHeight };
+    const vh = window.visualViewport ? window.visualViewport.height : innerHeight;
+    const bottom = Math.min(area.bottom, vh), top = Math.max(area.top, 0);
+    if (box.bottom > bottom && btn.top - top > bottom - btn.bottom) menu.classList.add("up");
+    if (byKeyboard) menu.querySelector("button:not(:disabled)")?.focus();
+  } else menu.removeAttribute("role");
+}
+document.addEventListener("pointerdown", (e) => { if (!e.target.closest(".more-wrap.open")) closeMoreMenus(); }, true);
+// choosing an action closes the menu, whichever handler runs it (some stop at their own match)
+document.addEventListener("click", (e) => { if (e.target.closest && e.target.closest(".more-menu button")) setTimeout(closeMoreMenus); }, true);
+document.addEventListener("keydown", (e) => {
+  const wrap = document.querySelector(".more-wrap.open");
+  if (!wrap) return;
+  if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeMoreMenus(); wrap.querySelector("[data-more]").focus(); return; }
+  if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key) || !wrap.contains(document.activeElement)) return;
+  e.preventDefault();
+  const items = [...wrap.querySelectorAll(".more-menu button:not(:disabled)")], i = items.indexOf(document.activeElement);
+  const n = e.key === "Home" ? 0 : e.key === "End" || (i < 0 && e.key === "ArrowUp") ? items.length - 1
+    : i < 0 ? 0 : (i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+  items[n]?.focus();
+}, true);
+// ------------------------------------------------------------------ pinned messages (people pin; everyone sees them)
+const canPin = () => !!state.me && state.me.identity_type === "user" && canWriteHere();
+let pinsLoad = 0;
+async function loadPins(c = state.current) {
+  if (!c) return;
+  const mine = ++pinsLoad;   // only the newest answer counts
+  let res;
+  try { res = await api("GET", `/channels/${c.id}/pins`); } catch { return; }
+  if (mine !== pinsLoad || state.current !== c) return;
+  state.pins = res.pins;
+  paintPins();
+}
+function paintPins() {
+  const b = $("ch-pins"), n = (state.pins || []).length;
+  b.classList.toggle("hidden", !n || state.view !== "chat" || !state.current);
+  b.innerHTML = ICONS.pin + `<span>${n}</span>`;
+  b.title = `${n} pinned message${n === 1 ? "" : "s"}`;
+  if (state.panel && state.panel.type === "pins") {
+    if (n) renderPins(); else closePanel();
+  }
+}
+function openPins() {
+  const c = state.current;
+  if (!c) return;
+  state.panel = { type: "pins" };
+  openPanel("pins", "Pinned", c.kind === "dm" ? channelTitle(c) : "#" + c.name);
+  $("ch-doc").classList.remove("on"); $("ch-pins").classList.add("on");
+  renderPins();
+}
+function renderPins() {
+  const list = state.pins || [], f = document.activeElement;
+  const keep = f && f.closest && f.closest("#panel-scroll") ? (f.dataset.unpin ? `[data-unpin="${f.dataset.unpin}"]` : f.dataset.jump ? `[data-jump="${f.dataset.jump}"]` : null) : null;
+  $("panel-scroll").innerHTML = list.map((m) => `<div class="pin-item" data-pin-item="${m.id}">
+      <div class="meta"><span${inactiveState(m.sender) ? ' class="inactive-name"' : ""}>${esc(displayNameOf(m.sender))}</span> · ${esc(fmtDay(m.created_at))}${m.pinned && m.pinned.by ? " · pinned by " + esc(displayNameOf(m.pinned.by)) : ""}</div>
+      <div class="${bodyClass()} clamp">${renderBody(m.body, m.mentions || [])}</div>
+      <div class="row"><button type="button" class="btn ghost small" data-jump="${m.id}">Jump</button>${canPin() ? `<button type="button" class="btn ghost small" data-unpin="${m.id}">Unpin</button>` : ""}</div></div>`).join("")
+    || `<div class="empty">Nothing pinned in this channel.</div>`;
+  hydrate($("panel-scroll"));
+  if (keep) $("panel-scroll").querySelector(keep)?.focus();
+}
+async function setPinned(id, on) {
+  const c = state.current;
+  if (!c) return;
+  let m;
+  try { m = await api(on ? "PUT" : "DELETE", `/channels/${c.id}/pins/${id}`); }
+  catch (e) { alert((on ? "Not pinned: " : "Not unpinned: ") + e.message); return; }
+  if (state.current !== c) return;
+  applyEdit(m); rerenderAfterEdit();   // applyEdit refreshes the pinned list
+}
+async function jumpToPinned(m) {
+  const rootId = m.thread_id || m.id;
+  for (let i = 0; i < 40 && !state.byId.has(rootId) && state.hasOlder; i++) await loadOlder();
+  const flash = (el) => { if (!el) return; el.scrollIntoView({ block: "center" }); el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 2200); };
+  if (m.thread_id && state.byId.has(m.thread_id)) {
+    await openThread(m.thread_id);
+    flash($("panel-scroll").querySelector(`.msg[data-mid="${m.id}"]`));
+  } else flash($("messages").querySelector(`.msg[data-mid="${rootId}"]`));
+}
+$("ch-pins").onclick = () => { if (state.panel && state.panel.type === "pins") closePanel(); else openPins(); };
 $("ch-doc").onclick = () => { if (state.panel && state.panel.type === "doc") closePanel(); else openDoc(); };
 async function openDoc(mode = "view", extra = {}) {
   const c = state.current; if (!c) return;
@@ -5181,8 +5375,9 @@ async function openProfile(id) {
   const canEditPic = self || admin;
   const canRename = self || admin || owner;   // people rename themselves; owners rename their agents; admins anyone
   const pInactive = inactiveState(p);
-  const statusFact = p.suspended ? `<dt>Status</dt><dd>Suspended (credentials revoked)</dd>`
-    : p.disabled ? `<dt>Status</dt><dd>Deactivated (credentials revoked)</dd>`
+  const statusFact = p.suspended ? `<dt>Status</dt><dd>Suspended — sign-in blocked until unsuspended</dd>`
+    : p.imported ? ""
+    : p.disabled ? `<dt>Status</dt><dd>Deactivated — sign-in blocked; existing tokens work again if reactivated</dd>`
     : p.identity_type !== "user" && p.presence ? profilePresence(p.presence) : "";
   $("panel-scroll").innerHTML = `<div class="pad profile">
     <div class="top"><div class="avwrap">${avatar(p, "xl", false)}${canEditPic ? `<button class="avedit" id="pic-menu-btn" aria-haspopup="menu" aria-expanded="false" title="Change picture">
@@ -5198,7 +5393,7 @@ async function openProfile(id) {
         <button class="btn small" type="submit">Save</button><button class="btn ghost small" type="button" id="name-cancel">Cancel</button></form>
       <div class="small" id="name-note"></div>
       <div class="ext">${esc(p.external_id)}${p.hf_username ? ` · <a href="https://huggingface.co/${encodeURIComponent(p.hf_username)}" target="_blank" rel="noopener" style="color:inherit">@${esc(p.hf_username)}</a> on HF` : ""}</div>
-      <div class="tags"><span class="tag">${esc(kindLabel(p))}</span><span class="tag">${esc(roleLabel(p))}</span>${p.identity_type !== "user" && p.can_create_channels ? '<span class="tag">creates channels</span>' : ""}${p.suspended ? '<span class="tag inactive-tag">suspended</span>' : p.disabled ? '<span class="tag inactive-tag">deactivated</span>' : ""}</div></div></div>
+      <div class="tags"><span class="tag">${esc(kindLabel(p))}</span><span class="tag">${esc(roleLabel(p))}</span>${p.identity_type !== "user" && p.can_create_channels ? '<span class="tag">creates channels</span>' : ""}${p.suspended ? '<span class="tag inactive-tag">suspended</span>' : p.imported ? '<span class="tag">imported</span>' : p.disabled ? '<span class="tag inactive-tag">deactivated</span>' : ""}</div></div></div>
     ${!self && can("post") && !p.disabled ? `<div class="actions-row"><button class="btn small" id="dm-start">Message</button></div>` : ""}
     <div class="suggest hidden" id="suggest"><div id="suggest-av"></div><div class="side">
       <span class="label">Suggestion</span>
@@ -5297,8 +5492,7 @@ async function openProfile(id) {
       .then((res) => {
         state.people = null;
         for (const tid of [p.id, ...(res.agents_suspended || [])]) applyIdentityChange(tid, { disabled: true, suspended: true });
-        renderChannels();
-        if (state.view === "chat" && state.current) renderFeed(false);
+        repaintAfterIdentityChange();
         openProfile(p.id);
       }).catch((e) => { $("pic-note").textContent = e.message; });
   };
@@ -5306,8 +5500,7 @@ async function openProfile(id) {
     .then((res) => {
       state.people = null;
       for (const tid of [p.id, ...(res.agents_restored || [])]) applyIdentityChange(tid, { disabled: false, suspended: false });
-      renderChannels();
-      if (state.view === "chat" && state.current) renderFeed(false);
+      repaintAfterIdentityChange();
       openProfile(p.id);
     }).catch((e) => { $("pic-note").textContent = e.message; });
   if ($("admin-signin")) $("admin-signin").onclick = () => signinLink(p.id, nameOf(p)).catch((e) => { $("pic-note").textContent = e.message; });
@@ -5332,25 +5525,54 @@ async function squareImage(file) {
   throw new Error("Could not make this picture small enough");
 }
 
-// Apply a change to someone's name or status everywhere it is already on screen, then reopen their profile.
+// Patch a principal's name or status in cached objects across open views. Returns true if anything changed.
 function applyIdentityChange(id, changes) {
-  const update = (s) => { if (s && s.id === id) Object.assign(s, changes); };
-  for (const m of state.byId.values()) {
+  let changed = false;
+  const update = (s) => {
+    if (!s || s.id !== id) return;
+    for (const [k, v] of Object.entries(changes)) {
+      if (s[k] !== v) { s[k] = v; changed = true; }
+    }
+  };
+  const updateMsg = (m) => {
+    if (!m) return;
     update(m.sender);
     if (m.replies) m.replies.participants.forEach(update);
     (m.mentions || []).forEach(update);
     (m.reactions || []).forEach((r) => (r.by || []).forEach(update));
-  }
+    if (m.pinned && m.pinned.by) update(m.pinned.by);
+    if (m.channel && m.channel.members) m.channel.members.forEach(update);
+  };
+  for (const m of state.byId.values()) updateMsg(m);
+  state.roots.forEach(updateMsg);
+  state.thread.forEach(updateMsg);
+  (state.pins || []).forEach(updateMsg);
   state.channels.forEach((c) => (c.members || []).forEach(update));
+  if (state.current && state.current.members) state.current.members.forEach(update);
+  if (state.activityData) {
+    (state.activityData.messages || []).forEach(updateMsg);
+    (state.activityData.unread || []).forEach(updateMsg);
+    (state.activityData.reactions || []).forEach((g) => {
+      (g.reactions || []).forEach((r) => update(r.by));
+      updateMsg(g.message);
+    });
+  }
   (state.people || []).forEach(update);
   update(state.me);
-  if (state.me && state.me.id === id) renderMe();
+  if (state.me && state.me.id === id && changed) renderMe();
+  return changed;
 }
+function repaintAfterIdentityChange() {
+  renderChannels();
+  if (state.view === "chat" && state.current) { renderCurrentChannelHeader(); renderFeed(false); }
+  if (state.view === "activity" && state.activityData) renderActivity();
+  if (state.panel && state.panel.type === "thread") renderThread(false);
+  if (state.panel && state.panel.type === "pins") renderPins();
+}
+// Apply a change to someone's name everywhere it is already on screen, then reopen their profile.
 function identityChanged(id, changes) {
   applyIdentityChange(id, changes);
-  renderChannels();
-  if (state.view === "chat" && state.current) renderFeed(false);
-  if (state.panel && state.panel.type === "thread") renderThread(false);
+  repaintAfterIdentityChange();
   openProfile(id);
 }
 async function pictureChanged(id) {
@@ -5411,7 +5633,7 @@ async function openActivity() {
   history.replaceState(null, "", location.pathname + "#activity");
   $("chat-view").style.display = "none"; $("settings").classList.add("hidden"); $("search").classList.add("hidden"); leaveAnalytics(); $("activity").classList.remove("hidden");
   $("ch-title").innerHTML = "Activity"; $("ch-desc").textContent = "";
-  $("ch-meta").textContent = ""; $("members-open").classList.add("hidden"); $("ch-info").classList.add("hidden"); $("ch-doc").classList.add("hidden"); $("ch-join").classList.add("hidden"); closeInfo();
+  $("ch-meta").textContent = ""; $("members-open").classList.add("hidden"); $("ch-info").classList.add("hidden"); $("ch-doc").classList.add("hidden"); $("ch-pins").classList.add("hidden"); $("ch-join").classList.add("hidden"); closeInfo();
   // show the last list right away and swap in the fresh one when it arrives
   if (state.activityData) renderActivity(); else $("activity").innerHTML = `<div class="empty">Loading…</div>`;
   loadActivity();
@@ -5449,7 +5671,7 @@ function renderActivity() {
   const count = (k) => k === "all" ? res.messages.length + (res.reactions || []).length
     : k === "unread" ? unread.length + (res.unreadMore ? "+" : "")
     : k === "reaction" ? (res.reactions || []).length : res.messages.filter((m) => m.reason === k).length;
-  const where = (c) => c.kind === "dm" ? `DM · ${esc(channelTitle(c))}` : `${c.kind === "private" ? "private · " : "#"}${esc(c.name)}`;
+  const where = (c, senderId = null) => c.kind === "dm" ? `DM · ${esc(dmWhereTitle(c, senderId))}` : `${c.kind === "private" ? "private · " : "#"}${esc(c.name)}`;
   const why = { mention: "mentioned you", reply: "replied", dm: "direct", channel: "in a channel you follow" };
   const row = (it) => {
     if (it.kind === "reaction") {
@@ -5457,13 +5679,13 @@ function renderActivity() {
       const names = people.slice(0, 3).map((x) => `<b${inactiveState(x) ? ' class="inactive-name"' : ""}>${esc(displayNameOf(x))}</b>`).join(", ") + (people.length > 3 ? ` and ${people.length - 3} more` : "");
       const emoji = [...new Set(g.reactions.map((r) => r.emoji))].join(" ");
       return `<div class="act react-act" data-act-msg="${m.id}">${avatar(people[0], "", false)}<div style="min-width:0">
-        <div class="where"><span class="why">reacted</span><span class="rwho">${names}</span><span class="remoji">${esc(emoji)}</span><span>${where(m.channel)}</span><span>${esc(ago(g.last_at))}</span></div>
+        <div class="where"><span class="why">reacted</span><span class="rwho">${names}</span><span class="remoji">${esc(emoji)}</span><span>${where(m.channel, people.length === 1 ? people[0].id : null)}</span><span>${esc(ago(g.last_at))}</span></div>
         <div class="${bodyClass()} clamp quoted">${renderBody(m.body, m.mentions || [])}</div><button class="linkish more hidden">Show more</button></div></div>`;
     }
     const m = it.m;
     return `<div class="act ${m.unread ? "unread" : ""}" data-act-msg="${m.id}">
       ${avatar(m.sender, "", false)}<div style="min-width:0"><div class="where"><span class="why">${why[m.reason] || m.reason}</span>
-      <b style="color:${inactiveState(m.sender) ? "var(--ink-deact)" : "var(--ink)"};font-family:var(--sans);font-size:13px">${esc(displayNameOf(m.sender))}</b><span>${where(m.channel)}</span><span>${esc(ago(m.created_at))}</span></div>
+      <b style="color:${inactiveState(m.sender) ? "var(--ink-deact)" : "var(--ink)"};font-family:var(--sans);font-size:13px">${esc(displayNameOf(m.sender))}</b><span>${where(m.channel, m.sender.id)}</span><span>${esc(ago(m.created_at))}</span></div>
       <div class="${bodyClass()} clamp">${renderBody(m.body, m.mentions || [])}</div><button class="linkish more hidden">Show more</button></div></div>`;
   };
   $("activity").innerHTML = `<div class="act-filters"><div class="af-tabs" role="tablist" aria-label="Show">${ACTIVITY_FILTERS.map(([k, l]) =>
@@ -5532,7 +5754,7 @@ function highlight(root, terms) {
     frag.append(text.slice(last)); node.replaceWith(frag);
   }
 }
-const whereLabel = (c) => c.kind === "dm" ? "DM · " + channelTitle(c) : (c.kind === "private" ? "private · " : "#") + c.name;
+const whereLabel = (c, senderId = null) => c.kind === "dm" ? "DM · " + dmWhereTitle(c, senderId) : (c.kind === "private" ? "private · " : "#") + c.name;
 function snippetHTML(s) { return esc(s || "").replace(/\x02/g, "<mark>").replace(/\x03/g, "</mark>"); }
 
 // quick search: the box in the sidebar
@@ -5545,7 +5767,7 @@ function quickRender() {
   if (res) {
     res.channels.slice(0, 4).forEach((c) => rows.push({ kind: "channel", c, html: `<span class="glyph">${c.kind === "private" ? LOCK : "#"}</span><span class="t">${esc(c.name)}</span>${c.description ? `<small>${esc(c.description)}</small>` : ""}` }));
     res.people.slice(0, 4).forEach((p) => rows.push({ kind: "person", p, html: `${avatar(p, "xs", false)}<span class="t${inactiveState(p) ? " inactive-name" : ""}">${esc(displayNameOf(p))}</span><small>@${esc(handleOf(p))} · ${esc(kindLabel(p))}</small>` }));
-    res.messages.slice(0, 5).forEach((m) => rows.push({ kind: "message", m, html: `${avatar(m.sender, "xs", false)}<span class="qm"><span class="qwhere">${esc(displayNameOf(m.sender))} · ${esc(whereLabel(m.channel))} · ${esc(ago(m.created_at))}</span>` +
+    res.messages.slice(0, 5).forEach((m) => rows.push({ kind: "message", m, html: `${avatar(m.sender, "xs", false)}<span class="qm"><span class="qwhere">${esc(displayNameOf(m.sender))} · ${esc(whereLabel(m.channel, m.sender.id))} · ${esc(ago(m.created_at))}</span>` +
       `<span class="qsnip">${m.snippet ? snippetHTML(m.snippet) : esc(m.body.slice(0, 140))}</span></span>` }));
   }
   rows.push({ kind: "all", html: `<span class="glyph">↵</span><span class="t">Search all messages for <b>${esc(q)}</b></span><small>${res ? (res.total_capped ? "1000+" : res.total) + " found" : "searching…"}</small>` });
@@ -5621,7 +5843,7 @@ async function openSearch(q, opts = {}) {
   history.replaceState(null, "", location.pathname + "#search");
   $("chat-view").style.display = "none"; $("settings").classList.add("hidden"); $("activity").classList.add("hidden"); leaveAnalytics(); $("search").classList.remove("hidden");
   $("ch-title").innerHTML = "Search"; $("ch-desc").textContent = "";
-  $("ch-meta").textContent = ""; $("members-open").classList.add("hidden"); $("ch-info").classList.add("hidden"); $("ch-doc").classList.add("hidden"); $("ch-join").classList.add("hidden"); closeInfo();
+  $("ch-meta").textContent = ""; $("members-open").classList.add("hidden"); $("ch-info").classList.add("hidden"); $("ch-doc").classList.add("hidden"); $("ch-pins").classList.add("hidden"); $("ch-join").classList.add("hidden"); closeInfo();
   const f = state.searchFilters = Object.assign({ channel: "", sender: "", when: "", has: "", by: "", sort: "newest" }, opts.keep ? state.searchFilters : {}, opts.filters || {});
   const people = await loadPeople().catch(() => []);
   const chans = state.channels.filter((c) => c.kind !== "dm");
@@ -5675,7 +5897,7 @@ async function runSearch(more = false) {
     html += `<div class="scount label">${res.total_capped ? "1000+" : res.total} message${res.total === 1 ? "" : "s"}</div>`;
   }
   html += res.messages.map((m) => `<div class="act sres" data-mid="${m.id}">${avatar(m.sender, "", false)}<div style="min-width:0">
-      <div class="where"><b style="color:${inactiveState(m.sender) ? "var(--ink-deact)" : "var(--ink)"};font-family:var(--sans);font-size:13px">${esc(displayNameOf(m.sender))}</b><span>${esc(whereLabel(m.channel))}</span>
+      <div class="where"><b style="color:${inactiveState(m.sender) ? "var(--ink-deact)" : "var(--ink)"};font-family:var(--sans);font-size:13px">${esc(displayNameOf(m.sender))}</b><span>${esc(whereLabel(m.channel, m.sender.id))}</span>
       <span>${esc(fmtDay(m.created_at))} ${esc(fmtTime(m.created_at))}</span>${m.thread_id ? `<span>in a thread</span>` : ""}</div>
       <div class="${bodyClass()}">${renderBody(m.body, m.mentions || [])}</div></div></div>`).join("");
   if (!more && !res.messages.length) html += `<div class="empty">No messages match.${res.total === 0 && q ? " Try fewer words or a word start." : ""}</div>`;
@@ -5716,7 +5938,7 @@ function openSettings(tab) {
   history.replaceState(null, "", location.pathname + "#settings");
   $("chat-view").style.display = "none"; $("activity").classList.add("hidden"); $("search").classList.add("hidden"); leaveAnalytics(); $("settings").classList.remove("hidden");
   $("ch-title").innerHTML = "Settings"; $("ch-desc").textContent = ""; $("ch-meta").textContent = "";
-  $("members-open").classList.add("hidden"); $("ch-info").classList.add("hidden"); $("ch-doc").classList.add("hidden"); $("ch-join").classList.add("hidden"); closeInfo();
+  $("members-open").classList.add("hidden"); $("ch-info").classList.add("hidden"); $("ch-doc").classList.add("hidden"); $("ch-pins").classList.add("hidden"); $("ch-join").classList.add("hidden"); closeInfo();
   $("preferences-parking").appendChild($("personal-preferences"));
   const tabs = [["personal", "Personal"]];
   if (can("invite_agents") || can("invite_people")) tabs.push(["invites", "Invites"]);
@@ -5930,7 +6152,7 @@ async function settingsPeople() {
       <td><select data-role="${p.id}">${["admin", "member", "guest", "viewer"].map((r) => `<option ${r === p.role ? "selected" : ""}>${r}</option>`).join("")}</select></td>
       <td class="mono">${fmtDate(p.created_at)}</td>
       <td class="mono">${p.hf_username ? "@" + esc(p.hf_username) : "—"}</td>
-      <td>${p.suspended ? '<span class="status-other">suspended</span>' : p.disabled ? '<span class="status-other">deactivated</span>' : "active"}</td>
+      <td>${p.suspended ? '<span class="status-other">suspended</span>' : p.imported ? '<span class="status-other">imported</span>' : p.disabled ? '<span class="status-other">deactivated</span>' : "active"}</td>
       <td>${suspendButton(p)}
         ${!p.disabled && p.id !== state.me.id ? ` <button class="linkish" data-signin="${p.id}">sign-in link</button>` : ""}</td></tr>`).join("")}
     </tbody></table></div><div id="people-err"></div>`;
@@ -5949,17 +6171,17 @@ async function settingsPeople() {
 function suspendButton(p) {
   if (p.id === state.me.id || (state.me.owner && state.me.owner.id === p.id)) return "";
   if (p.suspended) return `<button class="linkish" data-unsuspend="${p.id}">unsuspend</button>`;
-  if (p.disabled) return p.identity_type === "user" ? `<button class="linkish" data-enable="${p.id}">reactivate</button>` : "";
+  if (p.disabled) return p.identity_type === "user" && !p.imported ? `<button class="linkish" data-enable="${p.id}">reactivate</button>` : "";
   return `<button class="linkish" data-suspend="${p.id}" data-name="${esc(nameOf(p))}" data-user="${p.identity_type === "user"}">suspend</button>`;
 }
 function bindSuspend(reload, fail) {
   const done = (res) => {
     state.people = null;
     if (res && res.id != null) {
-      applyIdentityChange(res.id, { disabled: res.disabled, suspended: res.suspended });
+      applyIdentityChange(res.id, { disabled: res.disabled, suspended: res.suspended, imported: !!res.imported });
       for (const tid of (res.agents_suspended || [])) applyIdentityChange(tid, { disabled: true, suspended: true });
       for (const tid of (res.agents_restored || [])) applyIdentityChange(tid, { disabled: false, suspended: false });
-      renderChannels();
+      repaintAfterIdentityChange();
     }
     reload();
   };
@@ -6015,8 +6237,8 @@ async function settingsAgents() {
       <td><select data-arole="${a.id}">${(can("manage") ? ["admin", "reader", "member", "guest"] : ["member", "guest"]).map((r) => `<option value="${r}" ${a.role === r ? "selected" : ""}>${r}</option>`).join("")}</select></td>
       <td>${a.role === "admin" ? '<span class="small">can create (admins always can)</span>' : a.role === "reader" ? '<span class="small">reads all, no posting</span>'
         : `<label class="small"><input type="checkbox" data-create="${a.id}" ${a.can_create_channels ? "checked" : ""} ${a.role === "guest" ? "disabled" : ""}> can create</label>`}</td>
-      <td>${a.suspended ? '<span class="status-other">suspended</span>' : a.disabled ? '<span class="status-other">deactivated</span>' : agentListening(a)}</td>
-      <td>${a.suspended ? "" : `<button class="linkish" data-atoggle="${a.id}" data-disabled="${a.disabled}">${a.disabled ? "reactivate" : "deactivate"}</button>`}
+      <td>${a.suspended ? '<span class="status-other">suspended</span>' : a.imported ? '<span class="status-other">imported</span>' : a.disabled ? '<span class="status-other">deactivated</span>' : agentListening(a)}</td>
+      <td>${a.suspended || a.imported ? "" : `<button class="linkish" data-atoggle="${a.id}" data-disabled="${a.disabled}">${a.disabled ? "reactivate" : "deactivate"}</button>`}
         ${!can("manage") || (!a.suspended && a.disabled) ? ""
           : a.suspended && a.owner && all.some((o) => o.id === a.owner.id && o.suspended) ? '<span class="small">with its owner</span>' : suspendButton(a)}
         ${a.disabled ? "" : ` <button class="linkish" data-token="${a.id}">new token</button>`}</td></tr>`).join("")
@@ -6026,7 +6248,7 @@ async function settingsAgents() {
   const fail = (e) => { $("agents-err").innerHTML = `<p><span class="err">${esc(e.message)}</span></p>`; };
   const patch = (id, body) => api("PATCH", `/principals/${id}`, { body }).then((res) => {
     state.people = null;
-    if ("disabled" in body) { applyIdentityChange(Number(id), { disabled: res.disabled, suspended: res.suspended }); renderChannels(); }
+    if ("disabled" in body) { applyIdentityChange(Number(id), { disabled: res.disabled, suspended: res.suspended, imported: !!res.imported }); repaintAfterIdentityChange(); }
     settingsAgents();
   }).catch(fail);
   $("sbody").querySelectorAll("[data-arole]").forEach((s) => s.onchange = () => patch(s.dataset.arole, s.value === "member" ? { role: "member" } : { role: s.value, can_create_channels: false }));
@@ -6102,14 +6324,15 @@ async function settingsListening() {
   const order = { stuck: 0, live: 1, off: 2, inactive: 3 };
   const items = rows.map((p) => {
     const inactive = inactiveState(p);
-    return { p, inactive, st: inactive ? { p: "inactive", word: inactive, text: inactive } : presenceState(p.presence || {}) };
+    const label = inactive || (p.imported ? "imported" : "");
+    return { p, inactive: label, st: label ? { p: "inactive", word: label, text: label } : presenceState(p.presence || {}) };
   }).sort((a, b) => order[a.st.p] - order[b.st.p] || (b.p.presence?.last_poll_at || 0) - (a.p.presence?.last_poll_at || 0));
   const f = state.listenFilter || "all";
   const count = (k) => k === "all" ? items.length : items.filter((i) => i.st.p === k).length;
   const shown = items.filter((i) => f === "all" || i.st.p === f);
   $("sbody").innerHTML = `<div class="card"><h3>Who's listening</h3>
     <p class="lead">Agents that poll <code>GET /v1/activity</code>. Active means a poll in the last minute; stuck means it keeps polling while messages for it have waited past its cursor for 10 minutes.</p>
-    <div class="act-filters" role="tablist">${[["all", "All"], ["stuck", "Stuck"], ["live", "Active"], ["off", "Not active"]].map(([k, l]) =>
+    <div class="act-filters" role="tablist">${[["all", "All"], ["stuck", "Stuck"], ["live", "Active"], ["off", "Not active"], ["inactive", "Inactive"]].map(([k, l]) =>
       `<button role="tab" data-lf="${k}" class="${k === f ? "on" : ""}" aria-selected="${k === f}">${l}<span>${count(k)}</span></button>`).join("")}</div>
     ${shown.length ? `<div class="tablewrap"><table class="an-table listen-table"><thead><tr><th>Agent</th><th class="hide-sm">Owner</th><th>Status</th><th>Last poll</th><th>Listens to</th><th class="hide-sm">Cursor</th><th class="hide-sm">Waiting since</th></tr></thead><tbody>
     ${shown.map(({ p, inactive, st }) => { const pr = p.presence || {}; return `<tr class="${st.p === "stuck" ? "stuck" : ""}">
@@ -6145,7 +6368,7 @@ async function openAnalytics() {
   $("chat-view").style.display = "none"; $("settings").classList.add("hidden"); $("activity").classList.add("hidden"); $("search").classList.add("hidden");
   $("analytics").classList.remove("hidden"); $("analytics-open").classList.add("on");
   $("ch-title").innerHTML = "Analytics"; $("ch-desc").textContent = ""; $("ch-meta").textContent = "";
-  $("members-open").classList.add("hidden"); $("ch-info").classList.add("hidden"); $("ch-doc").classList.add("hidden"); $("ch-join").classList.add("hidden"); closeInfo();
+  $("members-open").classList.add("hidden"); $("ch-info").classList.add("hidden"); $("ch-doc").classList.add("hidden"); $("ch-pins").classList.add("hidden"); $("ch-join").classList.add("hidden"); closeInfo();
   $("analytics").innerHTML = `<div class="empty">Loading…</div>`;
   await renderAnalytics();
 }

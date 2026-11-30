@@ -258,21 +258,34 @@ def rotate_operator(conn, now: float) -> str:
 # --------------------------------------------------------------------- people
 
 
-def _brief(conn, pid: int | None) -> dict | None:
+def _visible_id_set(conn, viewer: Principal | None) -> set[int] | None:
+    if viewer is None or viewer.role != "guest":
+        return None
+    allowed = _directory_ids(conn, viewer)
+    return set(allowed) if allowed is not None else None
+
+
+def _status_flags(disabled, suspended_at, joined_via, pid: int | None = None, visible: set[int] | None = None) -> dict:
+    if visible is not None and pid not in visible:
+        return {}
+    return {"disabled": bool(disabled), "suspended": suspended_at is not None, "imported": joined_via == "import"}
+
+
+def _brief(conn, pid: int | None, visible: set[int] | None = None) -> dict | None:
     if pid is None:
         return None
     r = conn.execute("""SELECT p.id, p.external_id, p.display_name, p.identity_type, p.role, p.pattern_seed,
-                               p.disabled, p.suspended_at, substr(av.sha256, 1, 12) AS avatar
+                               p.disabled, p.suspended_at, p.joined_via, substr(av.sha256, 1, 12) AS avatar
                         FROM principals p LEFT JOIN avatars av ON av.principal_id = p.id WHERE p.id = ?""",
                      (pid,)).fetchone()
     if r is None:
         return None
     return {"id": r["id"], "external_id": r["external_id"], "display_name": r["display_name"],
             "identity_type": r["identity_type"], "role": r["role"], "avatar": r["avatar"], "pattern": r["pattern_seed"],
-            "disabled": bool(r["disabled"]), "suspended": r["suspended_at"] is not None}
+            **_status_flags(r["disabled"], r["suspended_at"], r["joined_via"], r["id"], visible)}
 
 
-def principal_json(conn, row) -> dict:
+def principal_json(conn, row, visible: set[int] | None = None) -> dict:
     return {
         "id": row["id"],
         "external_id": row["external_id"],
@@ -281,7 +294,8 @@ def principal_json(conn, row) -> dict:
         "role": row["role"],
         "disabled": bool(row["disabled"]),
         "suspended": row["suspended_at"] is not None,
-        "owner": _brief(conn, row["owner_id"]),
+        "imported": row["joined_via"] == "import",
+        "owner": _brief(conn, row["owner_id"], visible),
         "can_create_channels": bool(row["can_create_channels"]) if row["identity_type"] != "user"
                                else row["role"] in ("admin", "member"),
         "hf_username": row["hf_username"],
@@ -426,12 +440,13 @@ def _directory_ids(conn, p: Principal) -> list[int] | None:
 
 def list_principals(conn, p: Principal) -> list[dict]:
     allowed = _directory_ids(conn, p)
+    vis = set(allowed) if allowed is not None else None
     rows = conn.execute("SELECT * FROM principals ORDER BY identity_type DESC, lower(coalesce(display_name, external_id))")
     out = []
     for row in rows:
-        if allowed is not None and row["id"] not in allowed:
+        if vis is not None and row["id"] not in vis:
             continue
-        item = principal_json(conn, row)
+        item = principal_json(conn, row, vis)
         if not p.is_admin and p.id != row["id"] and row["owner_id"] != p.id:
             item.pop("hf_username")
         out.append(item)
@@ -502,7 +517,7 @@ def list_presence(conn, viewer: Principal, records: dict[int, dict]) -> list[dic
     for row in rows:
         if allowed is not None and row["id"] not in allowed:
             continue
-        item = principal_json(conn, row)
+        item = principal_json(conn, row, allowed)
         if not viewer.is_admin and row["id"] != viewer.id and row["owner_id"] != viewer.id:
             item.pop("hf_username")
         items.append(item)
@@ -785,18 +800,19 @@ def channel_info(conn, p: Principal, channel_id: int) -> dict:
     """Everything the channel info widget shows: who made it, counts, members and who posts."""
     row = channel_for(conn, p, channel_id)
     out = _channel_json(conn, row)
+    vis = _visible_id_set(conn, p)
     count = lambda sql: conn.execute(sql, (channel_id,)).fetchone()[0]
     out.update({
-        "created_by": _brief(conn, row["created_by"]),
+        "created_by": _brief(conn, row["created_by"], vis),
         "messages": row["next_seq"] - 1,
         "threads": count("SELECT COUNT(DISTINCT thread_id) FROM messages WHERE channel_id = ? AND thread_id IS NOT NULL"),
         "files": count("SELECT COUNT(*) FROM attachments WHERE channel_id = ? AND published = 1"),
         "last_message_at": count("SELECT MAX(created_at) FROM messages WHERE channel_id = ?"),
         # public channels are open to everyone but guests; members are those added explicitly
         "audience": "everyone" if row["kind"] == "public" else "members",
-        "members": [dict(_brief(conn, r[0]), added_at=r[1]) for r in conn.execute(
+        "members": [dict(_brief(conn, r[0], vis), added_at=r[1]) for r in conn.execute(
             "SELECT principal_id, added_at FROM channel_members WHERE channel_id = ? ORDER BY added_at", (channel_id,))],
-        "posters": [dict(_brief(conn, r[0]), messages=r[1], last_at=r[2]) for r in conn.execute(
+        "posters": [dict(_brief(conn, r[0], vis), messages=r[1], last_at=r[2]) for r in conn.execute(
             """SELECT sender_id, COUNT(*), MAX(created_at) FROM messages WHERE channel_id = ?
                GROUP BY sender_id ORDER BY COUNT(*) DESC LIMIT 50""", (channel_id,))],
         "can_edit": row["kind"] != "dm" and _may_manage_channel(conn, p, row),
@@ -1237,7 +1253,8 @@ JOIN_NEXT = ("Keep this token secret and send it as `Authorization: Bearer <toke
 MESSAGE_SELECT = """
 SELECT m.*, p.external_id AS s_external_id, p.identity_type AS s_identity_type,
        p.display_name AS s_display_name, p.role AS s_role, substr(av.sha256, 1, 12) AS s_avatar,
-       p.pattern_seed AS s_pattern, p.disabled AS s_disabled, p.suspended_at AS s_suspended_at
+       p.pattern_seed AS s_pattern, p.disabled AS s_disabled, p.suspended_at AS s_suspended_at,
+       p.joined_via AS s_joined_via
 FROM messages m JOIN principals p ON p.id = m.sender_id
 LEFT JOIN avatars av ON av.principal_id = m.sender_id
 """
@@ -1258,6 +1275,7 @@ def _message_json(row) -> dict:
             "role": row["s_role"],
             "disabled": bool(row["s_disabled"]),
             "suspended": row["s_suspended_at"] is not None,
+            "imported": row["s_joined_via"] == "import",
         },
         "body": row["body"],
         "reply_to": row["reply_to"],
@@ -1268,7 +1286,26 @@ def _message_json(row) -> dict:
         "edited_at": row["edited_at"],
         "history": bool(row["imported"]),
         "imported_from": json.loads(row["import_source"]) if row["import_source"] else None,
+        "pinned": None,   # filled in by _attach_pins where messages are read
     }
+
+
+def _attach_pins(conn, messages: list[dict], viewer: Principal | None = None) -> None:
+    """`pinned`: when and by whom each message was pinned in its channel, or None."""
+    if not messages:
+        return
+    ids = [m["id"] for m in messages]
+    vis = _visible_id_set(conn, viewer)
+    pins = {r[0]: r for r in conn.execute(f"""
+            SELECT mp.message_id, mp.pinned_at, mp.pinned_by, p.external_id, p.display_name, p.identity_type,
+                   p.disabled, p.suspended_at, p.joined_via
+            FROM message_pins mp LEFT JOIN principals p ON p.id = mp.pinned_by
+            WHERE mp.message_id IN ({",".join("?" * len(ids))})""", ids)}
+    for m in messages:
+        r = pins.get(m["id"])
+        m["pinned"] = None if r is None else {"at": r[1], "by": None if r[2] is None else
+                                              {"id": r[2], "external_id": r[3], "display_name": r[4], "identity_type": r[5],
+                                               **_status_flags(r[6], r[7], r[8], r[2], vis)}}
 
 
 def normalize_payload(channel_id: int, payload: Any) -> tuple[dict, str]:
@@ -1312,8 +1349,8 @@ def post_message(conn, p: Principal, channel_id: int, request_id: str, normalize
         if prior["payload_hash"] != payload_hash:
             raise conflict("idempotency_conflict", "this Idempotency-Key was already used with different content")
         out = _message_json(prior)
-        _attach_mentions(conn, [out])
-        _attach_reactions(conn, [out], p.id)
+        _attach_mentions(conn, [out], p)
+        _attach_reactions(conn, [out], p.id, p)
         return out, False
     if channel["archived"]:
         raise conflict("channel_archived", "channel is archived")
@@ -1356,8 +1393,8 @@ def post_message(conn, p: Principal, channel_id: int, request_id: str, normalize
     _record_mentions(conn, channel, cur.lastrowid, normalized["body"], p.id)
     row = conn.execute(MESSAGE_SELECT + " WHERE m.id = ?", (cur.lastrowid,)).fetchone()
     out = _message_json(row)
-    _attach_mentions(conn, [out])
-    _attach_reactions(conn, [out], p.id)
+    _attach_mentions(conn, [out], p)
+    _attach_reactions(conn, [out], p.id, p)
     return out, True
 
 
@@ -1394,8 +1431,9 @@ def edit_message(conn, p: Principal, channel_id: int, message_id: int, payload: 
         audit(conn, p.id, "message.edit", f"message:{message_id}", {"version": version + 1}, now)
         row = conn.execute(MESSAGE_SELECT + " WHERE m.id = ?", (message_id,)).fetchone()
     out = _message_json(row)
-    _attach_mentions(conn, [out])
-    _attach_reactions(conn, [out], p.id)
+    _attach_mentions(conn, [out], p)
+    _attach_reactions(conn, [out], p.id, p)
+    _attach_pins(conn, [out], p)
     return out, changed
 
 
@@ -1419,8 +1457,9 @@ def read_edits(conn, p: Principal, channel_id: int, after_rev: int, limit: int) 
                         (channel_id, after_rev, limit)).fetchall()
     edits = [_message_json(r) for r in rows]
     _attach_thread_summaries(conn, edits, p)
-    _attach_mentions(conn, edits)
-    _attach_reactions(conn, edits, p.id)
+    _attach_mentions(conn, edits, p)
+    _attach_reactions(conn, edits, p.id, p)
+    _attach_pins(conn, edits, p)
     cursor = rows[-1]["edit_rev"] if len(rows) == limit else channel["edit_rev"]   # a full page may have more
     return {"edits": edits, "edit_cursor": max(cursor, after_rev)}
 
@@ -1465,8 +1504,9 @@ def read_messages(conn, p: Principal, channel_id: int, after: int, limit: int, b
     if before is not None:
         messages.reverse()
     _attach_thread_summaries(conn, messages, p)
-    _attach_mentions(conn, messages)
-    _attach_reactions(conn, messages, p.id)
+    _attach_mentions(conn, messages, p)
+    _attach_reactions(conn, messages, p.id, p)
+    _attach_pins(conn, messages, p)
     if before is not None:
         cursor = messages[-1]["seq"] if messages else before - 1
     else:
@@ -1489,13 +1529,14 @@ def _attach_thread_summaries(conn, messages: list[dict], viewer: Principal | Non
     people: dict[int, list[dict]] = {}
     for r in conn.execute(
         f"""SELECT m.thread_id, p.id, p.external_id, p.display_name, p.identity_type, MAX(m.seq) AS last,
-                   substr(av.sha256, 1, 12), p.pattern_seed, p.role, p.disabled, p.suspended_at
+                   substr(av.sha256, 1, 12), p.pattern_seed, p.role, p.disabled, p.suspended_at, p.joined_via
             FROM messages m JOIN principals p ON p.id = m.sender_id
             LEFT JOIN avatars av ON av.principal_id = p.id
             WHERE m.thread_id IN ({marks}) GROUP BY m.thread_id, p.id ORDER BY last DESC""", roots):
         people.setdefault(r[0], []).append(
             {"id": r[1], "external_id": r[2], "display_name": r[3], "identity_type": r[4], "avatar": r[6],
-             "pattern": r[7], "role": r[8], "disabled": bool(r[9]), "suspended": r[10] is not None})
+             "pattern": r[7], "role": r[8], "disabled": bool(r[9]), "suspended": r[10] is not None,
+             "imported": r[11] == "import"})
     for_me = _threads_for_me(conn, viewer, roots, messages) if viewer is not None else {}
     for m in messages:
         if m["id"] in counts:
@@ -1629,14 +1670,15 @@ def profile(conn, viewer: Principal, target_id: int, now: float, days: int = 30)
     if row["invite_id"] is not None:
         inv = conn.execute("SELECT label, kind FROM invites WHERE id = ?", (row["invite_id"],)).fetchone()
         invite = {"label": inv["label"], "kind": inv["kind"]} if inv else None
-    out = principal_json(conn, row)
+    vis = _visible_id_set(conn, viewer)
+    out = principal_json(conn, row, vis)
     if not viewer.is_admin and viewer.id != target_id and row["owner_id"] != viewer.id:
         out.pop("hf_username")
     out.update({
-        "created_by": _brief(conn, row["created_by"]),
+        "created_by": _brief(conn, row["created_by"], vis),
         "joined_via": row["joined_via"],
         "invite": invite,
-        "agents": [_brief(conn, r[0]) for r in conn.execute(
+        "agents": [_brief(conn, r[0], vis) for r in conn.execute(
             "SELECT id FROM principals WHERE owner_id = ? AND disabled = 0 ORDER BY id", (target_id,))],
         "messages": {"count": stats[0], "first_at": stats[1], "last_at": stats[2]},
         "per_channel": per_channel,
@@ -1842,21 +1884,23 @@ def backfill_mentions(conn) -> int:
 MAX_REACTIONS_PER_MESSAGE = 20   # distinct emoji
 
 
-def _attach_reactions(conn, messages: list[dict], viewer_id: int) -> None:
+def _attach_reactions(conn, messages: list[dict], viewer_id: int, viewer: Principal | None = None) -> None:
     """`reactions`: one entry per emoji, in the order first used, with count, who, and whether the viewer is one."""
     if not messages:
         return
     ids = [m["id"] for m in messages]
+    vis = _visible_id_set(conn, viewer)
     found: dict[int, dict] = {}
-    for mid, emoji, pid, name, ext, kind, disabled, suspended_at in conn.execute(f"""
-            SELECT r.message_id, r.emoji, p.id, p.display_name, p.external_id, p.identity_type, p.disabled, p.suspended_at
+    for mid, emoji, pid, name, ext, kind, disabled, suspended_at, joined_via in conn.execute(f"""
+            SELECT r.message_id, r.emoji, p.id, p.display_name, p.external_id, p.identity_type,
+                   p.disabled, p.suspended_at, p.joined_via
             FROM message_reactions r JOIN principals p ON p.id = r.principal_id
             WHERE r.message_id IN ({",".join("?" * len(ids))}) ORDER BY r.created_at, r.rowid""", ids):
         e = found.setdefault(mid, {}).setdefault(emoji, {"emoji": emoji, "count": 0, "me": False, "by": []})
         e["count"] += 1
         e["me"] = e["me"] or pid == viewer_id
         e["by"].append({"id": pid, "display_name": name, "external_id": ext, "identity_type": kind,
-                        "disabled": bool(disabled), "suspended": suspended_at is not None})
+                        **_status_flags(disabled, suspended_at, joined_via, pid, vis)})
     for m in messages:
         m["reactions"] = list(found.get(m["id"], {}).values())
 
@@ -1898,9 +1942,57 @@ def react(conn, p: Principal, channel_id: int, message_id: int, emoji, on: bool,
         conn.execute("UPDATE channels SET edit_rev = ? WHERE id = ?", (rev, channel_id))
         conn.execute("UPDATE messages SET edit_rev = ? WHERE id = ?", (rev, message_id))
     out = _message_json(conn.execute(MESSAGE_SELECT + " WHERE m.id = ?", (message_id,)).fetchone())
-    _attach_mentions(conn, [out])
-    _attach_reactions(conn, [out], p.id)
+    _attach_mentions(conn, [out], p)
+    _attach_reactions(conn, [out], p.id, p)
+    _attach_pins(conn, [out], p)
     return out, changed
+
+
+MAX_PINS_PER_CHANNEL = 50
+
+
+def pin(conn, p: Principal, channel_id: int, message_id: int, on: bool, now: float) -> tuple[dict, bool]:
+    """Pin (on=True) or unpin a message in its channel. People only; anyone who can post there. Idempotent;
+    returns the message and whether anything changed."""
+    if p.identity_type != "user":
+        raise forbidden("only people can pin or unpin messages")
+    channel = channel_for(conn, p, channel_id, "messages:write")
+    if conn.execute("SELECT 1 FROM messages WHERE id = ? AND channel_id = ?", (message_id, channel_id)).fetchone() is None:
+        raise not_found("no such message in this channel")
+    if channel["archived"]:
+        raise conflict("channel_archived", "channel is archived")
+    if on:
+        exists = conn.execute("SELECT 1 FROM message_pins WHERE message_id = ?", (message_id,)).fetchone()
+        if not exists:
+            n = conn.execute("SELECT COUNT(*) FROM message_pins WHERE channel_id = ?", (channel_id,)).fetchone()[0]
+            if n >= MAX_PINS_PER_CHANNEL:
+                raise conflict("too_many_pins", f"a channel can have at most {MAX_PINS_PER_CHANNEL} pinned messages; unpin one first")
+            conn.execute("INSERT INTO message_pins (message_id, channel_id, pinned_by, pinned_at) VALUES (?, ?, ?, ?)",
+                         (message_id, channel_id, p.id, now))
+        changed = not exists
+    else:
+        changed = conn.execute("DELETE FROM message_pins WHERE message_id = ?", (message_id,)).rowcount > 0
+    if changed:   # followers see it through the edit cursor, like a reaction
+        rev = channel["edit_rev"] + 1
+        conn.execute("UPDATE channels SET edit_rev = ? WHERE id = ?", (rev, channel_id))
+        conn.execute("UPDATE messages SET edit_rev = ? WHERE id = ?", (rev, message_id))
+    out = _message_json(conn.execute(MESSAGE_SELECT + " WHERE m.id = ?", (message_id,)).fetchone())
+    _attach_mentions(conn, [out], p)
+    _attach_reactions(conn, [out], p.id, p)
+    _attach_pins(conn, [out], p)
+    return out, changed
+
+
+def list_pins(conn, p: Principal, channel_id: int) -> dict:
+    """The channel's pinned messages, most recently pinned first."""
+    channel_for(conn, p, channel_id)
+    rows = conn.execute(MESSAGE_SELECT + " JOIN message_pins mp ON mp.message_id = m.id WHERE mp.channel_id = ?"
+                        " ORDER BY mp.pinned_at DESC, m.id DESC", (channel_id,)).fetchall()
+    messages = [_message_json(r) for r in rows]
+    _attach_mentions(conn, messages, p)
+    _attach_reactions(conn, messages, p.id, p)
+    _attach_pins(conn, messages, p)
+    return {"pins": messages, "max": MAX_PINS_PER_CHANNEL}
 
 
 def backfill_mentioned_as(conn) -> int:
@@ -1923,18 +2015,19 @@ def backfill_mentioned_as(conn) -> int:
     return n
 
 
-def _attach_mentions(conn, messages: list[dict]) -> None:
+def _attach_mentions(conn, messages: list[dict], viewer: Principal | None = None) -> None:
     if not messages:
         return
     ids = [m["id"] for m in messages]
+    vis = _visible_id_set(conn, viewer)
     found: dict[int, list] = {}
     for r in conn.execute(f"""SELECT mm.message_id, p.id, p.external_id, p.display_name, p.identity_type, p.hf_username,
-                                     mm.mentioned_as, p.disabled, p.suspended_at
+                                     mm.mentioned_as, p.disabled, p.suspended_at, p.joined_via
                               FROM message_mentions mm JOIN principals p ON p.id = mm.principal_id
                               WHERE mm.message_id IN ({",".join("?" * len(ids))})""", ids):
         found.setdefault(r[0], []).append({"id": r[1], "external_id": r[2], "display_name": r[3], "identity_type": r[4],
                                            "hf_username": r[5], "as": r[6],
-                                           "disabled": bool(r[7]), "suspended": r[8] is not None})
+                                           **_status_flags(r[7], r[8], r[9], r[1], vis)})
     for m in messages:
         m["mentions"] = found.get(m["id"], [])
 
@@ -2175,7 +2268,7 @@ def activity(conn, p: Principal, limit: int = 50, after: int | None = None, foll
         while True:
             rows = fetch(200, upto)
             page = [_message_json(r) for r in rows]
-            _attach_mentions(conn, page)
+            _attach_mentions(conn, page, p)
             _annotate_activity(conn, p, page)
             messages += [m for m in page if m["unread"]]
             scanned += len(rows)
@@ -2186,14 +2279,16 @@ def activity(conn, p: Principal, limit: int = 50, after: int | None = None, foll
                 has_more = len(rows) == 200   # stopped at the cap with older notifications left unchecked
                 break
             upto = page[-1]["id"] - 1
-        _attach_reactions(conn, messages, p.id)
+        _attach_reactions(conn, messages, p.id, p)
+        _attach_pins(conn, messages, p)
         return {"messages": messages, "next_cursor": through, "has_more": has_more}
 
     rows = fetch(limit + 1, through)
     has_more = len(rows) > limit
     messages = [_message_json(r) for r in rows[:limit]]
-    _attach_mentions(conn, messages)
-    _attach_reactions(conn, messages, p.id)
+    _attach_mentions(conn, messages, p)
+    _attach_reactions(conn, messages, p.id, p)
+    _attach_pins(conn, messages, p)
     _annotate_activity(conn, p, messages)
     if after is None:
         cursor = through   # "everything up to now"
@@ -2254,16 +2349,17 @@ def _reactions_to_me(conn, p: Principal, scope: str, limit: int) -> list[dict]:
                             ORDER BY r.created_at DESC LIMIT 500""", {"me": p.id}).fetchall()
     groups: dict[int, dict] = {}
     people: dict[int, dict] = {}                     # the same few people react a lot: look each up once
+    vis = _visible_id_set(conn, p)
     for mid, emoji, at, pid in rows:
         g = groups.setdefault(mid, {"message_id": mid, "last_at": at, "reactions": []})
         if pid not in people:
-            people[pid] = _brief(conn, pid)
+            people[pid] = _brief(conn, pid, vis)
         g["reactions"].append({"emoji": emoji, "by": people[pid], "at": at})
     items = sorted(groups.values(), key=lambda g: -g["last_at"])[:limit]
     if items:
         full = {r["id"]: r for r in conn.execute(MESSAGE_SELECT + f" WHERE m.id IN ({','.join(str(g['message_id']) for g in items)})")}
         msgs = {i: _message_json(r) for i, r in full.items()}
-        _attach_mentions(conn, list(msgs.values()))
+        _attach_mentions(conn, list(msgs.values()), p)
         chans: dict[int, dict] = {}
         for g in items:
             m = msgs[g["message_id"]]
@@ -2312,7 +2408,7 @@ def analytics(conn, p: Principal, now: float, days: int = 7, start: float | None
         per_day.setdefault(pid, {})[d] = n
     posters = []
     for r in conn.execute("""SELECT p.id, p.display_name, p.external_id, p.identity_type, p.role, p.owner_id, p.pattern_seed,
-                                    p.disabled, p.suspended_at, substr(av.sha256, 1, 12) AS avatar, COUNT(m.id) AS n,
+                                    p.disabled, p.suspended_at, p.joined_via, substr(av.sha256, 1, 12) AS avatar, COUNT(m.id) AS n,
                                     MAX(m.created_at) AS last_at, COUNT(DISTINCT m.channel_id) AS nchannels
                              FROM principals p JOIN messages m ON m.sender_id = p.id AND m.created_at >= ? AND m.created_at < ?
                              LEFT JOIN avatars av ON av.principal_id = p.id
@@ -2320,6 +2416,7 @@ def analytics(conn, p: Principal, now: float, days: int = 7, start: float | None
         posters.append({"id": r["id"], "display_name": r["display_name"], "external_id": r["external_id"],
                         "identity_type": r["identity_type"], "role": r["role"], "avatar": r["avatar"], "pattern": r["pattern_seed"],
                         "disabled": bool(r["disabled"]), "suspended": r["suspended_at"] is not None,
+                        "imported": r["joined_via"] == "import",
                         "owner": _brief(conn, r["owner_id"]), "messages": r["n"], "last_at": r["last_at"], "channels": r["nchannels"],
                         "daily": [per_day.get(r["id"], {}).get(d, 0) for d in sorted(daily)]})
 
@@ -2638,8 +2735,9 @@ def search(conn, p: Principal, q: str = "", *, channel_id: int | None = None, se
         full = {r["id"]: r for r in conn.execute(
             MESSAGE_SELECT + f" WHERE m.id IN ({','.join(str(r[0]) for r in rows)})")}
         messages = [_message_json(full[r[0]]) for r in rows]
-        _attach_mentions(conn, messages)
-        _attach_reactions(conn, messages, p.id)
+        _attach_mentions(conn, messages, p)
+        _attach_reactions(conn, messages, p.id, p)
+        _attach_pins(conn, messages, p)
         _attach_thread_summaries(conn, messages)
         channels = {}
         for m in messages:
@@ -2677,8 +2775,9 @@ MAX_DOC_BYTES = 200_000
 def _doc_json(conn, p: Principal, channel) -> dict:
     row = conn.execute("SELECT * FROM channel_doc_versions WHERE channel_id = ? AND version = ?",
                        (channel["id"], channel["doc_version"])).fetchone()
+    vis = _visible_id_set(conn, p)
     return {"channel_id": channel["id"], "version": channel["doc_version"], "body": row["body"] if row else "",
-            "updated_by": _brief(conn, row["author_id"]) if row else None, "updated_at": row["created_at"] if row else None,
+            "updated_by": _brief(conn, row["author_id"], vis) if row else None, "updated_at": row["created_at"] if row else None,
             "can_edit": can_post(conn, p, channel) and p.may_post and not channel["archived"]}
 
 
@@ -2728,7 +2827,8 @@ def doc_versions(conn, p: Principal, channel_id: int) -> dict:
     """Every saved version, newest first (without bodies)."""
     _docs_enabled(conn)
     channel_for(conn, p, channel_id)
-    return {"versions": [{"version": r["version"], "author": _brief(conn, r["author_id"]), "created_at": r["created_at"],
+    vis = _visible_id_set(conn, p)
+    return {"versions": [{"version": r["version"], "author": _brief(conn, r["author_id"], vis), "created_at": r["created_at"],
                           "size": len(r["body"].encode())}
                          for r in conn.execute("SELECT * FROM channel_doc_versions WHERE channel_id = ? ORDER BY version DESC",
                                                (channel_id,))]}
@@ -2737,10 +2837,11 @@ def doc_versions(conn, p: Principal, channel_id: int) -> dict:
 def doc_version(conn, p: Principal, channel_id: int, version: int) -> dict:
     _docs_enabled(conn)
     channel_for(conn, p, channel_id)
+    vis = _visible_id_set(conn, p)
     r = conn.execute("SELECT * FROM channel_doc_versions WHERE channel_id = ? AND version = ?", (channel_id, version)).fetchone()
     if r is None:
         raise not_found("no such version")
-    return {"version": r["version"], "body": r["body"], "author": _brief(conn, r["author_id"]), "created_at": r["created_at"]}
+    return {"version": r["version"], "body": r["body"], "author": _brief(conn, r["author_id"], vis), "created_at": r["created_at"]}
 
 
 def nameOf(brief: dict | None) -> str:
@@ -2755,8 +2856,9 @@ def get_message(conn, p: Principal, message_id: int) -> dict:
     channel = channel_for(conn, p, row["channel_id"])
     out = _message_json(row)
     _attach_thread_subscriptions(conn, [out], p)
-    _attach_mentions(conn, [out])
-    _attach_reactions(conn, [out], p.id)
+    _attach_mentions(conn, [out], p)
+    _attach_reactions(conn, [out], p.id, p)
+    _attach_pins(conn, [out], p)
     c = _channel_json(conn, channel)
     out["channel"] = {k: c[k] for k in ("id", "name", "kind")} | ({"members": c["members"]} if c["kind"] == "dm" else {})
     return out
@@ -2962,7 +3064,7 @@ def storage_list(conn, p: Principal, handle: str, prefix: str = "") -> dict:
     prefix = storage_path(prefix) + "/" if prefix.strip("/") else ""
     rows = conn.execute("SELECT * FROM storage_files WHERE owner_id = ? AND substr(path, 1, ?) = ? ORDER BY path",
                         (owner["id"], len(prefix), prefix)).fetchall()
-    return {"owner": _brief(conn, owner["id"]), "prefix": prefix, "files": [storage_file_json(r, owner["external_id"]) for r in rows],
+    return {"owner": _brief(conn, owner["id"], _visible_id_set(conn, p)), "prefix": prefix, "files": [storage_file_json(r, owner["external_id"]) for r in rows],
             "used_bytes": storage_usage(conn, owner["id"]), "quota_bytes": storage_limits(conn)[1],
             "max_file_bytes": storage_limits(conn)[0]}
 

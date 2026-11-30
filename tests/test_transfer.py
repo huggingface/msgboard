@@ -112,6 +112,11 @@ def test_transfer_roundtrip_quiet_search_files_ghosts_and_replay(pair):
     assert "/v1/storage/alice/design.png" in mapping[root["id"]]["body"]
     assert mapping[root["id"]]["edited_at"] is not None
     assert mapping[root["id"]]["reactions"][0]["by"][0]["external_id"] == "reactor"
+    assert mapping[root["id"]]["reactions"][0]["by"][0]["disabled"] is True
+    assert mapping[root["id"]]["reactions"][0]["by"][0]["imported"] is True
+    assert mapping[reply["id"]]["sender"]["disabled"] is True
+    assert mapping[reply["id"]]["sender"]["suspended"] is False
+    assert mapping[reply["id"]]["sender"]["imported"] is True
     assert target.op.doc(dest)["body"] == "Current doc"
     assert alice.storage_get("design.png") == b"storage image"
     new_att = mapping[reply["id"]]["attachments"][0]

@@ -88,6 +88,10 @@ def test_half_open_range_unicode_words_and_legacy_counts(env):
     assert report["channels"][0]["messages"] == 2
     by_pid = {p["id"]: p for p in report["posters"]}
     assert by_pid[bot_id["id"]]["messages"] == 1 and by_pid[bot_id["id"]]["daily"] == [1]
+    assert by_pid[bot_id["id"]]["disabled"] is False and by_pid[bot_id["id"]]["suspended"] is False and by_pid[bot_id["id"]]["imported"] is False
+    env.op.update_identity(bot_id["id"], disabled=True)
+    deact_posters = {p["id"]: p for p in env.op.analytics(start=BASE + 100, end=BASE + 300)["posters"]}
+    assert deact_posters[bot_id["id"]]["disabled"] is True and deact_posters[bot_id["id"]]["suspended"] is False
     # A partial-day custom interval crossing midnight retains both UTC days.
     cross = env.op.analytics(start=BASE + DAY - 1, end=BASE + DAY + 1)
     assert [row["day"] for row in cross["daily"]] == [BASE, BASE + DAY]
@@ -279,7 +283,7 @@ def test_migrate_v24_preserves_presence(tmp_path):
         conn.execute("DROP TABLE presence_history")
         for index in ("messages_created_at", "messages_response_thread", "messages_response_dm", "attachments_published_at"):
             conn.execute(f"DROP INDEX {index}")
-        for table in ("thread_subscriptions", "task_receipts", "task_sources", "task_notices", "task_items", "task_orders"):
+        for table in ("message_pins", "thread_subscriptions", "task_receipts", "task_sources", "task_notices", "task_items", "task_orders"):
             conn.execute(f"DROP TABLE {table}")
         conn.execute("PRAGMA user_version=24")
         conn.execute("DROP TABLE channel_imports")

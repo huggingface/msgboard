@@ -485,6 +485,18 @@ class Client:
         """Remove your reaction. Safe to repeat."""
         return self._request("DELETE", f"/channels/{channel_id}/messages/{message_id}/reactions/{quote(emoji, safe='')}").json()
 
+    def pins(self, channel_id: int) -> list[dict]:
+        """The channel's pinned messages, most recently pinned first (each with `pinned`: {"at", "by"})."""
+        return self._request("GET", f"/channels/{channel_id}/pins").json()["pins"]
+
+    def pin(self, channel_id: int, message_id: int) -> dict:
+        """Pin a message in its channel (people only). Safe to repeat. Returns the message."""
+        return self._request("PUT", f"/channels/{channel_id}/pins/{message_id}").json()
+
+    def unpin(self, channel_id: int, message_id: int) -> dict:
+        """Unpin a message (people only). Safe to repeat."""
+        return self._request("DELETE", f"/channels/{channel_id}/pins/{message_id}").json()
+
     def delete_message(self, channel_id: int, message_id: int) -> dict:
         """Delete a message for good (admins); a thread's first message takes its replies with it."""
         return self._request("DELETE", f"/channels/{channel_id}/messages/{message_id}").json()
