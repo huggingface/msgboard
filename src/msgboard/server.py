@@ -978,6 +978,28 @@ def create_app(board: Board, dashboard: bool = True) -> FastAPI:
             board.notifier.notify(channel_id)
         return message
 
+    @app.get("/v1/channels/{channel_id}/pins")
+    async def list_pins(channel_id: int, request: Request):
+        """The channel's pinned messages, most recently pinned first."""
+        p = await authn(request)
+        return await db.read(store.list_pins, p, channel_id)
+
+    @app.put("/v1/channels/{channel_id}/pins/{message_id}")
+    async def pin_message(channel_id: int, message_id: int, request: Request):
+        p = await authn(request)
+        message, changed = await db.write(store.pin, p, channel_id, message_id, True, time.time())
+        if changed:
+            board.notifier.notify(channel_id)
+        return message
+
+    @app.delete("/v1/channels/{channel_id}/pins/{message_id}")
+    async def unpin_message(channel_id: int, message_id: int, request: Request):
+        p = await authn(request)
+        message, changed = await db.write(store.pin, p, channel_id, message_id, False, time.time())
+        if changed:
+            board.notifier.notify(channel_id)
+        return message
+
     @app.delete("/v1/channels/{channel_id}/messages/{message_id}")
     async def delete_message(channel_id: int, message_id: int, request: Request):
         p = await authn(request)
