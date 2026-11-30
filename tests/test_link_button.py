@@ -17,7 +17,7 @@ def dashboard(env):
     helper_id, _, helper = env.agent("helper", owner=owner, channels=[channel["name"]])
     with pw.sync_playwright() as p:
         browser = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
-        context = browser.new_context(viewport={"width": 1280, "height": 900})
+        context = browser.new_context(viewport={"width": 1280, "height": 900}, permissions=["clipboard-read", "clipboard-write"])
         context.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
         page = context.new_page()
         page.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
@@ -177,9 +177,13 @@ def test_paste_url_over_selection(dashboard):
     pw.expect(input).to_have_value("read [the docs](https://hf.co/docs) please")
     input.press(f"{MOD}+z")
     pw.expect(input).to_have_value("read the docs please")
-    # not taken over: plain text, no selection, a selected URL, or a selection across lines
+    # not taken over: plain text, no selection, whitespace-only selection, a selected URL, or a selection across lines
     select(input, "read the docs", 5, 13)
     assert not paste(input, "the guide")
+    select(input, "read ", 5, 5)
+    assert not paste(input, "https://hf.co")
+    select(input, "a   b", 1, 4)
+    assert not paste(input, "https://hf.co")
     select(input, "https://a.co", 0, 12)
     assert not paste(input, "https://b.co")
     select(input, "one\ntwo", 0, 7)
@@ -193,85 +197,58 @@ def test_paste_url_over_selection(dashboard):
 def test_paste_url_with_nothing_selected(dashboard):
     page, owner, _, channel = dashboard
     input = page.locator("#composer textarea")
-    sel = lambda: input.evaluate("el => el.value.slice(el.selectionStart, el.selectionEnd)")
-    sent = lambda: owner.read(channel["id"])["messages"][-1]["body"]
+    caret = lambda: input.evaluate("el => [el.selectionStart, el.selectionEnd]")
+    sent = lambda: owner.read(channel["id"])["messages"][-1]
 
     def send():
         with page.expect_response(lambda r: r.request.method == "POST" and "/messages" in r.url):
             input.press("Enter")
 
-    def pasted(before, url="https://hf.co/x"):
+    def native_paste(before, url="https://hf.co/x"):
         select(input, before, len(before), len(before))
-        assert paste(input, url)
-        pw.expect(input).to_have_value(f"{before}[{url}]({url})")
-        assert sel() == url
+        assert not paste(input, url)                      # bare paste is not intercepted
+        page.evaluate("u => navigator.clipboard.writeText(u)", url)
+        input.press(f"{MOD}+v")
+        expected = f"{before}{url}"
+        pw.expect(input).to_have_value(expected)
+        assert caret() == [len(expected), len(expected)]
 
-    # [url](url) with the text selected: typing a word renames the link
-    pasted("see ")
-    input.press_sequentially("the docs")
-    pw.expect(input).to_have_value("see [the docs](https://hf.co/x)")
+    # pasting a bare URL inserts it plainly (no [url](url)) with caret at the end; typing continues right after
+    native_paste("see ")
+    input.press_sequentially(" for details")
+    pw.expect(input).to_have_value("see https://hf.co/x for details")
     send()
-    assert sent() == "see [the docs](https://hf.co/x)"
+    msg = sent()
+    assert msg["body"] == "see https://hf.co/x for details"
+    link = page.locator(f'#messages .msg[data-mid="{msg["id"]}"] a[href="https://hf.co/x"]')
+    pw.expect(link).to_have_text("https://hf.co/x")
 
-    # anything else turns it straight back into the plain URL, so the box holds what will be sent
-    pasted("see ")
-    input.press_sequentially(" now")
-    pw.expect(input).to_have_value("see https://hf.co/x now")
-    pasted("")
-    input.press(".")
-    pw.expect(input).to_have_value("https://hf.co/x.")
-    pasted("")
-    input.press("Shift+Enter")
-    pw.expect(input).to_have_value("https://hf.co/x\n")
-    pasted("a ")
-    input.press("ArrowLeft")
-    pw.expect(input).to_have_value("a https://hf.co/x")
-    pasted("b ")
-    page.locator(".topbar").first.click()    # leaving the box; undo still works afterwards
-    pw.expect(input).to_have_value("b https://hf.co/x")
-    input.focus()
-    input.press(f"{MOD}+z")
-    pw.expect(input).to_have_value("b [https://hf.co/x](https://hf.co/x)")
-    input.press(f"{MOD}+z")
-    pw.expect(input).to_have_value("b ")
-    # sending right away sends the plain URL; Markdown already written with the same URL is left alone
-    pasted("![https://hf.co/x](https://hf.co/x) and ")
-    send()
-    assert sent() == "![https://hf.co/x](https://hf.co/x) and https://hf.co/x"
-
-    # Backspace takes the whole paste out (never an invisible [](url) link); undo takes it back
-    pasted("x ")
-    input.press("Backspace")
-    pw.expect(input).to_have_value("x ")
-    pasted("undo ")
+    # undo removes the pasted URL cleanly, and sending a bare URL alone auto-links it
+    native_paste("undo ")
     input.press(f"{MOD}+z")
     pw.expect(input).to_have_value("undo ")
-    # an emptied link, however it happened, is sent with its URL as the text; code and images are left alone
-    pasted("c ")
-    input.press("x")
-    input.press(f"{MOD}+z")
-    pw.expect(input).to_have_value("c [https://hf.co/x](https://hf.co/x)")
-    input.evaluate("el => el.setSelectionRange(3, 18)")
-    input.press("Backspace")
-    pw.expect(input).to_have_value("c [](https://hf.co/x)")
+    native_paste("", "https://hf.co/solo")
     send()
-    assert sent() == "c [https://hf.co/x](https://hf.co/x)"
-    for blank in [" ", "\n"]:
+    solo = sent()
+    assert solo["body"] == "https://hf.co/solo"
+    pw.expect(page.locator(f'#messages .msg[data-mid="{solo["id"]}"] a[href="https://hf.co/solo"]')).to_have_text("https://hf.co/solo")
+
+    # inside code or a link target, pasting a bare URL is also a normal paste
+    for before in ["run `curl ", "```\n", "[docs]("]:
+        native_paste(before, "https://hf.co/e")
+
+    # an emptied link, however it happened, is sent with its URL as the text; code, images and escapes are left alone
+    for blank in ["", " ", "\n"]:
         input.fill(f"d [{blank}](https://hf.co/y)")
         send()
-        assert sent() == "d [https://hf.co/y](https://hf.co/y)", blank
+        assert sent()["body"] == "d [https://hf.co/y](https://hf.co/y)", blank
     for kept in ["`[](https://a.co)` ![](https://b.co)", "\\[](https://c.co)", "Literal\\\\[](https://c.co)"]:
         input.fill(kept)
         send()
-        assert sent() == kept
+        assert sent()["body"] == kept
 
-    # inside code, or in a link target, the URL pastes as is
-    for before in ["run `curl ", "```\n", "[docs]("]:
-        select(input, before, len(before), len(before))
-        assert not paste(input, "https://hf.co/e"), before
-
-    # the saved draft holds the plain URL, so reopening it never brings back the temporary Markdown
-    pasted("r ")
+    # the saved draft holds the plain URL across reloads
+    native_paste("r ")
     page.wait_for_function("() => (localStorage.getItem('msgboard:drafts') || '').includes('r https://hf.co/x')")
     page.reload()
     pw.expect(page.locator("#composer textarea")).to_have_value("r https://hf.co/x")
@@ -285,6 +262,21 @@ def test_thread_and_tasks_composers_have_it(dashboard):
     message.hover()
     message.locator("[data-thread]").click()
     thread = page.locator("#panel-composer textarea")
+
+    # bare URL paste in the thread composer inserts plain text, keeps caret at the end, and auto-links when sent
+    url = "https://hf.co/thread-docs"
+    select(thread, "see ", 4, 4)
+    assert not paste(thread, url)
+    page.evaluate("u => navigator.clipboard.writeText(u)", url)
+    thread.press(f"{MOD}+v")
+    pw.expect(thread).to_have_value(f"see {url}")
+    assert thread.evaluate("el => [el.selectionStart, el.selectionEnd]") == [len(f"see {url}"), len(f"see {url}")]
+    with page.expect_response(lambda r: r.request.method == "POST" and "/messages" in r.url):
+        thread.press("Enter")
+    bare_reply = owner.read(channel["id"])["messages"][-1]
+    assert bare_reply["reply_to"] == root["id"] and bare_reply["body"] == f"see {url}"
+    pw.expect(page.locator(f'#panel-scroll .msg[data-mid="{bare_reply["id"]}"] a[href="{url}"]')).to_have_text(url)
+
     page.locator("#panel-composer .aa-btn").click()
     select(thread, "the PR", 0, 6)
     page.locator("#panel-composer .link-btn").click()

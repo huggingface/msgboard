@@ -4080,7 +4080,7 @@ function mountComposer(host, { placeholder, replyTo = () => null, targetChannel 
   input.addEventListener("input", autosize);
   const assist = attachAssist(host, input, autosize, channel);
   attachEmojiShortcuts(input);
-  attachLinkTool(host, input, autosize, (text) => { if (ownsDraft()) setDraft(draftKey, text); });
+  attachLinkTool(host, input, autosize);
   attachFormatTools(host, input, autosize);
   input.addEventListener("keydown", (e) => {
     if (assist.handleKey(e)) return;               // mention suggestions take Enter, Tab and arrows while open
@@ -4927,7 +4927,7 @@ function attachEmojiShortcuts(input) {
   });
 }
 
-// ---------- links: a button (and Ctrl/⌘+Shift+U) that writes [text](url), and pasting a URL turns it into a link
+// ---------- links: a button (and Ctrl/⌘+Shift+U) that writes [text](url), and pasting a URL over selected text links it
 // A URL the box accepts, canonical (the way a browser reads it): http(s), a bare domain (gets https://),
 // or a board-relative path or #anchor. Else null.
 function normalizeLinkUrl(raw) {
@@ -5165,7 +5165,7 @@ function attachFormatTools(host, input, autosize) {
     else if (k === "e") { e.preventDefault(); apply("code"); }
   });
 }
-function attachLinkTool(host, input, autosize, saveDraft = () => {}) {
+function attachLinkTool(host, input, autosize) {
   const btn = host.querySelector(".link-btn");
   let pop = null, range = null;
   const close = (refocus) => {
@@ -5175,7 +5175,7 @@ function attachLinkTool(host, input, autosize, saveDraft = () => {}) {
     if (refocus && range && input.value === range.value) { input.focus(); input.setSelectionRange(range.start, range.end); }
   };
   const outside = (e) => { if (pop && !pop.contains(e.target) && !(btn && btn.contains(e.target))) close(false); };
-  input.addEventListener("input", () => { close(false); if (fresh && input.value !== fresh.value) drop(); });   // the remembered selection is stale once the text changes
+  input.addEventListener("input", () => close(false));   // the remembered selection is stale once the text changes
   function open() {
     if (pop) return close(true);
     range = { ...trimmedSelection(input), value: input.value };
@@ -5208,71 +5208,23 @@ function attachLinkTool(host, input, autosize, saveDraft = () => {}) {
     (selected && !selUrl ? url : text).focus();
     document.addEventListener("click", outside, true);
   }
-  if (btn) btn.onclick = () => { settle(); open(); };
-  // Pasting a URL. Over selected words (like Slack): they become the link text. With nothing selected:
-  // [url](url) with its text selected, so typing a word renames the link. Anything else (a space,
-  // punctuation, Enter, arrows, a click, leaving the box) turns it back into the plain URL straight away,
-  // so the box always holds exactly what will be sent. Backspace or Delete takes the whole paste out.
-  // The draft always keeps the plain-URL form, so a reopened draft holds what would be sent.
-  let fresh = null;   // the link just pasted while its text is still selected
-  const plain = (f) => f.value.slice(0, f.linkStart) + f.url + f.value.slice(f.after);
-  const drop = () => { fresh = null; document.removeEventListener("mousedown", clickAway, true); };
-  const settle = (after = "") => {
-    const f = fresh; drop();
-    if (!f || input.value !== f.value || !input.isConnected) return;
-    insertUndoable(input, f.url + after, f.linkStart, f.after);   // a native edit: undo still works
-    autosize();
-  };
-  // any click, in the box or elsewhere: settle first, while the box still has focus
-  // formatting buttons in the same composer operate on the selected link label instead of collapsing it first
-  const clickAway = (e) => {
-    const fmtBtn = e && e.target && e.target.closest && e.target.closest(".fmt-btn");
-    if (fmtBtn && host.contains(fmtBtn) && fmtBtn.dataset.fmt !== "link") {
-      if (fmtBtn.dataset.fmt === "codeblock" && fresh && input.value === fresh.value) {
-        const f = fresh;
-        settle();
-        input.setSelectionRange(f.linkStart, f.linkStart + f.url.length);
-      }
-      return;
-    }
-    settle();
-  };
+  if (btn) btn.onclick = open;
   input.addEventListener("keydown", (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "u") { e.preventDefault(); settle(); open(); return; }
-    if (fresh && !e.isComposing && /^(Enter|Tab|Escape|Arrow\w+|Home|End|Page\w+)$/.test(e.key)) settle();
+    if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "u") { e.preventDefault(); open(); }
   });
+  // Pasting a URL over selected words (like Slack) turns them into the link text; bare pastes stay plain URLs.
   input.addEventListener("paste", (e) => {
-    drop();
     if (e.defaultPrevented || !e.clipboardData || e.clipboardData.files.length) return;
+    if (input.selectionStart === input.selectionEnd) return;
     const pasted = e.clipboardData.getData("text/plain").trim(), href = normalizeLinkUrl(pasted);
     if (!/^https?:\/\/\S+$/i.test(pasted) || !href) return;   // only a real URL; plain text pastes as usual
-    const { start, end } = input.selectionStart === input.selectionEnd ? { start: input.selectionStart, end: input.selectionStart } : trimmedSelection(input);
+    const { start, end } = trimmedSelection(input);
     const selected = input.value.slice(start, end);
-    // in code, a link target or across lines: an ordinary paste
-    if (emojiLiteralContext(input.value.slice(0, start)) || /[`\n]/.test(selected)) return;
-    if (input.selectionStart === input.selectionEnd) {
-      e.preventDefault();
-      const label = linkLabel(pasted), link = `[${label}](${linkDest(href)})`;
-      insertUndoable(input, link, start, start);
-      fresh = { linkStart: start, start: start + 1, end: start + 1 + label.length, after: start + link.length, url: pasted, value: input.value };
-      input.setSelectionRange(fresh.start, fresh.end);
-      saveDraft(plain(fresh));
-      document.addEventListener("mousedown", clickAway, true);
-      autosize();
-      return;
-    }
-    if (start === end || normalizeLinkUrl(selected)) return;
+    // in code, a link target, across lines, whitespace-only, or over another URL: an ordinary paste
+    if (start === end || normalizeLinkUrl(selected) || emojiLiteralContext(input.value.slice(0, start)) || /[`\n]/.test(selected)) return;
     e.preventDefault();
     insertUndoable(input, markdownLink(selected, href), start, end);
     autosize();
-  });
-  input.addEventListener("beforeinput", (e) => {
-    const f = fresh;
-    if (!f || e.isComposing || input.value !== f.value || input.selectionStart !== f.start || input.selectionEnd !== f.end) return;
-    if (e.inputType.startsWith("delete")) { e.preventDefault(); drop(); insertUndoable(input, "", f.linkStart, f.after); autosize(); }
-    else if (e.inputType === "insertText" && /^[\s.,;:!?)\]}'"…]$/.test(e.data || "")) { e.preventDefault(); settle(e.data); }
-    else if (e.inputType === "insertLineBreak" || e.inputType === "insertParagraph") { e.preventDefault(); settle("\n"); }
-    else drop();   // a word: it becomes the link text
   });
 }
 
