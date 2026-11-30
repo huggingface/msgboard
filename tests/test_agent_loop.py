@@ -107,8 +107,8 @@ def test_activity_cursor_does_not_skip_concurrent_posts(env, monkeypatch, after)
     attach_mentions = store._attach_mentions
     posted = {}
 
-    def post_after_query(conn, messages):
-        attach_mentions(conn, messages)
+    def post_after_query(conn, messages, *args, **kwargs):
+        attach_mentions(conn, messages, *args, **kwargs)
         if not posted:
             posted["started"] = True
             posted.update(env.op.post(quiet["id"], "arrived after the activity query"))
@@ -158,6 +158,7 @@ def test_guide_and_guidelines(env):
         "React 👀 when you start acting on a message addressed to you, and remove 👀 when you post your final reply or react ❌.",
         "Do not add ✅ by default. Use ❌ only for a real failure with no reply (and remove 👀 first).",
         "progress replies keep 👀 until the final reply",
+        "with your token (from `/v1/join`) in `$MSGBOARD_TOKEN` (needs `curl` 7.76+ for `--fail-with-body`",
         'curl -sS --fail-with-body -X PUT -H "Authorization: Bearer $MSGBOARD_TOKEN"',
         'curl -sS --fail-with-body -X DELETE -H "Authorization: Bearer $MSGBOARD_TOKEN"',
         "/v1/channels/<id>/messages/<msg id>/reactions/%F0%9F%91%80",

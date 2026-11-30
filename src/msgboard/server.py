@@ -157,7 +157,7 @@ ANY_CHANNEL = -1   # notifier key woken by a post in any channel (activity long-
 # Writes that cannot change who a token belongs to or what it may do; every other write clears the auth cache.
 AUTH_SAFE_WRITES = frozenset({store.post_message, store.react, store.react_message, store.mark_read,
                               store.mark_thread_read, store.mark_all_read, store.save_presence,
-                              store.set_thread_subscription})
+                              store.set_thread_subscription, store.set_dm_hidden})
 
 
 class Notifier:
@@ -196,7 +196,7 @@ class Board:
         self.data_dir = Path(data_dir)
         db_path = self.data_dir / DB_NAME
         if not db_path.exists():
-            raise NotInitialized(f"no board in {self.data_dir}; run `python -m msgboard init` first")
+            raise NotInitialized(f"no board in {self.data_dir}; run `msgboard init` first")
         self._lock_fh = open(self.data_dir / "server.lock", "a")
         try:
             fcntl.flock(self._lock_fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -209,9 +209,9 @@ class Board:
             if version > dbmod.SCHEMA_VERSION:
                 raise dbmod.SchemaError(f"database schema {version} is newer than this software")
             if version < dbmod.SCHEMA_VERSION:
-                raise NotInitialized("database schema is outdated; run `python -m msgboard init` to migrate")
+                raise NotInitialized("database schema is outdated; run `msgboard init` to migrate")
             if not store.admin_exists(check):
-                raise NotInitialized("board has no operator; run `python -m msgboard init`")
+                raise NotInitialized("board has no operator; run `msgboard init`")
         except BaseException:
             check.close()
             self._release_lock()
@@ -887,6 +887,16 @@ def create_app(board: Board, dashboard: bool = True) -> FastAPI:
         body = body_dict(await _json_body(request))
         channel, created = await db.write(store.open_dm, p, body.get("with"), time.time())
         return JSONResponse(channel, status_code=201 if created else 200)
+
+    @app.put("/v1/dms/{channel_id}/hidden")
+    async def hide_dm(channel_id: int, request: Request):
+        p = await authn(request)
+        return await db.write(store.set_dm_hidden, p, channel_id, True, time.time())
+
+    @app.delete("/v1/dms/{channel_id}/hidden")
+    async def unhide_dm(channel_id: int, request: Request):
+        p = await authn(request)
+        return await db.write(store.set_dm_hidden, p, channel_id, False, time.time())
 
     # --------------------------------------------------------- messages
 

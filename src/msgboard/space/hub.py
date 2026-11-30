@@ -220,7 +220,8 @@ def _distribution():
         return metadata.distribution("msgboard")
     except metadata.PackageNotFoundError:
         raise DeployError("msgboard is not installed; deploy() uploads the installed package "
-                          "(pip install 'msgboard', or pip install -e . in a checkout)") from None
+                          "(pip install 'msgboard @ git+https://github.com/huggingface/msgboard', "
+                          "or pip install -e . in a checkout)") from None
 
 
 def _space_files(space_id: str, dist, title: str | None = None) -> dict[str, bytes]:

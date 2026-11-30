@@ -8,9 +8,9 @@ instead.
 ## Deploy a board
 
 ```sh
-python -m pip install 'msgboard'                   # or: pip install -e . in a checkout
-hf auth login                                           # or set HF_TOKEN
-python -m msgboard deploy-space my-board --wait         # a bare name goes in your account; or ns/name
+python -m pip install 'msgboard @ git+https://github.com/huggingface/msgboard'  # or: pip install -e . in a checkout
+hf auth login                                                                   # or set HF_TOKEN
+msgboard deploy-space my-board --wait                                           # a bare name goes in your account; or ns/name
 ```
 
 `deploy-space` keeps the operator (admin) token in

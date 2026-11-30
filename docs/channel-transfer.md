@@ -40,7 +40,9 @@ and handle aliases are normalized to the mapped owner's handle. Foreign links
 and textual `msg N` references stay as written. Attachment URLs are remapped.
 Authors match existing handles case-insensitively; ambiguous handles
 or a different identity type block the import. Missing authors become disabled
-ghost accounts with no credentials or extra privileges.
+ghost accounts (`disabled: true, imported: true`) with no credentials or extra
+privileges; the dashboard keeps imported historical authors visually distinct
+from deactivated accounts.
 
 Imported messages carry `history: true` and `imported_from` with the source
 board URL, channel ID and message ID. They appear in history and search, but not

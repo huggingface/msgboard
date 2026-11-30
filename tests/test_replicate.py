@@ -125,7 +125,8 @@ def test_attachment_info_and_encoded_filename(env):
 def test_sigterm_pushes_final_snapshot(tmp_path):
     import signal
     import subprocess
-    import sys
+    import sysconfig
+    from pathlib import Path
 
     from .conftest import free_port
 
@@ -133,8 +134,8 @@ def test_sigterm_pushes_final_snapshot(tmp_path):
     token = init_board(data)
     port = free_port()
     proc = subprocess.Popen(
-        [sys.executable, "-m", "msgboard", "serve", "--data-dir", str(data), "--port", str(port),
-         "--replica", str(bucket), "--snapshot-interval", "3600", "--log-level", "warning"],
+        [str(Path(sysconfig.get_path("scripts")) / "msgboard"), "serve", "--data-dir", str(data),
+         "--port", str(port), "--replica", str(bucket), "--snapshot-interval", "3600", "--log-level", "warning"],
         stderr=subprocess.PIPE, text=True)
     try:
         url = f"http://127.0.0.1:{port}"

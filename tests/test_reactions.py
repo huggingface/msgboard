@@ -61,8 +61,8 @@ def test_reactions_to_my_messages_show_in_activity(env):
 
 
 def test_message_reactions_shorthand_and_access(env):
-    import threading
     import time
+    from concurrent.futures import ThreadPoolExecutor
 
     gen = env.op.create_channel("general")
     _, _, ana = env.human("ana")
@@ -81,29 +81,41 @@ def test_message_reactions_shorthand_and_access(env):
     bot_http = env.http(bot.token)
     ana_http = env.http(ana.token)
     bob_http = env.http(bob.token)
+    op_http = env.http(env.op.token)
     eyes = "%F0%9F%91%80"
     db = env.server.board.db
 
     def gen_edit_rev():
         return next(c["edit_rev"] for c in ana.list_channels() if c["id"] == gen["id"])
 
-    def poll_edit_across(edits_after, action):
-        out: dict = {}
-        t0 = time.monotonic()
-        t = threading.Thread(target=lambda: out.update(ana_http.get(
-            f"/channels/{gen['id']}/messages",
-            params={"after": reply_msg["seq"], "edits_after": edits_after, "wait": 10},
-            timeout=15,
-        ).json()))
-        t.start()
-        deadline = time.monotonic() + 2.0
-        while not env.server.board.notifier._waiters.get(gen["id"]) and time.monotonic() < deadline:
+    def wait_for(predicate, timeout=5.0):
+        deadline = time.monotonic() + timeout
+        while not predicate():
+            assert time.monotonic() < deadline, "condition did not become true"
             time.sleep(0.01)
-        resp = action()
-        t.join(12)
-        elapsed = time.monotonic() - t0
-        assert not t.is_alive() and elapsed < 5.0
-        return resp, out
+
+    def poll_is_parked():
+        metrics = op_http.get("/metrics")
+        assert metrics.status_code == 200
+        data = metrics.json()
+        return data["open_polls"] == 1 and data["queued_reads"] == 0
+
+    def poll_edit_across(edits_after, action):
+        with ThreadPoolExecutor(1) as executor:
+            t0 = time.monotonic()
+            future = executor.submit(
+                ana_http.get,
+                f"/channels/{gen['id']}/messages",
+                params={"after": reply_msg["seq"], "edits_after": edits_after, "wait": 10},
+                timeout=15,
+            )
+            wait_for(poll_is_parked)
+            assert not future.done()
+            resp = action()
+            poll_resp = future.result(timeout=5.0)
+            elapsed = time.monotonic() - t0
+        assert poll_resp.status_code == 200 and elapsed < 5.0
+        return resp, poll_resp.json()
 
     # Prime auth cache so we can verify shorthand writes keep tokens cached (AUTH_SAFE_WRITES)
     ana.list_channels()
