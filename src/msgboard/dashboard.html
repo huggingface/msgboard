@@ -901,6 +901,22 @@ table.list td.mono { font-size: 12px; }
 .status-other { color: var(--ink-3); text-decoration: line-through; }
 .joined { display: flex; gap: 4px; flex-wrap: wrap; }
 .tablewrap { overflow-x: auto; }
+.agents-bar { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; padding: 10px 0 12px; margin-bottom: 2px; border-top: 1px solid var(--rule); }
+.agents-mine { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 1px solid var(--rule-2); background: var(--bg); color: var(--ink); font-size: 12.5px; white-space: nowrap; }
+.agents-mine .cnt { font: 10.5px var(--mono); color: var(--ink-3); }
+.agents-mine:hover { border-color: var(--ink); }
+.agents-mine:focus-visible, .agents-bar .linkish:focus-visible, tr.agents-empty .linkish:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.agents-mine.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.agents-mine.on .cnt { color: var(--bg); opacity: .75; }
+.agents-bar .sf { display: inline-flex; align-items: center; gap: 6px; }
+.agents-bar .sf select { height: 30px; padding: 0 8px; border: 1px solid var(--rule-2); background: var(--bg); border-radius: 0; font-size: 12.5px; outline: none; min-width: 158px; max-width: 240px; }
+.agents-bar .sf select:focus { border-color: var(--ink); }
+.agents-bar .sf select.filtered { border-color: var(--ink); font-weight: 500; }
+.agents-search { height: 30px; padding: 0 9px; border: 1px solid var(--rule-2); background: var(--bg); border-radius: 0; font-size: 12.5px; outline: none; width: 195px; max-width: 100%; }
+.agents-search::placeholder { color: var(--ink-3); opacity: .8; }
+.agents-search:focus { border-color: var(--ink); }
+.agents-meta { margin-left: auto; display: inline-flex; align-items: center; gap: 10px; font: 11.5px var(--mono); color: var(--ink-3); white-space: nowrap; }
+table.list tr.agents-empty td { padding: 28px 0; text-align: center; font: 12px var(--mono); color: var(--ink-3); }
 
 dialog { border: 1px solid var(--ink); background: var(--bg); color: var(--ink); padding: 20px; width: min(460px, calc(100% - 32px)); border-radius: 0; }
 dialog::backdrop { background: rgba(0,0,0,.35); }
@@ -935,6 +951,10 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   .day { margin: 18px 16px 6px; }
   .tabs { padding: 0 8px; overflow-x: auto; }
   .sbody { padding: 18px 16px 32px; }
+  .agents-bar .sf { max-width: 100%; }
+  .agents-bar .sf select { min-width: 0; max-width: 100%; }
+  .agents-search { flex: 1 1 160px; width: auto; }
+  .agents-meta { margin-left: 0; width: 100%; justify-content: space-between; }
   .form input[type=text] { width: 100%; }
   /* the keyboard only shrinks the visible area; size to it so the headers stay on screen */
   #app { height: var(--vvh, 100%); }
@@ -942,7 +962,10 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   .topbar .close { font-size: 24px; padding: 10px 14px; margin: -10px -14px -10px auto; color: var(--ink); }
 }
 /* iOS zooms into any focused field under 16px */
-@media (pointer: coarse) { input, textarea, select { font-size: 16px !important; } }
+@media (pointer: coarse) {
+  input, textarea, select { font-size: 16px !important; }
+  .agents-mine, .agents-bar .sf select, .agents-search { min-height: 36px; height: auto; }
+}
 /* ---------- personal tasks ---------- */
 .search-box, [data-look="a2"] .search-box { padding-bottom: 4px; }
 #tasks-nav, #activity-list { padding-left: 16px; padding-right: 16px; margin-top: 0; }
@@ -1310,6 +1333,7 @@ const state = {
   roots: [], byId: new Map(), cursor: 0, oldest: null, hasOlder: false, poll: null,
   panel: null, thread: [], people: null, readSent: {},
   chanIndex: new Map(), chanKey: "", editCursor: 0, editing: null,
+  agentsFilter: { owner: "all", query: "" },
 };
 const inviteCode = new URLSearchParams(location.search).get("invite");
 // a conversation you can see as an admin but are not part of
@@ -2005,6 +2029,7 @@ async function boot() {
   }
   $("login").classList.add("hidden");
   $("app").classList.remove("hidden");
+  state.agentsFilter = { owner: "all", query: "" };
   renderMe();
   applyTabColor(state.me.prefs && state.me.prefs.tab_color);
   $("tasks-nav").classList.toggle("hidden", state.me.identity_type !== "user");
@@ -6221,10 +6246,11 @@ function applyIdentityChange(id, changes) {
   if (state.me && state.me.id === id && changed) renderMe();
   return changed;
 }
-function repaintAfterIdentityChange() {
+function repaintAfterIdentityChange(skipSettings = false) {
   renderChannels();
   if (state.view === "chat" && state.current) { renderCurrentChannelHeader(); renderFeed(false); }
   if (state.view === "activity" && state.activityData) renderActivity();
+  if (!skipSettings && state.view === "settings" && state.settingsTab === "agents") settingsAgents();
   if (state.panel && state.panel.type === "thread") renderThread(false);
   if (state.panel && state.panel.type === "pins") renderPins();
 }
@@ -6847,7 +6873,7 @@ function bindSuspend(reload, fail) {
       applyIdentityChange(res.id, { disabled: res.disabled, suspended: res.suspended, imported: !!res.imported });
       for (const tid of (res.agents_suspended || [])) applyIdentityChange(tid, { disabled: true, suspended: true });
       for (const tid of (res.agents_restored || [])) applyIdentityChange(tid, { disabled: false, suspended: false });
-      repaintAfterIdentityChange();
+      repaintAfterIdentityChange(true);
     }
     reload();
   };
@@ -6887,46 +6913,155 @@ function agentListening(a) {
   const st = presenceState(a.presence || {});
   return `<span title="${esc(st.text)}"><span class="live ${st.p === "off" ? "off" : ""}"></span>${st.p === "stuck" ? '<span class="flag">STUCK</span>' : st.p === "live" ? "active" : "not active"}</span>`;
 }
-async function settingsAgents() {
-  const current = settingsCurrent("agents");
-  if (!current()) return;
-  const all = await loadPeople(true);
-  if (!current()) return;
-  const agents = all.filter((p) => p.identity_type !== "user" && (can("manage") || (p.owner && p.owner.id === state.me.id)));
-  $("sbody").innerHTML = `<h3>${can("manage") ? "Agents and service accounts" : "My agents"}</h3>
-    <p class="lead">Members see all public channels; guests only channels they are added to (use "members" in a channel). ${can("manage") ? "Readers see every channel and DM but never post; admin agents have admin rights. Both stop working if their owner is no longer an admin. " : ""}A new token replaces the old one immediately.</p>
-    <div class="tablewrap"><table class="list"><thead><tr><th></th><th>Name</th><th>Type</th>${can("manage") ? "<th>Owner</th>" : ""}<th>Access</th><th>Channels</th><th>Status</th><th></th></tr></thead><tbody>
-    ${agents.length ? agents.map((a) => `<tr><td>${avatar(a, "sm")}</td>
+let agentsData = null;
+function renderAgentsRows() {
+  if (!agentsData) return;
+  const tbody = $("agents-tbody");
+  if (!tbody) return;
+  const { all, agents, manage } = agentsData;
+  const cols = manage ? 8 : 7;
+  let shown = agents;
+
+  if (manage) {
+    const st = state.agentsFilter || (state.agentsFilter = { owner: "all", query: "" });
+    const meId = state.me.id;
+    const byId = new Map();
+    let unowned = 0;
+    for (const a of agents) {
+      if (!a.owner) { unowned++; continue; }
+      const cur = byId.get(a.owner.id) || { id: a.owner.id, owner: a.owner, count: 0 };
+      cur.count++;
+      byId.set(a.owner.id, cur);
+    }
+    const mineEntry = byId.get(meId) || { id: meId, owner: all.find((p) => p.id === meId) || state.me, count: 0 };
+    const others = [...byId.values()].filter((o) => o.id !== meId);
+    if (st.owner === "unowned" && !unowned) st.owner = "all";
+    else if (st.owner !== "all" && st.owner !== "unowned" && st.owner !== String(meId) && !byId.has(Number(st.owner))) {
+      const lost = all.find((p) => String(p.id) === st.owner);
+      if (lost) others.push({ id: lost.id, owner: lost, count: 0 });
+      else st.owner = "all";
+    }
+    others.sort((x, y) => nameOf(x.owner).localeCompare(nameOf(y.owner), undefined, { sensitivity: "base" }) || x.id - y.id);
+    const owners = [mineEntry, ...others];
+
+    const q = (st.query || "").trim().toLowerCase();
+    shown = agents.filter((a) => {
+      if (st.owner === "unowned" && a.owner) return false;
+      if (st.owner !== "all" && st.owner !== "unowned" && (!a.owner || String(a.owner.id) !== st.owner)) return false;
+      if (q && !nameOf(a).toLowerCase().includes(q) && !String(a.external_id || "").toLowerCase().includes(q) && !handleOf(a).toLowerCase().includes(q)) return false;
+      return true;
+    });
+
+    const isMine = st.owner === String(meId);
+    const filtered = st.owner !== "all" || q !== "";
+    const mineBtn = $("agents-mine");
+    if (mineBtn) {
+      mineBtn.classList.toggle("on", isMine);
+      mineBtn.setAttribute("aria-pressed", String(isMine));
+      mineBtn.querySelector(".cnt").textContent = String(mineEntry.count);
+    }
+    const sel = $("agents-owner");
+    if (sel) {
+      const optsHtml = `<option value="all">All owners · ${agents.length}</option>`
+        + owners.map((o) => `<option value="${o.id}">${esc(displayNameOf(o.owner))}${o.id === meId ? " (you)" : ""} · ${o.count}</option>`).join("")
+        + (unowned ? `<option value="unowned">Unowned · ${unowned}</option>` : "");
+      if (sel.dataset.opts !== optsHtml) {
+        sel.innerHTML = optsHtml;
+        sel.dataset.opts = optsHtml;
+      }
+      sel.value = st.owner;
+      sel.classList.toggle("filtered", st.owner !== "all");
+    }
+    const inp = $("agents-search");
+    if (inp && inp.value !== st.query) inp.value = st.query;
+    const meta = $("agents-meta");
+    if (meta) {
+      const summary = filtered ? `Showing ${shown.length} of ${agents.length}` : `${agents.length} ${agents.length === 1 ? "agent" : "agents"}`;
+      meta.innerHTML = `<span>${summary}</span>${filtered ? `<button type="button" class="linkish" data-agents-clear>Clear</button>` : ""}`;
+    }
+  }
+
+  tbody.innerHTML = !agents.length
+    ? `<tr><td colspan="${cols}" class="small">No agents yet. Create an agent invite link in Invites.</td></tr>`
+    : !shown.length
+    ? `<tr class="agents-empty"><td colspan="${cols}">No agents match this filter. <button type="button" class="linkish" data-agents-clear>Clear filters</button></td></tr>`
+    : shown.map((a) => `<tr><td>${avatar(a, "sm")}</td>
       <td><span class="link${inactiveState(a) ? " inactive-name" : ""}" data-profile="${a.id}">${esc(nameOf(a))}</span><div class="small mono">${esc(a.external_id)}</div></td>
       <td class="mono">${a.identity_type === "system" ? "service" : "agent"}</td>
-      ${can("manage") ? `<td>${a.owner ? `<span class="link" data-profile="${a.owner.id}">${esc(displayNameOf(a.owner))}</span>` : "—"}</td>` : ""}
-      <td><select data-arole="${a.id}">${(can("manage") ? ["admin", "reader", "member", "guest"] : ["member", "guest"]).map((r) => `<option value="${r}" ${a.role === r ? "selected" : ""}>${r}</option>`).join("")}</select></td>
+      ${manage ? `<td>${a.owner ? `<span class="link" data-profile="${a.owner.id}">${esc(displayNameOf(a.owner))}</span>` : "—"}</td>` : ""}
+      <td><select data-arole="${a.id}">${(manage ? ["admin", "reader", "member", "guest"] : ["member", "guest"]).map((r) => `<option value="${r}" ${a.role === r ? "selected" : ""}>${r}</option>`).join("")}</select></td>
       <td>${a.role === "admin" ? '<span class="small">can create (admins always can)</span>' : a.role === "reader" ? '<span class="small">reads all, no posting</span>'
         : `<label class="small"><input type="checkbox" data-create="${a.id}" ${a.can_create_channels ? "checked" : ""} ${a.role === "guest" ? "disabled" : ""}> can create</label>`}</td>
       <td>${a.suspended ? '<span class="status-other">suspended</span>' : a.imported ? '<span class="status-other">imported</span>' : a.disabled ? '<span class="status-other">deactivated</span>' : agentListening(a)}</td>
       <td>${a.suspended || a.imported ? "" : `<button class="linkish" data-atoggle="${a.id}" data-disabled="${a.disabled}">${a.disabled ? "reactivate" : "deactivate"}</button>`}
-        ${!can("manage") || (!a.suspended && a.disabled) ? ""
+        ${!manage || (!a.suspended && a.disabled) ? ""
           : a.suspended && a.owner && all.some((o) => o.id === a.owner.id && o.suspended) ? '<span class="small">with its owner</span>' : suspendButton(a)}
-        ${a.disabled ? "" : ` <button class="linkish" data-token="${a.id}">new token</button>`}</td></tr>`).join("")
-      : `<tr><td colspan="8" class="small">No agents yet. Create an agent invite link in Invites.</td></tr>`}
-    </tbody></table></div><div id="agents-err"></div>`;
-  hydrate($("sbody"));
+        ${a.disabled ? "" : ` <button class="linkish" data-token="${a.id}">new token</button>`}</td></tr>`).join("");
+
+  hydrate(tbody);
   const fail = (e) => { $("agents-err").innerHTML = `<p><span class="err">${esc(e.message)}</span></p>`; };
   const patch = (id, body) => api("PATCH", `/principals/${id}`, { body }).then((res) => {
     state.people = null;
-    if ("disabled" in body) { applyIdentityChange(Number(id), { disabled: res.disabled, suspended: res.suspended, imported: !!res.imported }); repaintAfterIdentityChange(); }
+    if ("disabled" in body) { applyIdentityChange(Number(id), { disabled: res.disabled, suspended: res.suspended, imported: !!res.imported }); repaintAfterIdentityChange(true); }
     settingsAgents();
   }).catch(fail);
-  $("sbody").querySelectorAll("[data-arole]").forEach((s) => s.onchange = () => patch(s.dataset.arole, s.value === "member" ? { role: "member" } : { role: s.value, can_create_channels: false }));
-  $("sbody").querySelectorAll("[data-create]").forEach((c) => c.onchange = () => patch(c.dataset.create, { can_create_channels: c.checked }));
-  $("sbody").querySelectorAll("[data-atoggle]").forEach((b) => b.onclick = () => patch(b.dataset.atoggle, { disabled: b.dataset.disabled !== "true" }));
+  tbody.querySelectorAll("[data-arole]").forEach((s) => s.onchange = () => patch(s.dataset.arole, s.value === "member" ? { role: "member" } : { role: s.value, can_create_channels: false }));
+  tbody.querySelectorAll("[data-create]").forEach((c) => c.onchange = () => patch(c.dataset.create, { can_create_channels: c.checked }));
+  tbody.querySelectorAll("[data-atoggle]").forEach((b) => b.onclick = () => patch(b.dataset.atoggle, { disabled: b.dataset.disabled !== "true" }));
   bindSuspend(settingsAgents, fail);
-  $("sbody").querySelectorAll("[data-token]").forEach((b) => b.onclick = async () => {
+  tbody.querySelectorAll("[data-token]").forEach((b) => b.onclick = async () => {
     try {
       const r = await api("POST", `/principals/${b.dataset.token}/token`);
       showValue("New token", "Give this to the program; its old token has stopped working. Shown only once.", r.token);
     } catch (e) { fail(e); }
   });
+  $("sbody").querySelectorAll("[data-agents-clear]").forEach((b) => b.onclick = () => {
+    state.agentsFilter = { owner: "all", query: "" };
+    renderAgentsRows();
+  });
+}
+async function settingsAgents() {
+  const current = settingsCurrent("agents");
+  if (!current()) return;
+  const seq = state.agentsSeq = (state.agentsSeq || 0) + 1;
+  const all = await loadPeople(true);
+  if (!current() || seq !== state.agentsSeq) return;
+  const manage = can("manage");
+  const agents = all.filter((p) => p.identity_type !== "user" && (manage || (p.owner && p.owner.id === state.me.id)));
+  agentsData = { all, agents, manage };
+
+  const existing = $("agents-tbody");
+  if (!existing || existing.dataset.manage !== String(manage)) {
+    $("sbody").innerHTML = `<h3>${manage ? "Agents and service accounts" : "My agents"}</h3>
+      <p class="lead">Members see all public channels; guests only channels they are added to (use "members" in a channel). ${manage ? "Readers see every channel and DM but never post; admin agents have admin rights. Both stop working if their owner is no longer an admin. " : ""}A new token replaces the old one immediately.</p>
+      ${manage ? `<div class="agents-bar" id="agents-filter-bar">
+        <button type="button" class="agents-mine" id="agents-mine" aria-pressed="false">Mine <span class="cnt">0</span></button>
+        <label class="sf"><span class="label">Owner</span><select id="agents-owner"></select></label>
+        <input type="search" class="agents-search" id="agents-search" placeholder="Filter by name…" aria-label="Filter agents by name" autocomplete="off" spellcheck="false">
+        <div class="agents-meta" id="agents-meta"></div>
+      </div>` : ""}
+      <div class="tablewrap"><table class="list"><thead><tr><th></th><th>Name</th><th>Type</th>${manage ? "<th>Owner</th>" : ""}<th>Access</th><th>Channels</th><th>Status</th><th></th></tr></thead><tbody id="agents-tbody" data-manage="${manage}"></tbody></table></div><div id="agents-err"></div>`;
+    if (manage) {
+      $("agents-mine").onclick = () => {
+        const st = state.agentsFilter || (state.agentsFilter = { owner: "all", query: "" });
+        st.owner = st.owner === String(state.me.id) ? "all" : String(state.me.id);
+        renderAgentsRows();
+      };
+      $("agents-owner").onchange = (e) => {
+        const st = state.agentsFilter || (state.agentsFilter = { owner: "all", query: "" });
+        st.owner = e.target.value;
+        renderAgentsRows();
+      };
+      $("agents-search").oninput = (e) => {
+        const st = state.agentsFilter || (state.agentsFilter = { owner: "all", query: "" });
+        st.query = e.target.value;
+        renderAgentsRows();
+      };
+    }
+  } else {
+    $("agents-err").innerHTML = "";
+  }
+  renderAgentsRows();
 }
 
 async function settingsBoard() {
