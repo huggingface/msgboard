@@ -508,6 +508,17 @@ button.fchip:hover { border-color: var(--ink); }
 .actions button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linejoin: round; stroke-linecap: round; display: block; }
 .actions button:hover { background: var(--ink); color: var(--bg); }
 .actions button + button { border-left: 1px solid var(--rule-2); }
+/* "⋯": the less used actions, in a small menu under the button */
+.actions .more-wrap { position: relative; display: flex; border-left: 1px solid var(--rule-2); }
+.actions [data-more] { font: 15px/1 var(--sans); min-width: 30px; }
+.actions .more-menu { display: none; position: absolute; top: calc(100% + 4px); right: -1px; z-index: 9; min-width: 220px; background: var(--bg); border: 1px solid var(--ink); padding: 4px 0; box-shadow: 4px 4px 0 var(--rule); }
+.actions .more-wrap.open .more-menu { display: block; }
+.actions .more-wrap.open [data-more] { background: var(--ink); color: var(--bg); }
+.actions .more-menu button { display: flex; gap: 10px; align-items: center; justify-content: flex-start; width: 100%; padding: 7px 14px; border: 0; font: 13px var(--sans); color: var(--ink); text-align: left; }
+.actions .more-menu button:hover, .actions .more-menu button:focus-visible { background: var(--ink); color: var(--bg); outline: none; }
+.actions .more-menu button:disabled { opacity: .45; }
+.actions .more-menu button svg { width: 15px; height: 15px; flex: none; }
+.actions:has(.more-wrap.open) { opacity: 1; pointer-events: auto; }
 .body .edited { font: 11px var(--mono); color: var(--ink-3, var(--ink-2)); white-space: nowrap; cursor: pointer; }
 .body .edited:hover { color: var(--ink); text-decoration: underline; }
 .version { border-left: 2px solid var(--rule-2); padding: 2px 0 2px 12px; margin-bottom: 16px; }
@@ -2800,15 +2811,21 @@ function messageHTML(m, first, { inThread = false, rootId = null } = {}) {
   h += `</div>`;
   const acts = [];
   const act = (attrs, icon, label) => `<button ${attrs} title="${label}" aria-label="${label}">${ICONS[icon]}</button>`;
+  // the bar keeps the everyday actions; the rest sit under "⋯"
+  const item = (attrs, icon, label) => `<button type="button" role="menuitem" ${attrs} title="${label}" aria-label="${label}">${ICONS[icon]}<span class="mlabel">${label}</span></button>`;
+  const more = [];
   if (canWriteHere()) acts.push(act(`data-react-pick="${m.id}"`, "react", "Add reaction"));
-  if (canPin()) acts.push(act(`data-pin="${m.id}" data-on="${m.pinned ? 0 : 1}"`, "pin", m.pinned ? "Unpin from channel" : "Pin to channel"));
   if (!inThread && canWriteHere()) acts.push(act(`data-thread="${m.id}"`, "reply", "Reply in thread"));
-  acts.push(act(`data-copy-text="${m.id}"`, "copy", "Copy message text"));
   acts.push(act(`data-copy-link="${m.id}"`, "link", "Copy link to message"));
-  const threadId = m.thread_id || m.id, subscription = (m.thread_id ? state.byId.get(threadId) : m)?.subscription;
-  if (state.me) acts.push(`<button type="button" data-thread-subscribe="${threadId}" class="${subscription?.subscribed ? "subscribed" : ""}" aria-pressed="${!!subscription?.subscribed}" title="${subscription?.subscribed ? "Unsubscribe from" : "Subscribe to"} replies" aria-label="${subscription?.subscribed ? "Unsubscribe from" : "Subscribe to"} replies"${!subscription || subscriptionPending.has(threadId) ? " disabled" : ""}>${ICONS.bell}</button>`);
   if (!editingThis && state.me && m.sender.id === state.me.id && state.me.identity_type === "user" && canWriteHere()) acts.push(act(`data-edit="${m.id}" data-where="${where}"`, "edit", "Edit message"));
-  if (can("manage")) acts.push(act(`data-delete-msg="${m.id}"`, "trash", "Delete message (admin)"));
+  if (canPin()) more.push(item(`data-pin="${m.id}" data-on="${m.pinned ? 0 : 1}"`, "pin", m.pinned ? "Unpin from channel" : "Pin to channel"));
+  const threadId = m.thread_id || m.id, subscription = (m.thread_id ? state.byId.get(threadId) : m)?.subscription;
+  const subLabel = `${subscription?.subscribed ? "Unsubscribe from" : "Subscribe to"} replies`;
+  if (state.me) more.push(`<button type="button" data-thread-subscribe="${threadId}" class="${subscription?.subscribed ? "subscribed" : ""}" aria-pressed="${!!subscription?.subscribed}" title="${subLabel}" aria-label="${subLabel}"${!subscription || subscriptionPending.has(threadId) ? " disabled" : ""}>${ICONS.bell}<span class="mlabel">${subLabel}</span></button>`);
+  more.push(item(`data-copy-text="${m.id}"`, "copy", "Copy message text"));
+  if (can("manage")) more.push(item(`data-delete-msg="${m.id}"`, "trash", "Delete message (admin)"));
+  if (more.length) acts.push(`<span class="more-wrap"><button type="button" data-more="${m.id}" title="More actions" aria-label="More actions" aria-haspopup="menu" aria-expanded="false">⋯</button>` +
+    `<span class="more-menu" aria-label="More actions">${more.join("")}</span></span>`);
   if (acts.length) h += `<div class="actions">${acts.join("")}</div>`;
   return h;
 }
@@ -3280,6 +3297,8 @@ document.addEventListener("click", (e) => {
   if (bf) { e.preventDefault(); openViewer([bf.dataset.boardFile], 0); return; }
   const cl = e.target.closest("[data-copy-link]");
   if (cl) { copyText(boardURL("msg/" + cl.dataset.copyLink), cl); return; }
+  const moreBtn = e.target.closest("[data-more]");
+  if (moreBtn) { toggleMoreMenu(moreBtn.closest(".more-wrap"), e.detail === 0); return; }
   const pinBtn = e.target.closest("[data-pin]");
   if (pinBtn) { setPinned(Number(pinBtn.dataset.pin), pinBtn.dataset.on === "1"); return; }
   const unpinBtn = e.target.closest("[data-unpin]");
@@ -4692,6 +4711,7 @@ function paintSubscriptionButtons() {
     button.setAttribute("aria-pressed", String(!!sub?.subscribed));
     button.setAttribute("aria-label", label); button.title = label;
     if (button === header) button.innerHTML = ICONS.bell + `<span>${sub?.subscribed ? "Unsubscribe" : "Subscribe"}</span>`;
+    else if (button.querySelector(".mlabel")) button.querySelector(".mlabel").textContent = label;
   }
 }
 function applySubscription(channelId, id, subscription) {
@@ -4852,6 +4872,38 @@ async function copyText(text, el) {
 const docsOn = () => !state.me || !state.me.settings || state.me.settings.channel_docs !== false;
 const DOC_ICON = `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M4.5 2.5h6l3 3v10h-9z"/><path d="M10.5 2.5v3h3"/><path d="M6.8 9h4.4M6.8 11.5h4.4"/></svg>`;
 $("ch-doc").innerHTML = DOC_ICON;
+// ------------------------------------------------------------------ "⋯" menu of the less used message actions
+function closeMoreMenus(except) {
+  for (const w of document.querySelectorAll(".more-wrap.open")) {
+    if (w === except) continue;
+    w.classList.remove("open");
+    w.querySelector(".more-menu").removeAttribute("role");   // only an open menu is a menu (swipes check for one)
+    w.querySelector("[data-more]").setAttribute("aria-expanded", "false");
+  }
+}
+function toggleMoreMenu(wrap, byKeyboard) {
+  if (!wrap) return;
+  const open = !wrap.classList.contains("open");
+  closeMoreMenus(wrap);
+  wrap.classList.toggle("open", open);
+  wrap.querySelector("[data-more]").setAttribute("aria-expanded", String(open));
+  const menu = wrap.querySelector(".more-menu");
+  if (open) { menu.setAttribute("role", "menu"); if (byKeyboard) menu.querySelector("button:not(:disabled)")?.focus(); }
+  else menu.removeAttribute("role");
+}
+document.addEventListener("pointerdown", (e) => { if (!e.target.closest(".more-wrap.open")) closeMoreMenus(); }, true);
+// choosing an action closes the menu, whichever handler runs it (some stop at their own match)
+document.addEventListener("click", (e) => { if (e.target.closest && e.target.closest(".more-menu button")) setTimeout(closeMoreMenus); }, true);
+document.addEventListener("keydown", (e) => {
+  const wrap = document.querySelector(".more-wrap.open");
+  if (!wrap) return;
+  if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeMoreMenus(); wrap.querySelector("[data-more]").focus(); return; }
+  if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key) || !wrap.contains(document.activeElement)) return;
+  e.preventDefault();
+  const items = [...wrap.querySelectorAll(".more-menu button:not(:disabled)")], i = items.indexOf(document.activeElement);
+  const n = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : (i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+  items[n]?.focus();
+}, true);
 // ------------------------------------------------------------------ pinned messages (people pin; everyone sees them)
 const canPin = () => !!state.me && state.me.identity_type === "user" && canWriteHere();
 let pinsLoad = 0;

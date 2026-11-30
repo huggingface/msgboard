@@ -113,10 +113,14 @@ def test_subscription_buttons_share_state_on_desktop_and_touch(env, tmp_path):
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.goto(env.url + "/#subscription-checks")
         post = page.locator(f'#messages [data-mid="{tid}"] [data-thread-subscribe]')
+        actions = page.locator(f'#messages [data-mid="{tid}"] .actions')
+        more = actions.locator("[data-more]")                # subscribe lives under "⋯"
         pw.expect(post).to_be_enabled()         # works on a post before its first reply
-        pw.expect(post.locator("..")).to_have_css("pointer-events", "none")
+        pw.expect(actions).to_have_css("pointer-events", "none")
+        more.focus()
+        pw.expect(actions).to_have_css("pointer-events", "auto")
+        more.press("Enter")                     # opens the menu from the keyboard
         post.focus()
-        pw.expect(post.locator("..")).to_have_css("pointer-events", "auto")
         post.press("Space")
         pw.expect(post).to_have_attribute("aria-pressed", "true")
         page.locator(f'#messages [data-mid="{tid}"]').hover()
@@ -152,6 +156,8 @@ def test_subscription_buttons_share_state_on_desktop_and_touch(env, tmp_path):
         assert [m["id"] for m in reader.activity()] == [mention["id"]]
         page.reload()
         pw.expect(post).to_have_attribute("aria-pressed", "false")
+        more.focus()
+        more.press("Enter")
         post.focus()
         post.press("Enter")
         pw.expect(post).to_have_attribute("aria-pressed", "true")
@@ -163,10 +169,14 @@ def test_subscription_buttons_share_state_on_desktop_and_touch(env, tmp_path):
         mobile.on("pageerror", lambda error: errors.append(str(error)))
         mobile.goto(env.url + f"/#msg/{tid}")
         mobile_post = mobile.locator(f'#messages [data-mid="{tid}"] [data-thread-subscribe]')
-        pw.expect(mobile_post.locator("..")).to_have_css("opacity", "1")
-        pw.expect(mobile_post.locator("..")).to_have_css("pointer-events", "auto")
-        mobile_post.tap()                       # the control is visible before the first tap
+        mobile_actions = mobile.locator(f'#messages [data-mid="{tid}"] .actions')
+        mobile_more = mobile_actions.locator("[data-more]")
+        pw.expect(mobile_actions).to_have_css("opacity", "1")
+        pw.expect(mobile_actions).to_have_css("pointer-events", "auto")
+        mobile_more.tap()                       # the bar is visible before the first tap; "⋯" holds subscribe
+        mobile_post.tap()
         pw.expect(mobile_post).to_have_attribute("aria-pressed", "false")
+        mobile_more.tap()
         mobile_post.tap()
         pw.expect(mobile_post).to_have_attribute("aria-pressed", "true")
         mobile.locator(f'#messages .replies[data-thread="{tid}"]').tap()
@@ -196,6 +206,8 @@ def test_subscription_buttons_share_state_on_desktop_and_touch(env, tmp_path):
         pw.expect(composer).to_have_value("")
         own = reader.read(cid)["messages"][-1]
         # A choice on another thread must not invalidate this thread's pending read.
+        more.focus()
+        more.press("Enter")
         post.focus()
         post.press("Enter")
         pw.expect(post).to_have_attribute("aria-pressed", "true")

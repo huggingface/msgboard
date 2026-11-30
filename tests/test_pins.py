@@ -82,8 +82,28 @@ def test_pins_in_the_dashboard(env, tmp_path):
         msg = page.locator(f'#messages .msg[data-mid="{rules["id"]}"]')
         header = page.locator("#ch-pins")
         pw.expect(header).to_be_hidden()                                       # nothing pinned yet
+        # the bar keeps React, Reply, Copy link (and Edit on your own); Pin, Subscribe, Copy text sit under "⋯"
         msg.hover()
+        bar = msg.locator(".actions > button, .actions > .more-wrap > [data-more]").evaluate_all(
+            "els => els.map(e => Object.keys(e.dataset)[0])")
+        assert bar == ["reactPick", "thread", "copyLink", "edit", "more"], bar
+        menu = msg.locator(".more-menu")
+        pw.expect(menu).to_be_hidden()
+        assert page.evaluate("!document.querySelector('[role=menu]')")       # a closed menu is not a menu
+        msg.locator("[data-more]").click()
+        pw.expect(menu).to_be_visible()
+        # (ana wrote it, so she already follows its replies)
+        assert menu.locator("button .mlabel").all_inner_texts() == ["Pin to channel", "Unsubscribe from replies", "Copy message text"]
+        page.screenshot(path=str(tmp_path / "more-menu.png"))
+        page.keyboard.press("Escape")                                          # Escape closes it
+        pw.expect(menu).to_be_hidden()
+        msg.locator("[data-more]").click()
+        page.locator("#ch-title").click()                                      # so does a click elsewhere
+        pw.expect(menu).to_be_hidden()
+        msg.hover()
+        msg.locator("[data-more]").click()
         msg.locator("[data-pin]").click()
+        pw.expect(menu).to_be_hidden()                                         # and choosing an action
         pw.expect(msg.locator(".pin-label")).to_contain_text("Pinned by ana")
         pw.expect(header).to_be_visible()
         pw.expect(header).to_contain_text("1")
@@ -113,6 +133,7 @@ def test_pins_in_the_dashboard(env, tmp_path):
         pw.expect(agent_page.locator("#ch-pins")).to_contain_text("1")
         assert agent_page.locator("#messages [data-pin]").count() == 0
         phone = open_page(token, viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+        phone.locator(f'#messages .msg[data-mid="{rules["id"]}"] .actions [data-more]').tap()
         pw.expect(phone.locator(f'#messages .msg[data-mid="{rules["id"]}"] .actions [data-pin]')).to_be_visible()
         pw.expect(phone.locator("#ch-pins")).to_be_visible()
         assert phone.evaluate("document.documentElement.scrollWidth <= innerWidth")
