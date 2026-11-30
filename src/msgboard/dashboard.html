@@ -215,6 +215,10 @@ mark { background: var(--ink); color: var(--bg); padding: 0 1px; }
 .navlist .avatar.xs { width: 16px; height: 16px; }
 .lock { width: 10px; height: 11px; fill: none; stroke: currentColor; stroke-width: 1.4; }
 .side-foot { border-top: 1px solid var(--rule); }
+.tab-colors { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 6px; }
+.tab-colors button { width: 24px; height: 24px; padding: 0; border: 1px solid var(--rule-2); cursor: pointer; }
+.tab-colors button.on { outline: 2px solid var(--ink); outline-offset: 2px; }
+.tab-colors button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .show-private { display: flex; align-items: center; gap: 6px; padding: 10px 16px 0; font: 11px var(--mono); color: var(--ink-3); cursor: pointer; }
 .show-private.hidden { display: none; }
 .side-toggles { display: flex; flex-wrap: wrap; gap: 0 14px; }
@@ -1243,6 +1247,9 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
         <label class="show-private hidden" id="notify-row" title="A system notification when someone mentions you, replies in your threads or sends you a DM, while this board is open in a tab"><input type="checkbox" id="notify-on"> Notify me in this browser</label>
   <p class="small">System notifications for mentions, DMs and replies in threads you follow. Keep a board tab open.</p>
   <p id="notify-status" class="small" role="status"></p>
+  <h3>Tab icon</h3>
+  <div class="tab-colors" id="tab-colors" role="radiogroup" aria-label="Tab icon colour"></div>
+  <p class="small">The colour of this board's icon in your browser tabs, so you can tell boards apart. Only you see it.</p>
   <div id="private-preference"><h3>Sidebar</h3>
         <label class="show-private hidden" id="show-private-row" title="Admins can see private channels and DMs they are not part of"><input type="checkbox" id="show-private"> Show private channels I haven’t joined</label>
   <p class="small">Admin only. Includes other direct messages. This changes sidebar visibility, not access or membership.</p></div>
@@ -1970,6 +1977,7 @@ async function boot() {
   $("login").classList.add("hidden");
   $("app").classList.remove("hidden");
   renderMe();
+  applyTabColor(state.me.prefs && state.me.prefs.tab_color);
   $("tasks-nav").classList.toggle("hidden", state.me.identity_type !== "user");
   $("new-channel").classList.remove("hidden");
   $("new-dm").classList.toggle("hidden", !can("post"));
@@ -2169,6 +2177,40 @@ const showPrivate = () => !!(state.me && state.me.prefs && state.me.prefs.show_p
 const hideArchived = () => !!(state.me && state.me.prefs && state.me.prefs.hide_archived);
 const hiddenDms = () => (state.me && state.me.prefs && state.me.prefs.hidden_dms) || [];
 const isDmHidden = (c) => c.kind === "dm" && !observing(c) && hiddenDms().includes(c.id);
+// Your colour for this board's icon in browser tabs (a personal preference). The icon is drawn here,
+// so a colour needs no extra files: an SVG for browsers that take one, PNGs for the rest.
+const TAB_COLORS = ["#111111", "#dc2626", "#ea580c", "#ca8a04", "#16a34a", "#0d9488", "#2563eb", "#7c3aed", "#db2777"];
+const tabIconLinks = [...document.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"]')].map((l) => [l, l.href]);
+const tabIconSvg = (c) => `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' fill='${c}'/>` +
+  `<path d='M8 12h48v30H28l-11 11V42H8z' fill='#fff'/><path d='M16 20h32v5H16zM16 29h20v5H16z' fill='${c}'/></svg>`;
+let tabIconDrawn = null;
+async function applyTabColor(color) {
+  color = TAB_COLORS.includes(color) && color !== TAB_COLORS[0] ? color : null;
+  if (tabIconDrawn === color) return;
+  tabIconDrawn = color;
+  if (!color) { for (const [link, href] of tabIconLinks) link.href = href; return; }
+  const svg = "data:image/svg+xml," + encodeURIComponent(tabIconSvg(color)), img = new Image();
+  img.src = svg;
+  try { await img.decode(); } catch { return; }
+  if (tabIconDrawn !== color) return;   // changed again meanwhile
+  for (const [link] of tabIconLinks) {
+    if (link.type === "image/svg+xml") { link.href = svg; continue; }
+    const size = link.rel === "apple-touch-icon" ? 180 : 32, canvas = document.createElement("canvas");
+    canvas.width = canvas.height = size; canvas.getContext("2d").drawImage(img, 0, 0, size, size);
+    link.href = canvas.toDataURL("image/png");
+  }
+}
+function renderTabColors() {
+  const current = (state.me.prefs && state.me.prefs.tab_color) || TAB_COLORS[0];
+  $("tab-colors").innerHTML = TAB_COLORS.map((c) => `<button type="button" role="radio" aria-checked="${c === current}" ` +
+    `class="${c === current ? "on" : ""}" data-tab-color="${c}" style="background:${c}" title="${c === TAB_COLORS[0] ? "Default (black)" : c}"></button>`).join("");
+}
+$("tab-colors").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-tab-color]"); if (!b) return;
+  const c = b.dataset.tabColor === TAB_COLORS[0] ? null : b.dataset.tabColor;
+  saveSidebarPrefs({ tab_color: c }); renderTabColors(); applyTabColor(c);
+});
+
 // Personal sidebar layout uses the existing account preferences endpoint.
 const channelGroups = () => (state.me.prefs && state.me.prefs.channel_groups) || [];
 let prefQueue = Promise.resolve(), prefRevision = 0, prefChanged = {}, prefConfirmed = null, prefOwner = null;
@@ -2179,7 +2221,7 @@ function saveSidebarPrefs(changes) {
   for (const key of Object.keys(changes)) prefChanged[key] = revision;
   state.me.prefs = { ...state.me.prefs, ...changes }; renderChannels();
   const reconcile = (prefs) => {
-    for (const key of ["channel_groups", "channel_order", "show_private", "hide_archived"]) {
+    for (const key of ["channel_groups", "channel_order", "show_private", "hide_archived", "tab_color"]) {
       if ((prefChanged[key] || 0) > revision) continue;
       if (key in prefs) state.me.prefs[key] = prefs[key]; else delete state.me.prefs[key];
     }
@@ -6316,6 +6358,7 @@ function settingsCurrent(tab) {
 }
 async function settingsPersonal() {
   $("sbody").replaceChildren($("personal-preferences"));
+  renderTabColors();
   syncNotify();
 }
 

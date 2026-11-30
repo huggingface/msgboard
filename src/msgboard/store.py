@@ -343,11 +343,19 @@ def get_prefs(conn, pid: int) -> dict:
 def update_prefs(conn, p: Principal, changes, now: float) -> dict:
     """Your own preferences. `channel_order`: channel ids in the order you want them in the sidebar;
     `hidden_dms`: DM channel ids hidden from your sidebar; `show_private`: admins list private channels
-    and DMs they are not part of."""
-    supported = {"channel_order", "channel_groups", "show_private", "hide_archived", "hidden_dms"}
+    and DMs they are not part of; `tab_color`: the colour of this board's icon in your browser tabs."""
+    supported = {"channel_order", "channel_groups", "show_private", "hide_archived", "hidden_dms", "tab_color"}
     if not isinstance(changes, dict) or set(changes) - supported:
-        raise bad_request("supported preferences: channel_order, channel_groups, show_private, hide_archived, hidden_dms")
+        raise bad_request("supported preferences: channel_order, channel_groups, show_private, hide_archived, hidden_dms, tab_color")
     prefs = get_prefs(conn, p.id)
+    if "tab_color" in changes:
+        color = changes["tab_color"]
+        if color is not None and not (isinstance(color, str) and re.fullmatch(r"#[0-9a-f]{6}", color)):
+            raise bad_request("tab_color must be a colour like #2563eb, or null for the default")
+        if color:
+            prefs["tab_color"] = color
+        else:
+            prefs.pop("tab_color", None)
     if "hide_archived" in changes:
         if not isinstance(changes["hide_archived"], bool):
             raise bad_request("hide_archived must be true or false")
