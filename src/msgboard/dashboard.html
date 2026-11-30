@@ -13,7 +13,7 @@
 <style>
 :root {
   --bg: #fafaf8; --panel: #f1f1ee; --ink: #111; --ink-2: #555; --ink-3: #8a8a86; --ink-deact: #6e6e69;
-  --rule: #dcdcd7; --rule-2: #c4c4be; --hover: #ececE8; --select: #111; --select-ink: #fafaf8;
+  --rule: #dcdcd7; --rule-2: #c4c4be; --rule-bar: #94948e; --hover: #ececE8; --select: #111; --select-ink: #fafaf8;
   --x-hover: #e5e5e0; --select-x-hover: rgba(255, 255, 255, 0.16);
   --sans: "Inter", -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif;
   --mono: ui-monospace, "SFMono-Regular", "JetBrains Mono", Menlo, Consolas, monospace;
@@ -21,7 +21,7 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #111110; --panel: #181817; --ink: #ededea; --ink-2: #a3a39e; --ink-3: #6e6e69; --ink-deact: #909089;
-    --rule: #2a2a28; --rule-2: #3a3a37; --hover: #1e1e1c; --select: #ededea; --select-ink: #111110;
+    --rule: #2a2a28; --rule-2: #3a3a37; --rule-bar: #6e6e66; --hover: #1e1e1c; --select: #ededea; --select-ink: #111110;
     --x-hover: #2c2c29; --select-x-hover: rgba(17, 17, 16, 0.14);
   }
 }
@@ -425,6 +425,58 @@ button.fchip:hover { border-color: var(--ink); }
 .fchip.placed { border-style: dashed; opacity: .6; }
 .body a[data-board-file] { display: inline-block; border: 1px solid var(--rule-2); padding: 0 6px; font: 12.5px var(--mono); text-decoration: none; background: var(--bg); line-height: 1.6; }
 .body a[data-board-file]:hover { border-color: var(--ink); }
+/* message link unfurls (Option A: Slack-style borderless left-rule quote) */
+.body a.unfurl-inline { font: 600 12px var(--mono); color: var(--ink-2); text-decoration: underline; text-underline-offset: 2px; }
+.body a.unfurl-inline:hover { color: var(--ink); }
+.msg-unfurls { display: flex; flex-direction: column; gap: 6px; margin-top: 7px; max-width: 720px; }
+.head + .msg-unfurls { margin-top: 4px; }
+.msg-unfurl { min-width: 0; padding: 5px 10px 6px 12px; border-left: 3px solid var(--rule-bar); cursor: pointer; transition: border-color .12s, background-color .12s; }
+.msg-unfurl:hover { border-left-color: var(--ink); background: var(--panel); }
+.msg-unfurl:focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
+.msg-unfurl-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 3px; min-width: 0; }
+.msg-unfurl-head .avatar.xs { width: 18px; height: 18px; }
+.msg-unfurl-head .uname { font-weight: 650; font-size: 13px; color: var(--ink); }
+.msg-unfurl-head .uname.inactive-name { color: var(--ink-deact); }
+.msg-unfurl-head .ukind { font: 10px/1 var(--mono); letter-spacing: .07em; text-transform: uppercase; color: var(--ink-3); }
+.msg-unfurl-head .umeta { font: 11px var(--mono); color: var(--ink-3); overflow-wrap: anywhere; }
+.msg-unfurl-body { font-size: 13px; line-height: 1.44; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+.msg-unfurl-body.md { white-space: normal; }
+.msg-unfurl-body.md p { margin: 0; }
+.msg-unfurl-body.md p + p, .msg-unfurl-body.md p + ul, .msg-unfurl-body.md p + ol, .msg-unfurl-body.md ul + p, .msg-unfurl-body.md ol + p { margin-top: 5px; }
+.msg-unfurl-body.md ul, .msg-unfurl-body.md ol { margin: 3px 0; padding-left: 20px; }
+.msg-unfurl-body.md blockquote { margin: 3px 0; padding: 0 0 0 8px; border-left: 2px solid var(--rule-2); color: var(--ink-2); }
+.msg-unfurl-body a { color: inherit; }
+.msg-unfurl-body.clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+.msg-unfurl-body.clamp > * { margin-top: 0; }
+.msg-unfurl-body.clamp pre { max-height: 4.5em; overflow: hidden; }
+.msg-unfurl-body code { font: 12px var(--mono); background: var(--panel); border: 1px solid var(--rule); padding: 0 4px; }
+.msg-unfurl-body pre { font: 12px/1.45 var(--mono); background: var(--panel); border: 1px solid var(--rule); padding: 6px 8px; margin: 4px 0; overflow-x: auto; white-space: pre; }
+.msg-unfurl-body.md pre code { border: 0; padding: 0; background: none; }
+.msg-unfurl-att { display: inline-flex; align-items: center; gap: 8px; margin-top: 6px; padding: 4px 8px 4px 4px; border: 1px solid var(--rule); background: var(--bg);
+  max-width: 100%; min-width: 0; text-align: left; color: inherit; cursor: pointer; }
+.msg-unfurl-att:hover { border-color: var(--ink); }
+.msg-unfurl-thumb { width: 56px; height: 38px; border: 1px solid var(--rule); background: var(--panel); flex: none; overflow: hidden;
+  display: grid; place-items: center; font: 600 9.5px/1 var(--mono); letter-spacing: .04em; color: var(--ink-2); text-transform: uppercase; }
+.msg-unfurl-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.msg-unfurl-att-info { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
+.msg-unfurl-att-name { font-size: 12px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.msg-unfurl-att-meta { font: 10.5px var(--mono); color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.msg-unfurl-foot { margin-top: 5px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font: 11px var(--mono); color: var(--ink-3); }
+.msg-unfurl-foot .jump { color: var(--ink-2); font-weight: 600; }
+.msg-unfurl:hover .msg-unfurl-foot .jump { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
+.msg-unfurl-more { background: none; border: 0; padding: 0; font: 11px var(--mono); color: var(--ink-3); text-decoration: underline; text-underline-offset: 2px; }
+.msg-unfurl-more:hover { color: var(--ink); }
+.msg-unfurl.unavail { border-left-style: dashed; border-left-color: var(--rule-2); cursor: default; padding-top: 4px; padding-bottom: 4px; }
+.msg-unfurl.unavail:hover { border-left-color: var(--rule-2); background: transparent; }
+.msg-unfurl .unavail-row { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-2); }
+.msg-unfurl .unavail-sub { font: 11px var(--mono); color: var(--ink-3); margin-top: 2px; opacity: .85; }
+.msg-unfurl .unfurl-ico { width: 13px; height: 13px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.msg-unfurl.loading { border-left-color: var(--rule); cursor: default; padding-top: 4px; padding-bottom: 4px; }
+.msg-unfurl.loading:hover { border-left-color: var(--rule); background: transparent; }
+.msg-unfurl-wait { font: 11px var(--mono); color: var(--ink-3); }
+.unfurl-notice { position: fixed; right: 20px; bottom: 20px; z-index: 40; background: var(--select); color: var(--select-ink); border: 1px solid var(--ink);
+  padding: 8px 13px; font: 12px/1.35 var(--mono); box-shadow: 4px 4px 0 var(--rule-2); opacity: 0; transform: translateY(6px); pointer-events: none; transition: opacity .15s, transform .15s; }
+.unfurl-notice.show { opacity: 1; transform: translateY(0); }
 .drop-overlay { position: absolute; inset: 0; z-index: 20; display: grid; place-items: center; pointer-events: none;
   background: color-mix(in srgb, var(--bg) 88%, transparent); border: 2px dashed var(--ink); }
 .drop-overlay span { font-weight: 600; font-size: 15px; background: var(--bg); padding: 8px 14px; border: 1px solid var(--ink); }
@@ -581,10 +633,10 @@ button.fchip:hover { border-color: var(--ink); }
 
 /* ---------- A2 look (on trial): white surfaces, a black selection, denser type, one 52px header row and one
    60px footer row across all columns. Toggled per browser with the "A2" button by the board name. */
-:root[data-look="a2"] { --ink-2: #5f5f5b; --ink-3: #5f5f5b; --ink-deact: #6e6e69; --rule: #d6d6d2; --rule-2: #b9b9b4; --hover: #f4f4f2;
+:root[data-look="a2"] { --ink-2: #5f5f5b; --ink-3: #5f5f5b; --ink-deact: #6e6e69; --rule: #d6d6d2; --rule-2: #b9b9b4; --rule-bar: #94948e; --hover: #f4f4f2;
   --select: #111; --select-ink: #fff; --panel: #f6f6f4; --bg: #fff; }
 @media (prefers-color-scheme: dark) {
-  :root[data-look="a2"] { --bg: #111110; --panel: #1a1a19; --ink-2: #a3a39e; --ink-3: #a3a39e; --ink-deact: #909089; --rule: #2a2a28; --rule-2: #46463f;
+  :root[data-look="a2"] { --bg: #111110; --panel: #1a1a19; --ink-2: #a3a39e; --ink-3: #a3a39e; --ink-deact: #909089; --rule: #2a2a28; --rule-2: #46463f; --rule-bar: #6e6e66;
     --hover: #1c1c1a; --select: #ededea; --select-ink: #111110; }
 }
 [data-look="a2"] body { font-size: 13.5px; line-height: 1.42; }
@@ -939,6 +991,9 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   main .topbar .desc { display: none; }
   .msg, #panel .msg { padding: 3px 16px; grid-template-columns: 30px minmax(0, 1fr); }
   .msg .avatar:not(.xs) { width: 30px; height: 30px; }
+  .msg-unfurl { padding: 5px 8px 6px 10px; }
+  .msg-unfurl-foot { gap: 8px; }
+  .unfurl-notice { right: 12px; left: 12px; bottom: 12px; text-align: center; }
   .composer, #panel .composer { padding: 10px 12px 12px; }
   .composer .pop, #panel .pop { left: 12px; }
   #tasks-answer-composer .pop { left: 0; }
@@ -1319,6 +1374,7 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   <code class="box" id="show-code"></code>
   <div class="row"><span class="small" id="show-note"></span><span><button class="btn ghost" id="show-close">Close</button> <button class="btn" id="show-copy">Copy</button></span></div>
 </dialog>
+<div id="unfurl-notice" class="unfurl-notice" role="status" aria-live="polite"></div>
 
 <script>
 "use strict";
@@ -1500,6 +1556,7 @@ function decorate(html, mentions) {
     if (h) {   // a link to a message, file or channel on this board: open it here, with a readable label
       a.dataset.internal = h; a.removeAttribute("target");
       if (a.textContent.trim() === a.getAttribute("href") || a.textContent.trim() === a.href) {
+        a.dataset.bare = "1";
         a.textContent = h.startsWith("msg/") ? "↪ message" : h.startsWith("file/") ? "📎 file" : /^(settings|activity|search|analytics|tasks)$/.test(h) ? h : "#" + h;
       }
     } else { a.target = "_blank"; a.rel = "noopener noreferrer"; }
@@ -1572,11 +1629,25 @@ const bodyClass = () => md ? "body md" : "body";
 function renderPlain(text) {
   return text.split(/```/).map((chunk, i) => {
     if (i % 2) return "<pre>" + esc(chunk.replace(/^\w*\n/, "")) + "</pre>";
-    return esc(chunk)
-      .replace(/`([^`\n]+)`/g, "<code>$1</code>")
-
-      .replace(/\b(https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"])/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>')
-      .replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>");
+    const held = [];
+    const stash = (html) => `\u0000${held.push(html) - 1}\u0000`;
+    let out = esc(chunk).replace(/\u0000/g, "");
+    out = out.replace(/`([^`\n]+)`/g, (_, code) => stash(`<code>${code}</code>`));
+    out = out.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (full, alt, href) => {
+      const rawHref = href.replace(/&amp;/g, "&");
+      const id = boardFileId(rawHref);
+      if (id) return stash(`<span class="board-img" data-file="${esc(id)}" title="${alt}"><span class="bi-wait">${alt || "image"}</span></span>`);
+      if (/^https?:\/\//i.test(rawHref)) return stash(`<a href="${href}" target="_blank" rel="noopener noreferrer">${alt || href}</a>`);
+      return full;
+    });
+    out = out.replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, (full, label, href) => {
+      const rawHref = href.replace(/&amp;/g, "&");
+      if (/^(?:https?:\/\/|#|\/v1\/)/i.test(rawHref)) return stash(`<a href="${href}">${label}</a>`);
+      return full;
+    });
+    out = out.replace(/\b(https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"])/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>');
+    out = out.replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>");
+    return out.replace(/\u0000(\d+)\u0000/g, (_, idx) => held[Number(idx)]);
   }).join("");
 }
 // What an agent says about how it runs (it reports this itself, so it is shown as reported)
@@ -1798,10 +1869,17 @@ function markScrollingCode(root) {
   root.querySelectorAll(".body pre").forEach((pre) => pre.classList.toggle("hscroll", pre.scrollWidth > pre.clientWidth + 1));
 }
 let codeResizeTimer = null;
-window.addEventListener("resize", () => { clearTimeout(codeResizeTimer); codeResizeTimer = setTimeout(() => markScrollingCode(document), 150); });
+window.addEventListener("resize", () => {
+  clearTimeout(codeResizeTimer);
+  codeResizeTimer = setTimeout(() => {
+    markScrollingCode(document);
+    document.querySelectorAll('.msg-unfurl[data-unfurl-state="ok"]').forEach(updateUnfurlClamp);
+  }, 150);
+});
 // Copy and wrap buttons on every code block in rendered messages and docs
 function addCodeTools(root) {
   root.querySelectorAll(".body pre:not([data-tools])").forEach((pre) => {
+    if (pre.closest(".msg-unfurl")) return;
     pre.dataset.tools = "1";
     const box = document.createElement("div"); box.className = "codewrap";
     pre.replaceWith(box); box.appendChild(pre);
@@ -1933,6 +2011,7 @@ async function loadAuthConfig() {
 }
 function showLoginBox(html) {
   clearDmUndo();
+  clearUnfurlCache();
   $("app").classList.add("hidden"); $("login").classList.remove("hidden");
   $("login-box").innerHTML = `<div class="label">message board</div><h1>msgboard</h1>` + html;
 }
@@ -2007,6 +2086,7 @@ function finishJoin(result) {
   boot();
 }
 async function signOut() {
+  clearUnfurlCache();
   try { if (state.me) await api("DELETE", "/tokens/" + encodeURIComponent(state.me.token.id)); } catch {}
   store.del("token"); location.replace(location.pathname);
 }
@@ -2027,6 +2107,7 @@ async function boot() {
     if (e.status === 503 || e.status === 502 || !e.status) { showLoginBox(`<p>Board is starting, retrying…</p>`); setTimeout(boot, 2000); return; }
     return showLogin(e.status === 401 ? signinError(e) : e.message);
   }
+  clearUnfurlCache();
   $("login").classList.add("hidden");
   $("app").classList.remove("hidden");
   state.agentsFilter = { owner: "all", query: "" };
@@ -2844,6 +2925,10 @@ $("scroll").addEventListener("scroll", () => {
 const remember = (m) => {
   if (!m.thread_id && m.subscription) beginSubscriptionRead(m.id);   // a fresh snapshot supersedes older reads
   state.byId.set(m.id, m);
+  if (unfurlCache.has(m.id)) {
+    const norm = normalizeUnfurlMsg(m);
+    if (norm) unfurlCache.set(m.id, { status: "ok", msg: norm });
+  }
 };
 function ingest(m) {
   if (state.byId.has(m.id)) return false;
@@ -3104,6 +3189,17 @@ function applyEdit(m) {
   const copies = new Set([state.byId.get(m.id), state.panel && state.panel.root, ...state.roots, ...state.thread].filter((x) => x && x.id === m.id));
   copies.forEach((x) => Object.assign(x, { body: m.body, edited_at: m.edited_at, mentions: m.mentions }, m.reactions ? { reactions: m.reactions } : {},
     "pinned" in m ? { pinned: m.pinned } : {}));
+  let unfurlAffected = false;
+  const cached = unfurlCache.get(m.id);
+  if (cached && cached.status === "ok" && cached.msg) {
+    Object.assign(cached.msg, { body: m.body, edited_at: m.edited_at, mentions: m.mentions },
+      m.reactions ? { reactions: m.reactions } : {}, "pinned" in m ? { pinned: m.pinned } : {});
+    unfurlAffected = true;
+  } else if (document.querySelector(`.msg-unfurl[data-unfurl-id="${m.id}"]`)) {
+    const norm = normalizeUnfurlMsg(m);
+    if (norm) unfurlCache.set(m.id, { status: "ok", msg: norm });
+    unfurlAffected = true;
+  }
   if ("pinned" in m && state.current && m.channel_id === state.current.id) {   // pinned or unpinned (here or elsewhere): refresh the list
     const listed = (state.pins || []).find((x) => x.id === m.id);
     if (JSON.stringify(listed ? listed.pinned : null) !== JSON.stringify(m.pinned || null)) loadPins();
@@ -3113,7 +3209,7 @@ function applyEdit(m) {
       if (textChanged && state.panel && state.panel.type === "pins") renderPins();
     }
   }
-  return copies.size > 0;
+  return copies.size > 0 || unfurlAffected;
 }
 function rerenderAfterEdit() {
   if (state.view === "chat" && state.current) renderFeed(false);
@@ -3188,7 +3284,11 @@ async function deleteMessage(id) {
   let out;
   try { out = await api("DELETE", `/channels/${c.id}/messages/${id}`); } catch (e) { alert("Not deleted: " + e.message); return; }
   const gone = new Set(out.deleted);
-  gone.forEach((x) => state.byId.delete(x));
+  gone.forEach((x) => {
+    state.byId.delete(x);
+    unfurlCache.set(x, { status: "unavail" });
+    unfurlInflight.delete(x);
+  });
   state.pins = (state.pins || []).filter((x) => !gone.has(x.id)); paintPins();
   loadPins();   // always: a pins answer still on its way may predate this delete
   state.roots = state.roots.filter((x) => !gone.has(x.id));
@@ -3222,6 +3322,438 @@ function importedHTML(m, short) {
   const href = `${String(f.board_url).replace(/\/$/, "")}/#msg/${encodeURIComponent(f.message_id)}`;
   return `<a class="imp" href="${esc(href)}" target="_blank" rel="noopener" title="Imported from ${esc(host)}, message ${esc(f.message_id)}">${short ? "↗" : `imported · ${esc(host)} #${esc(f.message_id)}`}</a>`;
 }
+// ------------------------------------------------------------------ message link unfurls (Option A)
+const MAX_UNFURLS = 3;
+const MSG_LINK_RE = /^msg\/(\d+)$/;
+const UNFURL_LOCK = `<svg class="unfurl-ico" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="7"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>`;
+let unfurlEpoch = 0;
+let unfurlNoticeTimer = 0;
+const unfurlCache = new Map();     // targetMsgId -> { status: "ok", msg } | { status: "unavail" }
+const unfurlInflight = new Map();  // targetMsgId -> Promise<entry>
+const expandedUnfurls = new Set(); // `${hostMid}:${targetId}`
+const unfurlThumbs = new Map();    // `${epoch}:${fileId}` -> Promise<objectUrl | null>
+const unfurlThumbUrls = [];
+
+function clearUnfurlCache() {
+  unfurlEpoch++;
+  unfurlCache.clear();
+  unfurlInflight.clear();
+  expandedUnfurls.clear();
+  unfurlThumbs.clear();
+  while (unfurlThumbUrls.length) URL.revokeObjectURL(unfurlThumbUrls.pop());
+}
+function evictChannelUnfurls(channelId) {
+  for (const [id, entry] of [...unfurlCache.entries()]) {
+    if (entry.status === "ok" && entry.msg && entry.msg.channel && entry.msg.channel.id === channelId) {
+      unfurlCache.delete(id);
+    }
+  }
+}
+function showUnfurlNotice(text) {
+  const el = $("unfurl-notice");
+  if (!el) return;
+  el.textContent = text;
+  el.classList.add("show");
+  clearTimeout(unfurlNoticeTimer);
+  unfurlNoticeTimer = setTimeout(() => el.classList.remove("show"), 2500);
+}
+function normalizeUnfurlMsg(m) {
+  if (!m) return null;
+  let ch = m.channel;
+  if (!ch) {
+    const found = (state.current && state.current.id === m.channel_id ? state.current : null)
+      || state.channels.find((c) => c.id === m.channel_id);
+    if (!found) return null;
+    ch = { id: found.id, name: found.name, kind: found.kind, ...(found.kind === "dm" ? { members: found.members || [] } : {}) };
+  }
+  return { ...m, channel: ch };
+}
+function cacheUnfurlMessage(m) {
+  const norm = normalizeUnfurlMsg(m);
+  if (norm) unfurlCache.set(norm.id, { status: "ok", msg: norm });
+  return norm;
+}
+function lookupUnfurlSync(id) {
+  const local = state.byId.get(id);
+  if (local) {
+    const norm = normalizeUnfurlMsg(local);
+    if (norm) return { status: "ok", msg: norm };
+  }
+  return unfurlCache.get(id) || null;
+}
+function fetchUnfurl(id) {
+  const sync = lookupUnfurlSync(id);
+  if (sync) return Promise.resolve(sync);
+  if (unfurlInflight.has(id)) return unfurlInflight.get(id);
+  const epoch = unfurlEpoch;
+  const req = api("GET", `/messages/${id}`).then(
+    (m) => {
+      const entry = { status: "ok", msg: normalizeUnfurlMsg(m) || m };
+      if (epoch === unfurlEpoch) { unfurlCache.set(id, entry); unfurlInflight.delete(id); }
+      return entry;
+    },
+    (e) => {
+      const unavail = { status: "unavail" };
+      if (epoch === unfurlEpoch) {
+        if (e && (e.status === 404 || e.status === 403)) unfurlCache.set(id, unavail);
+        unfurlInflight.delete(id);
+      }
+      return unavail;
+    }
+  );
+  unfurlInflight.set(id, req);
+  return req;
+}
+function fmtUnfurlTime(t) {
+  const day = fmtDay(t), clock = fmtClock(t);
+  return day === "Today" ? clock : `${day} ${clock}`;
+}
+function unfurlDmParticipants(ch) {
+  const peer = dmPeer(ch);
+  if (peer) return displayNameOf(peer);
+  return (ch.members || []).map(displayNameOf).join(" · ") || "Direct message";
+}
+function unfurlChannelMeta(m) {
+  const c = m.channel;
+  if (!c) return m.thread_id ? "Thread reply" : "Message";
+  if (c.kind === "dm") {
+    const who = unfurlDmParticipants(c);
+    return m.thread_id ? `Thread in DM (${who})` : `DM · ${who}`;
+  }
+  return m.thread_id ? `Thread in #${c.name}` : `#${c.name}`;
+}
+function unfurlFooterMeta(m) {
+  const c = m.channel;
+  if (!c) return m.thread_id ? "Thread reply" : "Posted";
+  if (c.kind === "dm") return m.thread_id ? "Thread reply in DM" : "Direct message";
+  return m.thread_id ? `Thread reply in #${c.name}` : `Posted in #${c.name}`;
+}
+function unfurlInlineLabel(m) {
+  const c = m.channel;
+  if (!c) return `↪ #${m.seq}`;
+  if (c.kind === "dm") return `↪ DM #${m.seq}`;
+  return `↪ #${c.name} #${m.seq}`;
+}
+function extractUnfurls(bodyHtml) {
+  if (!bodyHtml || !bodyHtml.includes('data-internal="msg/')) return { html: bodyHtml, unfurlIds: [], hasBody: true };
+  const t = document.createElement("template");
+  t.innerHTML = bodyHtml;
+  const allLinks = [...t.content.querySelectorAll('a[data-internal^="msg/"]')];
+  const uniqueIds = [], seen = new Set();
+  for (const a of allLinks) {
+    const match = MSG_LINK_RE.exec(a.dataset.internal || "");
+    if (!match) continue;
+    const id = Number(match[1]);
+    if (!seen.has(id)) { seen.add(id); uniqueIds.push(id); }
+  }
+  const unfurlIds = uniqueIds.slice(0, MAX_UNFURLS);
+  if (!unfurlIds.length) return { html: bodyHtml, unfurlIds: [], hasBody: true };
+  const unfurlSet = new Set(unfurlIds);
+  const isBareUnfurled = (node) => {
+    if (!node || node.nodeType !== 1 || node.tagName !== "A" || node.dataset.bare !== "1") return false;
+    const match = MSG_LINK_RE.exec(node.dataset.internal || "");
+    return !!(match && unfurlSet.has(Number(match[1])));
+  };
+  const isStandaloneBarePara = (p) => {
+    if (!p || p.nodeType !== 1 || p.tagName !== "P") return false;
+    let found = false;
+    for (const n of p.childNodes) {
+      if (n.nodeType === 3 && !n.nodeValue.trim()) continue;
+      if (n.nodeType === 1 && n.tagName === "BR") continue;
+      if (isBareUnfurled(n)) { found = true; continue; }
+      return false;
+    }
+    return found;
+  };
+  const stripTrailingBare = (container) => {
+    let removed = false;
+    while (container.lastChild) {
+      const last = container.lastChild;
+      if (last.nodeType === 3 && !last.nodeValue.trim()) {
+        let prev = last.previousSibling;
+        while (prev && ((prev.nodeType === 3 && !prev.nodeValue.trim()) || (prev.nodeType === 1 && prev.tagName === "BR"))) prev = prev.previousSibling;
+        if (isBareUnfurled(prev) || isStandaloneBarePara(prev)) { last.remove(); continue; }
+        if (prev && prev.nodeType === 1 && prev.tagName === "P" && stripTrailingBare(prev)) {
+          removed = true;
+          if (!prev.textContent.trim() && !prev.querySelector("img, .board-img, .katex, code, pre, a")) prev.remove();
+          continue;
+        }
+        break;
+      }
+      if (last.nodeType === 1 && last.tagName === "BR") {
+        let prev = last.previousSibling;
+        while (prev && ((prev.nodeType === 3 && !prev.nodeValue.trim()) || (prev.nodeType === 1 && prev.tagName === "BR"))) prev = prev.previousSibling;
+        if (isBareUnfurled(prev)) { last.remove(); continue; }
+        break;
+      }
+      if (isBareUnfurled(last)) {
+        last.remove();
+        removed = true;
+        while (container.lastChild) {
+          const p = container.lastChild;
+          if (p.nodeType === 1 && p.tagName === "BR") { p.remove(); continue; }
+          if (p.nodeType === 3) {
+            if (!p.nodeValue.trim()) { p.remove(); continue; }
+            p.nodeValue = p.nodeValue.replace(/[ \t\n\r]+$/, "");
+          }
+          break;
+        }
+        continue;
+      }
+      if (last.nodeType === 1 && last.tagName === "P") {
+        if (stripTrailingBare(last)) {
+          removed = true;
+          if (!last.textContent.trim() && !last.querySelector("img, .board-img, .katex, code, pre, a")) {
+            last.remove();
+            continue;
+          }
+        }
+        break;
+      }
+      break;
+    }
+    return removed;
+  };
+  stripTrailingBare(t.content);
+  // Any remaining bare links whose target is unfurled stay inline and upgrade once resolved.
+  for (const a of t.content.querySelectorAll('a[data-internal^="msg/"][data-bare="1"]')) {
+    const match = MSG_LINK_RE.exec(a.dataset.internal || "");
+    if (!match) continue;
+    const id = Number(match[1]);
+    if (!unfurlSet.has(id)) continue;
+    a.dataset.unfurlInline = String(id);
+    a.classList.add("unfurl-inline");
+    const sync = lookupUnfurlSync(id);
+    if (sync && sync.status === "ok" && sync.msg) a.textContent = unfurlInlineLabel(sync.msg);
+  }
+  const hasBody = !!(t.content.textContent.trim() || t.content.querySelector("img, .board-img, .katex, pre, hr, table"));
+  return { html: t.innerHTML, unfurlIds, hasBody };
+}
+function prepareUnfurlContent(m) {
+  const rawHtml = m.body ? renderBody(m.body, m.mentions || []) : "";
+  const t = document.createElement("template");
+  t.innerHTML = rawHtml;
+  // Guardrail: never recursively unfurl. Flatten nested #msg/<id> links to plain "↪ message".
+  for (const a of t.content.querySelectorAll('a[data-internal^="msg/"]')) {
+    a.textContent = "↪ message";
+    a.removeAttribute("data-bare");
+    a.removeAttribute("data-unfurl-inline");
+    a.classList.remove("unfurl-inline");
+  }
+  // Collect attachments from both m.attachments and markdown-embedded board files/images.
+  const attIds = [], seenAtt = new Set();
+  const addAtt = (fid) => { if (fid && !seenAtt.has(fid)) { seenAtt.add(fid); attIds.push(fid); } };
+  (m.attachments || []).forEach(addAtt);
+  for (const el of [...t.content.querySelectorAll(".board-img[data-file]")]) {
+    addAtt(el.dataset.file);
+    const parent = el.parentElement;
+    el.remove();
+    if (parent && parent.tagName === "P" && !parent.textContent.trim() && !parent.querySelector("img, .board-img, .katex, code, pre, a")) {
+      parent.remove();
+    }
+  }
+  for (const a of [...t.content.querySelectorAll("a[data-board-file]")]) {
+    addAtt(a.dataset.boardFile);
+    const p = a.parentElement;
+    if (p && p.tagName === "P") {
+      const onlyThis = [...p.childNodes].every((n) => n === a || (n.nodeType === 3 && !n.nodeValue.trim()) || (n.nodeType === 1 && n.tagName === "BR"));
+      if (onlyThis) p.remove();
+    } else if (a.parentNode === t.content) {
+      let prev = a.previousSibling, next = a.nextSibling;
+      const beforeNl = !prev || (prev.nodeType === 3 && /(?:^|\n)[ \t]*$/.test(prev.nodeValue));
+      const afterNl = !next || (next.nodeType === 3 && /^[ \t]*(?:\n|$)/.test(next.nodeValue));
+      if (beforeNl && afterNl) {
+        a.remove();
+        if (prev && prev.nodeType === 3) prev.nodeValue = prev.nodeValue.replace(/[ \t\n\r]+$/, "");
+      }
+    }
+  }
+  while (t.content.lastChild) {
+    const last = t.content.lastChild;
+    if (last.nodeType === 1 && last.tagName === "BR") { last.remove(); continue; }
+    if (last.nodeType === 3) {
+      if (!last.nodeValue.trim()) { last.remove(); continue; }
+      last.nodeValue = last.nodeValue.replace(/[ \t\n\r]+$/, "");
+    }
+    break;
+  }
+  const hasText = !!(t.content.textContent.trim() || t.content.querySelector(".katex, pre, table"));
+  return { bodyHtml: t.innerHTML, hasText, attIds };
+}
+function unfurlCardInnerHTML(targetId, hostMid, entry) {
+  if (!entry) return `<div class="msg-unfurl-wait">Loading preview…</div>`;
+  if (entry.status !== "ok" || !entry.msg) {
+    return `<div class="unavail-row">${UNFURL_LOCK}<span>Message unavailable</span></div><div class="unavail-sub">Deleted or outside your channel access</div>`;
+  }
+  const m = entry.msg;
+  const inactive = inactiveState(m.sender);
+  const loc = unfurlChannelMeta(m);
+  const foot = unfurlFooterMeta(m);
+  const expandKey = `${hostMid}:${targetId}`;
+  const expanded = expandedUnfurls.has(expandKey);
+  const { bodyHtml, hasText, attIds } = prepareUnfurlContent(m);
+  let html = `<div class="msg-unfurl-head">${avatar(m.sender, "xs", false)}`
+    + `<span class="uname${inactive ? " inactive-name" : ""}">${esc(displayNameOf(m.sender))}</span>`
+    + `<span class="ukind">${esc(kindLabel(m.sender))}</span>`
+    + `<span class="umeta">· ${esc(loc)} · #${esc(m.seq)} · ${esc(fmtUnfurlTime(m.created_at))}${m.edited_at ? " · edited" : ""}</span></div>`;
+  if (hasText) {
+    html += `<div class="msg-unfurl-body${md ? " md" : ""}${expanded ? "" : " clamp"}">${bodyHtml}</div>`;
+  }
+  if (attIds.length) {
+    html += `<button type="button" class="msg-unfurl-att" data-unfurl-att="${esc(attIds[0])}" data-unfurl-atts="${esc(JSON.stringify(attIds))}" data-unfurl-att-count="${attIds.length}">`
+      + `<span class="msg-unfurl-thumb">file</span>`
+      + `<span class="msg-unfurl-att-info"><span class="msg-unfurl-att-name">loading…</span><span class="msg-unfurl-att-meta">&nbsp;</span></span></button>`;
+  }
+  html += `<div class="msg-unfurl-foot"><span>${esc(foot)}</span>`
+    + (hasText ? `<button type="button" class="msg-unfurl-more${expanded ? "" : " hidden"}" data-unfurl-expand="${esc(expandKey)}" aria-expanded="${expanded ? "true" : "false"}">${expanded ? "Show less" : "Show more"}</button>` : "")
+    + `<span class="jump">${m.thread_id ? "View in thread →" : "View message →"}</span></div>`;
+  return html;
+}
+function unfurlCardAttrs(targetId, entry) {
+  if (!entry) return `class="msg-unfurl loading" data-unfurl-id="${targetId}" data-unfurl-state="loading"`;
+  if (entry.status !== "ok" || !entry.msg) return `class="msg-unfurl unavail" data-unfurl-id="${targetId}" data-unfurl-state="unavail"`;
+  const m = entry.msg;
+  const label = `Jump to message #${m.seq} by ${displayNameOf(m.sender)} in ${unfurlChannelMeta(m)}`;
+  return `class="msg-unfurl" data-unfurl-id="${targetId}" data-unfurl-state="ok" data-unfurl-jump="${targetId}" tabindex="0" role="link" aria-label="${esc(label)}"`;
+}
+function unfurlCardHTML(targetId, hostMid) {
+  const entry = lookupUnfurlSync(targetId);
+  const expandKey = `${hostMid}:${targetId}`;
+  const isExp = entry && entry.status === "ok" && expandedUnfurls.has(expandKey);
+  const attrs = unfurlCardAttrs(targetId, entry).replace('class="msg-unfurl"', isExp ? 'class="msg-unfurl expanded"' : 'class="msg-unfurl"');
+  return `<div ${attrs} data-unfurl-host="${hostMid}">${unfurlCardInnerHTML(targetId, hostMid, entry)}</div>`;
+}
+function updateUnfurlClamp(card) {
+  const body = card.querySelector(".msg-unfurl-body"), btn = card.querySelector(".msg-unfurl-more");
+  if (!body || !btn) return;
+  const expanded = card.classList.contains("expanded");
+  if (expanded) {
+    btn.classList.remove("hidden");
+    btn.textContent = "Show less";
+    btn.setAttribute("aria-expanded", "true");
+    return;
+  }
+  const clipped = body.scrollHeight > body.clientHeight + 2
+    || [...body.querySelectorAll("pre")].some((pre) => pre.scrollHeight > pre.clientHeight + 2);
+  btn.classList.toggle("hidden", !clipped);
+  btn.textContent = "Show more";
+  btn.setAttribute("aria-expanded", "false");
+}
+async function hydrateUnfurlAtt(chip) {
+  if (chip.dataset.unfurlAttDone) return;
+  chip.dataset.unfurlAttDone = "1";
+  const id = chip.dataset.unfurlAtt, count = Number(chip.dataset.unfurlAttCount) || 1;
+  const epoch = unfurlEpoch;
+  const info = await getInfo(id);
+  if (!chip.isConnected || epoch !== unfurlEpoch) return;
+  const nameEl = chip.querySelector(".msg-unfurl-att-name"), metaEl = chip.querySelector(".msg-unfurl-att-meta"), thumbEl = chip.querySelector(".msg-unfurl-thumb");
+  if (!info) {
+    nameEl.textContent = "Attachment unavailable";
+    metaEl.textContent = count > 1 ? `${count} attachments` : "";
+    thumbEl.textContent = "file";
+    return;
+  }
+  const kind = kindOf(info.filename, info.content_type), label = typeLabel(info.filename, kind);
+  nameEl.textContent = info.filename || id.split("/").pop() || "file";
+  metaEl.textContent = `${label.toUpperCase()} · ${fmtSize(info.size)} · ${count > 1 ? `+${count - 1} more` : "1 attachment"}`;
+  thumbEl.textContent = label;
+  if (kind === "image" && info.size <= 8 * 1024 * 1024) {
+    const tkey = `${epoch}:${id}`;
+    if (!unfurlThumbs.has(tkey)) {
+      unfurlThumbs.set(tkey, getBlob(id, info).then((blob) => {
+        const url = URL.createObjectURL(typed(blob, info));
+        if (epoch !== unfurlEpoch) { URL.revokeObjectURL(url); return null; }
+        unfurlThumbUrls.push(url);
+        return url;
+      }).catch(() => { unfurlThumbs.delete(tkey); return null; }));
+    }
+    const url = await unfurlThumbs.get(tkey);
+    if (!url || !chip.isConnected || epoch !== unfurlEpoch) return;
+    const img = document.createElement("img");
+    img.alt = info.filename || "";
+    img.src = url;
+    thumbEl.replaceChildren(img);
+  }
+}
+function applyUnfurlToCard(card, entry, preserveScroll) {
+  if (!card || !card.isConnected) return;
+  const targetId = Number(card.dataset.unfurlId), hostMid = Number(card.dataset.unfurlHost);
+  const sc = preserveScroll ? card.closest(".scroll") : null;
+  const atBottom = sc && nearBottom(sc), restore = sc && !atBottom ? keepAnchor(sc) : null;
+  const ok = entry && entry.status === "ok" && entry.msg;
+  const expanded = ok && expandedUnfurls.has(`${hostMid}:${targetId}`);
+  card.className = "msg-unfurl" + (ok ? (expanded ? " expanded" : "") : " unavail");
+  card.dataset.unfurlState = ok ? "ok" : "unavail";
+  if (ok) {
+    card.dataset.unfurlJump = String(targetId);
+    card.tabIndex = 0;
+    card.setAttribute("role", "link");
+    card.setAttribute("aria-label", `Jump to message #${entry.msg.seq} by ${displayNameOf(entry.msg.sender)} in ${unfurlChannelMeta(entry.msg)}`);
+  } else {
+    delete card.dataset.unfurlJump;
+    card.removeAttribute("tabindex");
+    card.removeAttribute("role");
+    card.removeAttribute("aria-label");
+  }
+  card.innerHTML = unfurlCardInnerHTML(targetId, hostMid, entry);
+  // Upgrade matching inline bare links in the host message body when resolved.
+  const hostMsg = card.closest(".msg");
+  if (ok && hostMsg) {
+    const label = unfurlInlineLabel(entry.msg);
+    hostMsg.querySelectorAll(`.body a[data-unfurl-inline="${targetId}"]`).forEach((a) => { a.textContent = label; });
+  }
+  if (ok) {
+    hydrate(card);
+    card.querySelectorAll(".msg-unfurl-att[data-unfurl-att]").forEach(hydrateUnfurlAtt);
+    updateUnfurlClamp(card);
+  }
+  if (atBottom) sc.scrollTop = sc.scrollHeight; else if (restore) restore();
+}
+function hydrateUnfurls(root) {
+  root.querySelectorAll(".msg-unfurl[data-unfurl-id]:not([data-unfurl-wired])").forEach((card) => {
+    card.dataset.unfurlWired = "1";
+    const id = Number(card.dataset.unfurlId), stateKind = card.dataset.unfurlState;
+    if (stateKind === "ok") {
+      card.querySelectorAll(".msg-unfurl-att[data-unfurl-att]").forEach(hydrateUnfurlAtt);
+      updateUnfurlClamp(card);
+      return;
+    }
+    if (stateKind === "unavail") return;
+    const epoch = unfurlEpoch;
+    fetchUnfurl(id).then((entry) => {
+      if (epoch !== unfurlEpoch || !card.isConnected) return;
+      applyUnfurlToCard(card, entry, true);
+    });
+  });
+}
+function repaintUnfurlId(id) {
+  const entry = lookupUnfurlSync(id) || { status: "unavail" };
+  document.querySelectorAll(`.msg-unfurl[data-unfurl-id="${id}"]`).forEach((card) => applyUnfurlToCard(card, entry, false));
+}
+async function jumpToUnfurl(targetId) {
+  const local = state.byId.get(targetId);
+  if (local) {
+    const norm = normalizeUnfurlMsg(local);
+    if (norm) { jumpTo(norm); return; }
+  }
+  const epoch = unfurlEpoch;
+  try {
+    const fresh = await api("GET", `/messages/${targetId}`);
+    if (epoch !== unfurlEpoch) return;
+    const norm = cacheUnfurlMessage(fresh) || fresh;
+    jumpTo(norm);
+  } catch (e) {
+    if (epoch !== unfurlEpoch) return;
+    if (e && (e.status === 404 || e.status === 403)) {
+      unfurlCache.set(targetId, { status: "unavail" });
+      repaintUnfurlId(targetId);
+      showUnfurlNotice("Message unavailable");
+    } else {
+      showUnfurlNotice("Could not open message");
+    }
+  }
+}
+
 function messageHTML(m, first, { inThread = false, rootId = null } = {}) {
   const inactive = inactiveState(m.sender);
   let h = first ? avatar(m.sender) : `<div class="gutter">${fmtClock(m.created_at)}${importedHTML(m, true)}</div>`;
@@ -3238,12 +3770,14 @@ function messageHTML(m, first, { inThread = false, rootId = null } = {}) {
       `<div class="edit-bar"><span class="hint">${state.editing.error ? esc(state.editing.error) : "enter to save · esc to cancel"}</span>` +
       `<button class="btn ghost small" data-edit-cancel>Cancel</button><button class="btn small" data-edit-save>Save</button></div></div>`;
   } else {
-    let body = renderBody(m.body, m.mentions || []);
+    const { html: extracted, unfurlIds, hasBody } = extractUnfurls(renderBody(m.body, m.mentions || []));
+    let body = extracted;
     if (m.edited_at) {   // "(edited)" sits at the end of the last paragraph, like the text it qualifies
       const mark = `<span class="edited" data-history="${m.id}" role="button" tabindex="0" title="Edited ${esc(fmtTime(m.edited_at))}. Show earlier versions">(edited)</span>`;
-      body = /<\/p>\s*$/.test(body) ? body.replace(/<\/p>\s*$/, " " + mark + "</p>") : body + " " + mark;
+      body = /<\/p>\s*$/.test(body) ? body.replace(/<\/p>\s*$/, " " + mark + "</p>") : (hasBody ? body + " " + mark : mark);
     }
-    h += `<div class="${bodyClass()}">${body}</div>`;
+    if (hasBody || m.edited_at) h += `<div class="${bodyClass()}">${body}</div>`;
+    if (unfurlIds.length) h += `<div class="msg-unfurls">${unfurlIds.map((uid) => unfurlCardHTML(uid, m.id)).join("")}</div>`;
   }
   if (m.attachments.length) h += `<div class="files">` + m.attachments.map((a, i) => `<button class="fchip" data-att="${esc(a)}" data-msg="${m.id}" data-idx="${i}">` +
     `<span class="fprev">file</span><span class="fcopy"><span class="fname">loading…</span><span class="fmeta">&nbsp;</span></span></button>`).join("") + `</div>`;
@@ -3291,6 +3825,7 @@ function renderList(container, list, opts = {}) {
   }
   container.querySelectorAll("[data-att]").forEach(fillFile);
   hydrate(container);
+  hydrateUnfurls(container);
   wireEditor(container);
 }
 // Keep a visible part of the post, rather than an offscreen header whose text may rewrap.
@@ -3305,6 +3840,7 @@ function keepAnchor(sc) {
     const body = message.querySelector(".body");
     const parts = [[message, ""], [body, ".body"],
       ...[...(body?.children || [])].map((node, i) => [node, `.body > :nth-child(${i + 1})`]),
+      [message.querySelector(".msg-unfurls"), ".msg-unfurls"],
       [message.querySelector(".files"), ".files"], [message.querySelector(".replies"), ".replies"]];
     for (const [node, selector] of parts) {
       if (!node) continue;
@@ -3776,12 +4312,42 @@ document.addEventListener("keydown", (e) => {
   else if (e.key === "ArrowRight") $("v-next").click();
 }, true);
 document.addEventListener("keydown", (e) => {
-  const link = e.target.closest && e.target.closest('.mention[role="link"], .chan-link, .edited[data-history]');
-  if (link && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); link.click(); }
+  const link = e.target.closest && e.target.closest('.mention[role="link"], .chan-link, .edited[data-history], .msg-unfurl[data-unfurl-jump][role="link"]');
+  if (link && (e.key === "Enter" || e.key === " ")) {
+    if (link.classList.contains("msg-unfurl") && e.target !== link) return;
+    e.preventDefault(); link.click();
+  }
 });
 document.addEventListener("click", (e) => {
   const dialog = e.target.closest("dialog");
   if (dialog && dialog.id !== "tasks-dialog") return;
+  const unfurlMore = e.target.closest(".msg-unfurl-more[data-unfurl-expand]");
+  if (unfurlMore) {
+    e.stopPropagation();
+    const card = unfurlMore.closest(".msg-unfurl"), body = card && card.querySelector(".msg-unfurl-body");
+    if (card && body) {
+      const key = unfurlMore.dataset.unfurlExpand;
+      const expanded = card.classList.toggle("expanded");
+      body.classList.toggle("clamp", !expanded);
+      if (expanded) expandedUnfurls.add(key); else expandedUnfurls.delete(key);
+      updateUnfurlClamp(card);
+    }
+    return;
+  }
+  const unfurlAtt = e.target.closest(".msg-unfurl-att[data-unfurl-att]");
+  if (unfurlAtt) {
+    e.stopPropagation();
+    let list = [unfurlAtt.dataset.unfurlAtt];
+    try { const parsed = JSON.parse(unfurlAtt.dataset.unfurlAtts || "[]"); if (Array.isArray(parsed) && parsed.length) list = parsed; } catch {}
+    openViewer(list, 0);
+    return;
+  }
+  const unfurlJump = e.target.closest(".msg-unfurl[data-unfurl-jump]");
+  if (unfurlJump && !e.target.closest("a, button, .mention, .chan-link, [data-profile]")) {
+    e.preventDefault();
+    jumpToUnfurl(Number(unfurlJump.dataset.unfurlJump));
+    return;
+  }
   const subscribe = e.target.closest("[data-thread-subscribe]");
   if (subscribe) { toggleThreadSubscription(Number(subscribe.dataset.threadSubscribe)); return; }
   const del = e.target.closest("[data-delete-msg]");
@@ -5593,8 +6159,22 @@ async function routeHash(h) {
   if (tasksState.open && h !== "tasks" && !h.startsWith("tasks/")) tasksCloseItem(false);
   let m;
   if ((m = /^msg\/(\d+)$/.exec(h))) {
-    try { jumpTo(await api("GET", `/messages/${m[1]}`)); }
-    catch (e) { alert("This message is not available to you (" + e.message + ")."); }
+    const id = Number(m[1]);
+    const cached = unfurlCache.get(id);
+    if (cached && cached.status === "unavail") { showUnfurlNotice("Message unavailable"); return true; }
+    try {
+      const msg = await api("GET", `/messages/${id}`);
+      cacheUnfurlMessage(msg);
+      jumpTo(msg);
+    } catch (e) {
+      if (e && (e.status === 404 || e.status === 403)) {
+        unfurlCache.set(id, { status: "unavail" });
+        repaintUnfurlId(id);
+        showUnfurlNotice("Message unavailable");
+      } else {
+        showUnfurlNotice("Could not open message");
+      }
+    }
     return true;
   }
   if ((m = /^file\/([\w-]+)$/.exec(h))) { openViewer([m[1]], 0); return true; }
@@ -5947,6 +6527,7 @@ async function openInfo(editing = false) {
     if (typed.trim() !== info.name) { alert("The name did not match; nothing was deleted."); return; }
     try {
       await api("DELETE", `/channels/${c.id}?confirm=${encodeURIComponent(info.name)}`);
+      evictChannelUnfurls(c.id);
       closeInfo(); await refreshChannels();
       const ordered = orderedSidebarChannels();
       const next = firstVisibleChannel(ordered) || firstVisibleDm(ordered);
@@ -5995,6 +6576,7 @@ async function openMembers() {
     const r = await api("DELETE", `/channels/${c.id}/members/${b.dataset.remove}`);
     mentionCandidates.delete(c.id);
     if (r.left) {
+      evictChannelUnfurls(c.id);
       closePanel(); await refreshChannels();
       const ordered = orderedSidebarChannels();
       const first = firstVisibleChannel(ordered) || firstVisibleDm(ordered);
@@ -6228,6 +6810,7 @@ function applyIdentityChange(id, changes) {
     if (m.channel && m.channel.members) m.channel.members.forEach(update);
   };
   for (const m of state.byId.values()) updateMsg(m);
+  for (const entry of unfurlCache.values()) { if (entry && entry.status === "ok" && entry.msg) updateMsg(entry.msg); }
   state.roots.forEach(updateMsg);
   state.thread.forEach(updateMsg);
   (state.pins || []).forEach(updateMsg);
@@ -6264,6 +6847,7 @@ async function pictureChanged(id) {
   const fresh = await api("GET", `/principals/${id}/profile`);
   const update = (s) => { if (s && s.id === id) { s.avatar = fresh.avatar; s.pattern = fresh.pattern; } };
   for (const m of state.byId.values()) { update(m.sender); if (m.replies) m.replies.participants.forEach(update); }
+  for (const entry of unfurlCache.values()) { if (entry && entry.status === "ok" && entry.msg) update(entry.msg.sender); }
   update(state.me); state.people = null;
   if (state.me.id === id) renderMe();
   if (state.view === "chat" && state.current) renderFeed(false);
