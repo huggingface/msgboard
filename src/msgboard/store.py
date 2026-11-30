@@ -249,7 +249,7 @@ def create_operator(conn, now: float) -> tuple[int, str]:
 def rotate_operator(conn, now: float) -> str:
     row = conn.execute("SELECT id FROM principals WHERE issuer = 'local' AND external_id = 'operator'").fetchone()
     if row is None:
-        raise RuntimeError("board has no operator; run init first")
+        raise RuntimeError("board has no operator; run `msgboard init` first")
     _, token = _new_credential(conn, row["id"], None, now)
     audit(conn, None, "operator.rotate", f"principal:{row['id']}", None, now)
     return token

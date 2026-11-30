@@ -119,7 +119,7 @@ def cmd_rotate_operator(args) -> int:
     conn = dbmod.connect(db_path)
     try:
         if dbmod.schema_version(conn) != dbmod.SCHEMA_VERSION:
-            print("error: run init first to migrate the schema", file=sys.stderr)
+            print("error: run `msgboard init` first to migrate the schema", file=sys.stderr)
             return 1
         new_path = data_dir / (OPERATOR_TOKEN_FILE + ".new")
         if new_path.exists():
