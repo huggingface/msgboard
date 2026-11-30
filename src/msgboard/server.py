@@ -155,9 +155,9 @@ class Database:
 
 ANY_CHANNEL = -1   # notifier key woken by a post in any channel (activity long-polls wait on it)
 # Writes that cannot change who a token belongs to or what it may do; every other write clears the auth cache.
-AUTH_SAFE_WRITES = frozenset({store.post_message, store.react, store.mark_read, store.mark_thread_read,
-                              store.mark_all_read, store.save_presence, store.set_thread_subscription,
-                              store.set_dm_hidden})
+AUTH_SAFE_WRITES = frozenset({store.post_message, store.react, store.react_message, store.mark_read,
+                              store.mark_thread_read, store.mark_all_read, store.save_presence,
+                              store.set_thread_subscription, store.set_dm_hidden})
 
 
 class Notifier:
@@ -987,6 +987,22 @@ def create_app(board: Board, dashboard: bool = True) -> FastAPI:
         message, changed = await db.write(store.react, p, channel_id, message_id, unquote(emoji), False, time.time())
         if changed:
             board.notifier.notify(channel_id)
+        return message
+
+    @app.put("/v1/messages/{message_id}/reactions/{emoji}")
+    async def add_message_reaction(message_id: int, emoji: str, request: Request):
+        p = await authn(request)
+        message, changed = await db.write(store.react_message, p, message_id, unquote(emoji), True, time.time())
+        if changed:
+            board.notifier.notify(message["channel_id"])
+        return message
+
+    @app.delete("/v1/messages/{message_id}/reactions/{emoji}")
+    async def remove_message_reaction(message_id: int, emoji: str, request: Request):
+        p = await authn(request)
+        message, changed = await db.write(store.react_message, p, message_id, unquote(emoji), False, time.time())
+        if changed:
+            board.notifier.notify(message["channel_id"])
         return message
 
     @app.get("/v1/channels/{channel_id}/pins")

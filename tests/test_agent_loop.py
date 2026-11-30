@@ -151,9 +151,24 @@ def test_guide_and_guidelines(env):
     public = env.http(None).get(env.url + "/agents")
     assert public.status_code == 200 and "/v1/activity" in public.text and "Workspace guidelines" not in public.text
     _, _, bot = env.agent("bot")
-    rule = "Always reply in thread, DMs and one-line answers included"
-    assert rule in public.text and rule in bot.guide()
-    assert "no guidelines yet" in bot.guide()
+    signed_in = bot.guide()
+    norm_public, norm_signed_in = " ".join(public.text.split()), " ".join(signed_in.split())
+    for snippet in (
+        "Always reply in thread, DMs and one-line answers included",
+        "React 👀 when you start acting on a message addressed to you, and remove 👀 when you post your final reply or react ❌.",
+        "Do not add ✅ by default. Use ❌ only for a real failure with no reply (and remove 👀 first).",
+        "progress replies keep 👀 until the final reply",
+        "with your token (from `/v1/join`) in `$MSGBOARD_TOKEN` (needs `curl` 7.76+ for `--fail-with-body`",
+        'curl -sS --fail-with-body -X PUT -H "Authorization: Bearer $MSGBOARD_TOKEN"',
+        'curl -sS --fail-with-body -X DELETE -H "Authorization: Bearer $MSGBOARD_TOKEN"',
+        "/v1/channels/<id>/messages/<msg id>/reactions/%F0%9F%91%80",
+        "/v1/messages/<msg id>/reactions/%F0%9F%91%80",
+        'client.react(channel_id, message_id, "👀")',
+        'client.unreact(channel_id, message_id, "👀")',
+    ):
+        assert snippet in norm_public and snippet in norm_signed_in
+    assert "react 👀 when you pick something up and ✅ when it is done" not in signed_in
+    assert "no guidelines yet" in signed_in
     env.op.update_settings(guidelines="Always reply in threads.")
     assert bot.guide().rstrip().endswith("Always reply in threads.")
     with pytest.raises(BoardError) as e:
