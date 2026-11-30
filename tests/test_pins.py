@@ -125,8 +125,14 @@ def test_pins_in_the_dashboard(env, tmp_path):
         assert [m["id"] for m in bob.pins(chan["id"])] == [later["id"]]
         pw.expect(msg.locator(".pin-label")).to_have_count(0)                  # ana's page follows the unpin
         # an edit to a pinned message shows in the open Pinned list too
+        unpin = items.first.locator("[data-unpin]")
+        unpin.focus()
         ana.edit(chan["id"], later["id"], "unrelated chatter, edited")
         pw.expect(items.first).to_contain_text("unrelated chatter, edited")
+        pw.expect(unpin).to_be_focused()                                       # a redraw keeps focus
+        ana.react(chan["id"], later["id"], "👍")                               # an unrelated reaction doesn't redraw it
+        pw.expect(other.locator(f'#messages .msg[data-mid="{later["id"]}"] .rchip[data-react="👍"]')).to_be_visible()
+        pw.expect(unpin).to_be_focused()
         # arrows from the "⋯" button start at the ends of the menu
         msg.hover()
         msg.locator("[data-more]").click()
@@ -162,15 +168,26 @@ def test_pins_in_the_dashboard(env, tmp_path):
             return [...m.querySelectorAll('button')].every(b => { const r = b.getBoundingClientRect(), y = r.top + r.height / 2;
               return y > s.top && y < Math.min(s.bottom, innerHeight); }); }""")
         # an admin deleting a pinned message: it leaves the list and count on that page at once
+        # (even while the page's first pins answer is still on its way: it is held here until after the delete)
         _, admin_token, _ = env.human("adm", role="admin")
-        admin = open_page(admin_token, viewport={"width": 1200, "height": 820})
+        actx = browser.new_context(viewport={"width": 1200, "height": 820})
+        actx.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(admin_token) + ")")
+        actx.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
+        held = []
+        actx.route(f"**/channels/{chan['id']}/pins", lambda route: held.append((route, route.fetch())) if not held else route.continue_())
+        admin = actx.new_page()
         admin.on("dialog", lambda d: d.accept())
-        pw.expect(admin.locator("#ch-pins")).to_contain_text("1")
+        admin.goto(env.url + "/#team")
         gone = admin.locator(f'#messages .msg[data-mid="{later["id"]}"]')
+        pw.expect(gone).to_be_visible()
+        assert held                                                            # the first answer (1 pin) is held
         gone.hover()
         gone.locator("[data-more]").click()
-        gone.locator("[data-delete-msg]").click()
+        with admin.expect_response(lambda r: r.request.method == "GET" and r.url.endswith(f"/channels/{chan['id']}/pins")):
+            gone.locator("[data-delete-msg]").click()                          # refetches: the fresh answer lands first
         pw.expect(gone).to_have_count(0)
+        held[0][0].fulfill(response=held[0][1])                                # then the stale one
+        admin.evaluate("() => new Promise((done) => setTimeout(done, 0))")
         pw.expect(admin.locator("#ch-pins")).to_be_hidden()
         assert ana.pins(chan["id"]) == []
         # a long channel: the last message sits at the bottom of the feed, right above the composer

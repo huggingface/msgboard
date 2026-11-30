@@ -2670,8 +2670,9 @@ function applyEdit(m) {
     const listed = (state.pins || []).find((x) => x.id === m.id);
     if (JSON.stringify(listed ? listed.pinned : null) !== JSON.stringify(m.pinned || null)) loadPins();
     else if (listed) {
+      const textChanged = listed.body !== m.body || listed.edited_at !== m.edited_at;   // reactions don't change the preview
       Object.assign(listed, { body: m.body, edited_at: m.edited_at, mentions: m.mentions });
-      if (state.panel && state.panel.type === "pins") renderPins();
+      if (textChanged && state.panel && state.panel.type === "pins") renderPins();
     }
   }
   return copies.size > 0;
@@ -2750,7 +2751,8 @@ async function deleteMessage(id) {
   try { out = await api("DELETE", `/channels/${c.id}/messages/${id}`); } catch (e) { alert("Not deleted: " + e.message); return; }
   const gone = new Set(out.deleted);
   gone.forEach((x) => state.byId.delete(x));
-  if ((state.pins || []).some((x) => gone.has(x.id))) { state.pins = state.pins.filter((x) => !gone.has(x.id)); paintPins(); loadPins(); }
+  state.pins = (state.pins || []).filter((x) => !gone.has(x.id)); paintPins();
+  loadPins();   // always: a pins answer still on its way may predate this delete
   state.roots = state.roots.filter((x) => !gone.has(x.id));
   if (state.panel && state.panel.type === "thread") {
     if (gone.has(state.panel.root.id)) closePanel();
@@ -4949,13 +4951,15 @@ function openPins() {
   renderPins();
 }
 function renderPins() {
-  const list = state.pins || [];
+  const list = state.pins || [], f = document.activeElement;
+  const keep = f && f.closest && f.closest("#panel-scroll") ? (f.dataset.unpin ? `[data-unpin="${f.dataset.unpin}"]` : f.dataset.jump ? `[data-jump="${f.dataset.jump}"]` : null) : null;
   $("panel-scroll").innerHTML = list.map((m) => `<div class="pin-item" data-pin-item="${m.id}">
       <div class="meta">${esc(nameOf(m.sender))} · ${esc(fmtDay(m.created_at))}${m.pinned && m.pinned.by ? " · pinned by " + esc(nameOf(m.pinned.by)) : ""}</div>
       <div class="${bodyClass()} clamp">${renderBody(m.body, m.mentions || [])}</div>
       <div class="row"><button type="button" class="btn ghost small" data-jump="${m.id}">Jump</button>${canPin() ? `<button type="button" class="btn ghost small" data-unpin="${m.id}">Unpin</button>` : ""}</div></div>`).join("")
     || `<div class="empty">Nothing pinned in this channel.</div>`;
   hydrate($("panel-scroll"));
+  if (keep) $("panel-scroll").querySelector(keep)?.focus();
 }
 async function setPinned(id, on) {
   const c = state.current;
