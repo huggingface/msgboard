@@ -1,0 +1,51 @@
+{
+  "results": [
+    {
+      "mode": "light",
+      "variant": "before",
+      "ordinary_message": "rgb(17, 17, 17)",
+      "description_paragraphs": [
+        "rgb(95, 95, 91)",
+        "rgb(95, 95, 91)"
+      ],
+      "quoted_message": "rgb(95, 95, 91)",
+      "destination_metadata": "rgb(95, 95, 91)"
+    },
+    {
+      "mode": "light",
+      "variant": "after",
+      "ordinary_message": "rgb(17, 17, 17)",
+      "description_paragraphs": [
+        "rgb(17, 17, 17)",
+        "rgb(17, 17, 17)"
+      ],
+      "quoted_message": "rgb(17, 17, 17)",
+      "destination_metadata": "rgb(95, 95, 91)"
+    },
+    {
+      "mode": "dark",
+      "variant": "before",
+      "ordinary_message": "rgb(237, 237, 234)",
+      "description_paragraphs": [
+        "rgb(163, 163, 158)",
+        "rgb(163, 163, 158)"
+      ],
+      "quoted_message": "rgb(163, 163, 158)",
+      "destination_metadata": "rgb(163, 163, 158)"
+    },
+    {
+      "mode": "dark",
+      "variant": "after",
+      "ordinary_message": "rgb(237, 237, 234)",
+      "description_paragraphs": [
+        "rgb(237, 237, 234)",
+        "rgb(237, 237, 234)"
+      ],
+      "quoted_message": "rgb(237, 237, 234)",
+      "destination_metadata": "rgb(163, 163, 158)"
+    }
+  ],
+  "page_errors": [],
+  "renderer": "3 app-pinned scripts, SHA384 verified",
+  "production_board_changed": false
+}
