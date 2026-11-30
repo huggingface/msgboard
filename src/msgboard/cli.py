@@ -1,4 +1,4 @@
-"""python -m msgboard {init,serve,restore,backup,rotate-operator-token,demo,deploy-space}"""
+"""msgboard {init,serve,restore,backup,rotate-operator-token,demo,deploy-space}"""
 
 import argparse
 import ipaddress
@@ -80,7 +80,7 @@ def cmd_init(args) -> int:
                 print(f"Operator token file: {token_path}")
             else:
                 print("Operator token file is missing; existing credentials were left untouched. "
-                      "Run `python -m msgboard rotate-operator-token --data-dir ...` to issue a new one.")
+                      "Run `msgboard rotate-operator-token --data-dir ...` to issue a new one.")
             return 0
         if token_path.exists():
             print(f"error: {token_path} exists but the database has no operator; refusing to overwrite it. "
@@ -119,7 +119,7 @@ def cmd_rotate_operator(args) -> int:
     conn = dbmod.connect(db_path)
     try:
         if dbmod.schema_version(conn) != dbmod.SCHEMA_VERSION:
-            print("error: run init first to migrate the schema", file=sys.stderr)
+            print("error: run `msgboard init` first to migrate the schema", file=sys.stderr)
             return 1
         new_path = data_dir / (OPERATOR_TOKEN_FILE + ".new")
         if new_path.exists():
@@ -241,12 +241,8 @@ def cmd_demo(args) -> int:
 
 
 def cmd_deploy_space(args) -> int:
-    try:
-        from huggingface_hub import get_token
-        from huggingface_hub.errors import HfHubHTTPError
-    except ImportError:
-        print("error: deploy-space needs the hf extra: pip install 'msgboard[hf]'", file=sys.stderr)
-        return 1
+    from huggingface_hub import get_token
+    from huggingface_hub.errors import HfHubHTTPError
     from .auth import new_token
     from .client import Client
     from .space import DeployError, deploy
@@ -289,7 +285,7 @@ def cmd_deploy_space(args) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="python -m msgboard", description=__doc__)
+    parser = argparse.ArgumentParser(prog="msgboard", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("init", help="create or migrate a board; never overwrites existing credentials")
@@ -326,7 +322,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--port", type=int, default=0, help="0 picks a free port")
     p.set_defaults(func=cmd_demo)
 
-    p = sub.add_parser("deploy-space", help="create or update a board on a Hugging Face Space (needs the hf extra)")
+    p = sub.add_parser("deploy-space", help="create or update a board on a Hugging Face Space")
     p.add_argument("space_id", help="namespace/name, or a bare name for the logged-in account")
     p.add_argument("--bucket", default=None,
                    help="snapshot bucket; default: the one the Space uses, else <space_id>-bucket (or -2, -3 ...)")

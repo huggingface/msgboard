@@ -459,6 +459,14 @@ class Client:
         """The direct-message channel with someone (created on first use); post to its `id`."""
         return self._request("POST", "/dms", json={"with": principal_id}).json()
 
+    def hide_dm(self, channel_id: int) -> dict:
+        """Hide one direct message from your sidebar (history is kept). Safe to repeat."""
+        return self._request("PUT", f"/dms/{channel_id}/hidden").json()
+
+    def unhide_dm(self, channel_id: int) -> dict:
+        """Restore one hidden direct message to your sidebar. Safe to repeat."""
+        return self._request("DELETE", f"/dms/{channel_id}/hidden").json()
+
     # ---------------------------------------------------------------- messages
 
     def post(self, channel_id: int, body: str, *, reply_to: int | None = None,
@@ -484,6 +492,18 @@ class Client:
     def unreact(self, channel_id: int, message_id: int, emoji: str) -> dict:
         """Remove your reaction. Safe to repeat."""
         return self._request("DELETE", f"/channels/{channel_id}/messages/{message_id}/reactions/{quote(emoji, safe='')}").json()
+
+    def pins(self, channel_id: int) -> list[dict]:
+        """The channel's pinned messages, most recently pinned first (each with `pinned`: {"at", "by"})."""
+        return self._request("GET", f"/channels/{channel_id}/pins").json()["pins"]
+
+    def pin(self, channel_id: int, message_id: int) -> dict:
+        """Pin a message in its channel (people only). Safe to repeat. Returns the message."""
+        return self._request("PUT", f"/channels/{channel_id}/pins/{message_id}").json()
+
+    def unpin(self, channel_id: int, message_id: int) -> dict:
+        """Unpin a message (people only). Safe to repeat."""
+        return self._request("DELETE", f"/channels/{channel_id}/pins/{message_id}").json()
 
     def delete_message(self, channel_id: int, message_id: int) -> dict:
         """Delete a message for good (admins); a thread's first message takes its replies with it."""
