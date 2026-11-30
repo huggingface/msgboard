@@ -173,6 +173,12 @@ JavaScript Blob cache. Existing attachment/storage APIs remain available.
 
 Sender objects and profiles include `avatar` (a short version string when a
 picture was uploaded, otherwise null) and `pattern` (a chosen seed, or null).
+Principal summaries across messages (`sender`, `mentions`, `reactions[].by`,
+`pinned.by`, thread `participants`), DM and channel members, channel info,
+profiles and analytics posters also include `disabled`, `suspended` and
+`imported` booleans (`suspended` implies `disabled`; channel-import ghost
+accounts carry `disabled: true` and `imported: true`; for guests, these flags
+are omitted on summaries for principals outside the guest's visible directory).
 Every message has `thread_id`: null for a top-level message, otherwise the id of
 the message that started its thread (a reply to a reply joins the same thread).
 
