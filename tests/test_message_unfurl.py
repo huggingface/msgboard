@@ -131,18 +131,7 @@ def test_bare_custom_inline_thread_dm_attachments_jump_and_keyboard(env, browser
         assert (jump_a.get_attribute("aria-label") or "").startswith("View message")
         assert page.evaluate("() => window.__xss") is None
 
-        # 2. Single-click, double-click, and text selection inside .msg-unfurl-body do NOT jump away (#21, #33)
-        bare_card.locator(".msg-unfurl-body").click()
-        pw.expect(page.locator("#ch-title")).to_contain_text("feed")
-        bare_card.locator(".msg-unfurl-body").dblclick()
-        pw.expect(page.locator("#ch-title")).to_contain_text("feed")
-        assert page.evaluate("() => window.getSelection().toString().trim().length > 0")
-        # Clicking card header while selection is non-empty (dispatching click without clearing selection) stays on #feed
-        bare_card.locator(".msg-unfurl-head").dispatch_event("click")
-        pw.expect(page.locator("#ch-title")).to_contain_text("feed")
-        page.evaluate("() => window.getSelection().removeAllRanges()")
-
-        # 3. Standalone bare permalink hides empty .body and renders storage image thumbnail with empty alt
+        # 2. Standalone bare permalink hides empty .body and renders storage image thumbnail with empty alt
         st_msg = page.locator(f'#messages .msg[data-mid="{h_standalone["id"]}"]')
         st_card = st_msg.locator(f'.msg-unfurl[data-unfurl-id="{m_storage["id"]}"][data-unfurl-state="ok"]')
         pw.expect(st_card).to_be_visible()
@@ -153,7 +142,7 @@ def test_bare_custom_inline_thread_dm_attachments_jump_and_keyboard(env, browser
         assert thumb.get_attribute("alt") == ""
         assert thumb.evaluate("img => img.complete && img.naturalWidth > 0")
 
-        # 4. Custom link stays intact + thread reply unfurl with WCAG 2.5.3 aria-label and attachment chip opening #viewer
+        # 3. Custom link stays intact + thread reply unfurl with WCAG 2.5.3 aria-label and attachment chip opening #viewer
         cust_msg = page.locator(f'#messages .msg[data-mid="{h_custom["id"]}"]')
         pw.expect(cust_msg.locator(f'.body a[data-internal="msg/{m_reply["id"]}"]')).to_have_text("latency sweep reply")
         reply_card = cust_msg.locator(f'.msg-unfurl[data-unfurl-id="{m_reply["id"]}"][data-unfurl-state="ok"]')
@@ -171,14 +160,14 @@ def test_bare_custom_inline_thread_dm_attachments_jump_and_keyboard(env, browser
         page.keyboard.press("Escape")
         pw.expect(page.locator("#viewer")).not_to_be_visible()
 
-        # 5. Same-line trailing and block-prefixed bare links stay inline with upgraded labels (#13)
+        # 4. Same-line trailing and block-prefixed bare links stay inline with upgraded labels (#13)
         inl_msg = page.locator(f'#messages .msg[data-mid="{h_inline["id"]}"]')
         pw.expect(inl_msg.locator(f'.body a[data-internal="msg/{m_evals["id"]}"]')).to_have_text(f"↪ #evals #{m_evals['seq']}")
         pw.expect(inl_msg.locator(f'.body a[data-internal="msg/{m_dm["id"]}"]')).to_have_text(f"↪ DM #{m_dm['seq']}")
         blk_msg = page.locator(f'#messages .msg[data-mid="{h_block["id"]}"]')
         pw.expect(blk_msg.locator(".body")).to_contain_text(f"- ↪ #evals #{m_evals['seq']}")
 
-        # 6. DM unfurl shows participant name, CSV chip, and Direct message footer
+        # 5. DM unfurl shows participant name, CSV chip, and Direct message footer
         dm_card = page.locator(f'#messages .msg[data-mid="{h_dm["id"]}"] .msg-unfurl[data-unfurl-id="{m_dm["id"]}"][data-unfurl-state="ok"]')
         pw.expect(dm_card).to_be_visible()
         pw.expect(dm_card.locator(".umeta")).to_contain_text("DM · Carlos")
@@ -186,7 +175,7 @@ def test_bare_custom_inline_thread_dm_attachments_jump_and_keyboard(env, browser
         pw.expect(dm_card.locator(".msg-unfurl-thumb")).to_have_text("csv")
         pw.expect(dm_card.locator(".msg-unfurl-foot")).to_contain_text("Direct message")
 
-        # 7. jumpToUnfurl 404 path (#8): delete cross-channel target after card is cached, then click card -> unavail + notice
+        # 6. jumpToUnfurl 404 path (#8): delete cross-channel target after card is cached, then click card -> unavail + notice
         del_card = page.locator(f'#messages .msg[data-mid="{h_del_jump["id"]}"] .msg-unfurl[data-unfurl-id="{m_del_jump["id"]}"]')
         pw.expect(del_card).to_have_attribute("data-unfurl-state", "ok")
         env.op.delete_message(evals["id"], m_del_jump["id"])
@@ -195,7 +184,7 @@ def test_bare_custom_inline_thread_dm_attachments_jump_and_keyboard(env, browser
         pw.expect(del_card).to_have_attribute("data-unfurl-state", "unavail")
         pw.expect(page.locator("#unfurl-notice")).to_contain_text("Message unavailable")
 
-        # 8. Keyboard activation (Enter on focused real <a>) jumps into thread drawer and flashes reply
+        # 7. Keyboard activation (Enter on focused real <a>) jumps into thread drawer and flashes reply
         reply_card.locator("a.jump").focus()
         page.keyboard.press("Enter")
         pw.expect(page.locator("#ch-title")).to_contain_text("arena")
@@ -204,11 +193,11 @@ def test_bare_custom_inline_thread_dm_attachments_jump_and_keyboard(env, browser
         pw.expect(flashed_reply).to_be_visible()
         pw.expect(flashed_reply).to_have_class(re.compile(r"\bflash\b"))
 
-        # 9. Card header click jumps to top-level message in #evals and flashes it
+        # 8. Whole-card single click (including on excerpt body #42) jumps to top-level message in #evals and flashes it
         page.goto(f"{env.url}/#feed")
         bare_card2 = page.locator(f'#messages .msg[data-mid="{h_bare["id"]}"] .msg-unfurl[data-unfurl-id="{m_evals["id"]}"][data-unfurl-state="ok"]')
         pw.expect(bare_card2).to_be_visible()
-        bare_card2.locator(".msg-unfurl-head").click()
+        bare_card2.locator(".msg-unfurl-body").click()
         pw.expect(page.locator("#ch-title")).to_contain_text("evals")
         flashed_msg = page.locator(f'#messages .msg[data-mid="{m_evals["id"]}"]')
         pw.expect(flashed_msg).to_be_visible()
@@ -223,7 +212,6 @@ def test_show_more_scroll_stability_batched_held_and_thread_drawer(env, browser)
     ch = env.op.create_channel("clamp-room")
 
     short_msg = alice.post(src["id"], "Short one-liner.")
-    # Dedicated target linked ONLY by host_inview (far above initial viewport) to eliminate flake (#29)
     inview_msg = alice.post(src["id"], "\n".join(f"In-viewport line {i}: expanding inside viewport." for i in range(1, 7)))
     above_msg = alice.post(src["id"], "\n".join(f"Above line {i}: tall content expanding above viewport." for i in range(1, 6)))
     long_lines = "\n\n".join(
@@ -231,8 +219,7 @@ def test_show_more_scroll_stability_batched_held_and_thread_drawer(env, browser)
         + [f"Paragraph {i}: Detailed latency sweep notes and tick cadence settings." for i in range(2, 9)]
     )
     long_msg = alice.post(src["id"], long_lines)
-    # Dedicated target for #31/#34 held-during-scroll test in both feed and thread drawer simultaneously
-    dual_msg = alice.post(src["id"], "Dual feed + drawer root target resolved during scroll")
+    dual_msg = alice.post(src["id"], "Dual feed + drawer root target resolved during touch scroll")
 
     host_above = alice.post(ch["id"], f"Above-viewport hydrated card:\n{env.url}/#msg/{above_msg['id']}")
     mids_upper = [alice.post(ch["id"], f"Upper spacer {i} with enough text to occupy vertical height.").get("id") for i in range(20)]
@@ -242,8 +229,6 @@ def test_show_more_scroll_stability_batched_held_and_thread_drawer(env, browser)
     host_short = alice.post(ch["id"], f"Short ref:\n{env.url}/#msg/{short_msg['id']}")
     host_long = alice.post(ch["id"], f"Long ref:\n{env.url}/#msg/{long_msg['id']}")
     thread_reply = alice.post(ch["id"], f"Inside thread drawer:\n{env.url}/#msg/{long_msg['id']}", reply_to=host_long["id"])
-    host_dual = alice.post(ch["id"], f"Dual root ref:\n{env.url}/#msg/{dual_msg['id']}")
-    alice.post(ch["id"], "Reply on dual root", reply_to=host_dual["id"])
     for i in range(12):
         alice.post(ch["id"], f"Trailing spacer message {i} to keep mid-feed scrollable.")
 
@@ -278,33 +263,38 @@ def test_show_more_scroll_stability_batched_held_and_thread_drawer(env, browser)
             inview_el.scroll_into_view_if_needed()
         pw.expect(inview_el.locator(f'.msg-unfurl[data-unfurl-id="{inview_msg["id"]}"][data-unfurl-state="loading"]')).to_be_visible()
         assert held["inview"]
-        top_before = inview_el.bounding_box()["y"]
+        top_before = page.evaluate("(mid) => document.querySelector(`#messages .msg[data-mid=\"${mid}\"]`).getBoundingClientRect().top", host_inview["id"])
         held["inview"][0].continue_()
         pw.expect(inview_el.locator(f'.msg-unfurl[data-unfurl-id="{inview_msg["id"]}"][data-unfurl-state="ok"]')).to_be_visible()
-        top_after = inview_el.bounding_box()["y"]
+        top_after = page.evaluate("(mid) => document.querySelector(`#messages .msg[data-mid=\"${mid}\"]`).getBoundingClientRect().top", host_inview["id"])
         assert abs(top_after - top_before) < 6, f"in-viewport top shifted: {top_before} -> {top_after}"
 
         # 2. Card STRICTLY ABOVE viewport top expanding keeps the first visible message below it fixed (#4)
         above_el = page.locator(f'#messages .msg[data-mid="{host_above["id"]}"]')
         with page.expect_request(f"**/v1/messages/{above_msg['id']}"):
             above_el.scroll_into_view_if_needed()
-        visible_below = page.locator(f'#messages .msg[data-mid="{mids_upper[4]}"]')
-        page.evaluate("""mid => {
+        pw.expect(above_el.locator(f'.msg-unfurl[data-unfurl-id="{above_msg["id"]}"][data-unfurl-state="loading"]')).to_be_visible()
+        y_below_before = page.evaluate("""([aboveMid, belowMid]) => {
             const sc = document.getElementById('scroll');
-            const above = document.querySelector(`#messages .msg[data-mid="${mid}"]`);
+            const above = document.querySelector(`#messages .msg[data-mid="${aboveMid}"]`);
             sc.scrollTop = above.offsetTop + above.offsetHeight + 40;
-        }""", host_above["id"])
-        assert above_el.bounding_box()["y"] + above_el.bounding_box()["height"] <= page.locator("#scroll").bounding_box()["y"] + 2
-        y_below_before = visible_below.bounding_box()["y"]
+            const ar = above.getBoundingClientRect(), sr = sc.getBoundingClientRect();
+            if (ar.bottom > sr.top + 2) throw new Error('above not strictly above viewport');
+            return document.querySelector(`#messages .msg[data-mid="${belowMid}"]`).getBoundingClientRect().top;
+        }""", [host_above["id"], mids_upper[4]])
         assert held["above"]
         held["above"][0].continue_()
         pw.expect(above_el.locator('.msg-unfurl[data-unfurl-state="ok"]')).to_have_count(1)
-        y_below_after = visible_below.bounding_box()["y"]
+        y_below_after = page.evaluate("(mid) => document.querySelector(`#messages .msg[data-mid=\"${mid}\"]`).getBoundingClientRect().top", mids_upper[4])
         assert abs(y_below_after - y_below_before) < 6, f"message below above-viewport card shifted: {y_below_before} -> {y_below_after}"
 
-        # 3. #31 & #34: Root card loading in BOTH feed and thread drawer resolves in BOTH after scroll settles (never clobbered!)
+        # 3. #31 & #34 + #8: Post host_dual ONLY NOW (can never abort during steps 1-2 #29), hold deterministically via touchstart/touchend
+        host_dual = alice.post(ch["id"], f"Dual root ref:\n{env.url}/#msg/{dual_msg['id']}")
+        alice.post(ch["id"], "Reply on dual root", reply_to=host_dual["id"])
         dual_el = page.locator(f'#messages .msg[data-mid="{host_dual["id"]}"]')
-        dual_el.scroll_into_view_if_needed()
+        pw.expect(dual_el.locator(".replies")).to_be_visible()
+        with page.expect_request(f"**/v1/messages/{dual_msg['id']}"):
+            dual_el.scroll_into_view_if_needed()
         dual_el.locator(".replies").click()
         pw.expect(page.locator("#panel")).to_be_visible()
         feed_dual_card = dual_el.locator(f'.msg-unfurl[data-unfurl-id="{dual_msg["id"]}"]')
@@ -312,9 +302,23 @@ def test_show_more_scroll_stability_batched_held_and_thread_drawer(env, browser)
         pw.expect(feed_dual_card).to_have_attribute("data-unfurl-state", "loading")
         pw.expect(drawer_dual_card).to_have_attribute("data-unfurl-state", "loading")
         assert held["dual"]
-        # Trigger active scrollBusy() right before releasing the held response so BOTH copies are buffered in heldUnfurlCards
-        page.evaluate("() => { const sc = document.getElementById('scroll'); sc.scrollTop = Math.max(0, sc.scrollTop - 20); }")
-        held["dual"][0].continue_()
+        # Hold scrolling deterministically with a real touchstart event so BOTH copies are buffered in heldUnfurlCards (#8)
+        page.evaluate("""() => {
+            const sc = document.getElementById('scroll');
+            const t = new Touch({ identifier: 1, target: sc, clientX: 200, clientY: 200 });
+            sc.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, cancelable: true, touches: [t], targetTouches: [t], changedTouches: [t] }));
+        }""")
+        with page.expect_event("requestfinished", lambda req: req.url.endswith(f"/v1/messages/{dual_msg['id']}")):
+            held["dual"][0].continue_()
+        # While touch is held, BOTH cards must still be buffered as loading (proving holdWhileScrolling actually buffered both!)
+        pw.expect(feed_dual_card).to_have_attribute("data-unfurl-state", "loading")
+        pw.expect(drawer_dual_card).to_have_attribute("data-unfurl-state", "loading")
+        # Release touch -> batched flushHeld resolves BOTH feed and drawer copies
+        page.evaluate("""() => {
+            const sc = document.getElementById('scroll');
+            const t = new Touch({ identifier: 1, target: sc, clientX: 200, clientY: 200 });
+            sc.dispatchEvent(new TouchEvent('touchend', { bubbles: true, cancelable: true, touches: [], targetTouches: [], changedTouches: [t] }));
+        }""")
         pw.expect(feed_dual_card).to_have_attribute("data-unfurl-state", "ok")
         pw.expect(drawer_dual_card).to_have_attribute("data-unfurl-state", "ok")
         page.locator("#panel-close").click()
@@ -327,45 +331,67 @@ def test_show_more_scroll_stability_batched_held_and_thread_drawer(env, browser)
         pw.expect(short_card).to_be_visible()
         pw.expect(short_card.locator(".msg-unfurl-more")).to_be_hidden()
 
-        # 5. Long unfurl: blank lines collapsed (#29), clamped link pointer-events:none + tabindex=-1 (#8, #21),
+        # 5. Long unfurl: atomic geometry reads (#29), blank lines collapsed, clamped link pointer-events:none + tabindex=-1,
         #    Show more keeps card head on-screen, Show less keeps toggle under pointer (#4)
         long_el = page.locator(f'#messages .msg[data-mid="{host_long["id"]}"]')
         long_card = long_el.locator('.msg-unfurl[data-unfurl-state="ok"]')
-        long_card.scroll_into_view_if_needed()
         pw.expect(long_card).to_be_visible()
         more_btn = long_card.locator(".msg-unfurl-more")
         pw.expect(more_btn).to_be_visible()
         pw.expect(more_btn).to_have_text("Show more")
-        assert more_btn.bounding_box()["height"] >= 24
-        ctrl_id = more_btn.get_attribute("aria-controls")
-        assert ctrl_id and ctrl_id.startswith("unfurl-body-feed-") and page.locator(f"#{ctrl_id}").count() == 1
-        excerpt_text = long_card.locator(".msg-unfurl-body").inner_text()
-        assert "\n\n" not in excerpt_text, f"blank lines were not collapsed: {excerpt_text!r}"
         excerpt_link = long_card.locator('.msg-unfurl-body a[href="https://example.com/dash"]')
-        assert excerpt_link.get_attribute("tabindex") == "-1"
-        assert excerpt_link.evaluate("el => getComputedStyle(el).pointerEvents") == "none"
+        pw.expect(excerpt_link).to_have_attribute("tabindex", "-1")
+        pw.expect(excerpt_link).to_have_css("pointer-events", "none")
 
-        h_collapsed = long_card.locator(".msg-unfurl-body").bounding_box()["height"]
-        card_top_before = long_card.bounding_box()["y"]
+        pre_geom = page.evaluate("""mid => {
+            const card = document.querySelector(`#messages .msg[data-mid="${mid}"] .msg-unfurl`);
+            card.scrollIntoView({ block: 'center' });
+            const btn = card.querySelector('.msg-unfurl-more');
+            const body = card.querySelector('.msg-unfurl-body');
+            return {
+                btnH: btn.getBoundingClientRect().height,
+                ctrlId: btn.getAttribute('aria-controls'),
+                ctrlCount: document.querySelectorAll('#' + CSS.escape(btn.getAttribute('aria-controls'))).length,
+                text: body.innerText,
+                bodyH: body.getBoundingClientRect().height,
+                cardTop: card.getBoundingClientRect().top,
+            };
+        }""", host_long["id"])
+        assert pre_geom["btnH"] >= 24
+        ctrl_id = pre_geom["ctrlId"]
+        assert ctrl_id and ctrl_id.startswith("unfurl-body-feed-") and pre_geom["ctrlCount"] == 1
+        assert "\n\n" not in pre_geom["text"], f"blank lines were not collapsed: {pre_geom['text']!r}"
+
         more_btn.click()
         pw.expect(more_btn).to_have_text("Show less")
         pw.expect(long_card).to_have_class(re.compile(r"\bexpanded\b"))
-        assert long_card.bounding_box()["y"] >= card_top_before - 6
-        assert long_card.locator(".msg-unfurl-body").bounding_box()["height"] > h_collapsed + 20
+        pw.expect(excerpt_link).to_have_css("pointer-events", "auto")
         assert excerpt_link.get_attribute("tabindex") is None
-        assert excerpt_link.evaluate("el => getComputedStyle(el).pointerEvents") == "auto"
+        post_exp = page.evaluate("""mid => {
+            const card = document.querySelector(`#messages .msg[data-mid="${mid}"] .msg-unfurl`);
+            const body = card.querySelector('.msg-unfurl-body');
+            return { cardTop: card.getBoundingClientRect().top, bodyH: body.getBoundingClientRect().height };
+        }""", host_long["id"])
+        assert post_exp["cardTop"] >= pre_geom["cardTop"] - 6
+        assert post_exp["bodyH"] > pre_geom["bodyH"] + 20
         with ctx.expect_page() as popup_info:
             excerpt_link.click()
-        popup = popup_info.value
-        popup.close()
+        popup_info.value.close()
         pw.expect(page.locator("#ch-title")).to_contain_text("clamp-room")
 
-        more_btn.scroll_into_view_if_needed()
-        btn_y_before_collapse = more_btn.bounding_box()["y"]
+        btn_y_before_collapse = page.evaluate("""mid => {
+            const btn = document.querySelector(`#messages .msg[data-mid="${mid}"] .msg-unfurl-more`);
+            btn.scrollIntoView({ block: 'center' });
+            return btn.getBoundingClientRect().top;
+        }""", host_long["id"])
         more_btn.click()
         pw.expect(more_btn).to_have_text("Show more")
-        assert abs(more_btn.bounding_box()["y"] - btn_y_before_collapse) < 6
-        assert excerpt_link.get_attribute("tabindex") == "-1"
+        btn_y_after_collapse = page.evaluate(
+            """mid => document.querySelector(`#messages .msg[data-mid="${mid}"] .msg-unfurl-more`).getBoundingClientRect().top""",
+            host_long["id"],
+        )
+        assert abs(btn_y_after_collapse - btn_y_before_collapse) < 6
+        pw.expect(excerpt_link).to_have_attribute("tabindex", "-1")
 
         # 6. Thread drawer renders unique body id (unfurl-body-thread-*) with no duplicate IDs (#25)
         long_el.locator(".replies").click()
@@ -385,7 +411,7 @@ def test_show_more_scroll_stability_batched_held_and_thread_drawer(env, browser)
         ctx.close()
 
 
-def test_markdown_mode_tables_math_scrollers_uri_dos_regex_and_xss(env, browser):
+def test_markdown_mode_tables_math_scrollers_dos_security_and_xss(env, browser):
     _, alice_tok, alice = env.human("alice", display_name="Alice")
     src = env.op.create_channel("md-src")
     ch = env.op.create_channel("md-feed")
@@ -410,18 +436,27 @@ def test_markdown_mode_tables_math_scrollers_uri_dos_regex_and_xss(env, browser)
     h_wide_pre = alice.post(ch["id"], f"Horizontal pre:\n{env.url}/#msg/{wide_pre_msg['id']}")
     h_tall_pre = alice.post(ch["id"], f"Vertical pre:\n{env.url}/#msg/{tall_pre_msg['id']}")
 
-    # #35 Malformed percent-escapes in storage image & hash link + spread via preview card
+    # #35, #44 Malformed percent-escapes in storage image & hash link + spread via preview card
     alice.post(dos_src["id"], "DOS-SRC-BEFORE")
     m_bad_storage = alice.post(dos_src["id"], "![chart](/v1/storage/h/%E0) look")
     m_bad_hash = alice.post(dos_src["id"], "progress: [half done](#50%) so far")
+    # #45 Path traversal in boardFileId + #46 oversized #msg/<id>
+    m_traversal = alice.post(dos_src["id"], "![x](/v1/storage/h/a%2F..%2F..%2F..%2Fchannels%2F1%2Fexport) traversal")
+    m_oversized = alice.post(dos_src["id"], f"Oversized link: {env.url}/#msg/9223372036854775808")
+    # #36 Linear-time renderPlain on 65,000 '[' AND 16,000 '![' unclosed brackets
+    m_brackets = alice.post(dos_src["id"], "[" * 65000)
+    m_bang_brackets = alice.post(dos_src["id"], "![" * 16000)
+    # #37 Linear-time stripTrailingBare on 3,000 trailing &nbsp; lines after a bare #msg link
+    m_nbsp_strip = alice.post(dos_src["id"], f"{env.url}/#msg/{table_msg['id']}" + "\n&nbsp;" * 3000)
+    # #39 & #47 Capped preview + O(n) prepareUnfurlContent on thousands of board-file links & super-linear marked input
+    m_many_links = alice.post(src["id"], "[x](/v1/storage/h/p) " * 1000 + "![](" * 2000)
     alice.post(dos_src["id"], "DOS-SRC-AFTER")
+
     alice.post(dos_host["id"], "DOS-HOST-BEFORE")
     h_bad_preview = alice.post(dos_host["id"], f"Linking malformed storage:\n{env.url}/#msg/{m_bad_storage['id']}")
     h_bad_hash_preview = alice.post(dos_host["id"], f"Linking malformed hash:\n{env.url}/#msg/{m_bad_hash['id']}")
+    h_many_preview = alice.post(dos_host["id"], f"Linking adversarial markdown:\n{env.url}/#msg/{m_many_links['id']}")
     alice.post(dos_host["id"], "DOS-HOST-AFTER")
-
-    # #36 Linear-time renderPlain on 64 KiB of unclosed '[' brackets (was 3.7s quadratic)
-    m_brackets = alice.post(dos_src["id"], "[" * 32000)
 
     # #1 & #20 XSS payloads (including raw-NUL forged INSIDE an href #8)
     xss_link = "hi https://e.com[x](/v1/a/onmouseover=window.__pwn1=1;window.onerror=alert;throw/1///)"
@@ -462,8 +497,10 @@ def test_markdown_mode_tables_math_scrollers_uri_dos_regex_and_xss(env, browser)
         ctx, page = _open_page(browser, f"{env.url}/#md-feed", alice_tok, viewport=vp, markdown=markdown)
         dialogs = []
         page_errors = []
+        bad_requests = []
         page.on("dialog", lambda d: (dialogs.append(d.message), d.dismiss()))
         page.on("pageerror", lambda e: page_errors.append(str(e)))
+        page.on("request", lambda r: bad_requests.append(r.url) if ("/export" in r.url or "9223372036854775808" in r.url) else None)
         try:
             xss_host_el = page.locator(f'#messages .msg[data-mid="{h_xss_card["id"]}"]')
             xss_host_el.scroll_into_view_if_needed()
@@ -489,6 +526,7 @@ def test_markdown_mode_tables_math_scrollers_uri_dos_regex_and_xss(env, browser)
             assert dialogs == [], (markdown, dialogs)
 
             if markdown:
+                # #7, #21, #43: Clamped table/math/pre have overflow-x: hidden + tabindex=-1; expanded have overflow-x: auto & scroll
                 t_msg = page.locator(f'#messages .msg[data-mid="{h_table["id"]}"]')
                 t_msg.scroll_into_view_if_needed()
                 pw.expect(t_msg.locator(".body.md")).to_be_visible()
@@ -497,10 +535,13 @@ def test_markdown_mode_tables_math_scrollers_uri_dos_regex_and_xss(env, browser)
                 pw.expect(t_card).to_be_visible()
                 assert t_card.locator(".msg-unfurl-body").bounding_box()["height"] <= 70
                 pw.expect(t_card.locator(".msg-unfurl-more")).to_be_visible()
-                assert t_card.locator(".msg-unfurl-body table").get_attribute("tabindex") == "-1"
+                t_table = t_card.locator(".msg-unfurl-body table")
+                pw.expect(t_table).to_have_attribute("tabindex", "-1")
+                pw.expect(t_table).to_have_css("overflow-x", "hidden")
                 t_card.locator(".msg-unfurl-more").click()
-                assert t_card.locator(".msg-unfurl-body table").get_attribute("tabindex") is None
-                assert t_card.locator(".msg-unfurl-body table").evaluate("el => { el.scrollLeft = 40; return el.scrollLeft; }") > 0
+                assert t_table.get_attribute("tabindex") is None
+                pw.expect(t_table).to_have_css("overflow-x", "auto")
+                assert t_table.evaluate("el => { el.scrollLeft = 40; return el.scrollLeft; }") > 0
 
                 p_msg = page.locator(f'#messages .msg[data-mid="{h_para["id"]}"]')
                 p_msg.scroll_into_view_if_needed()
@@ -509,19 +550,25 @@ def test_markdown_mode_tables_math_scrollers_uri_dos_regex_and_xss(env, browser)
                 pw.expect(p_card).to_be_visible()
                 assert p_card.locator(".msg-unfurl-body").bounding_box()["height"] <= 70
                 pw.expect(p_card.locator(".msg-unfurl-more")).to_be_visible()
-                assert p_card.locator(".msg-unfurl-body .katex-display").get_attribute("tabindex") == "-1"
+                k_disp = p_card.locator(".msg-unfurl-body .katex-display")
+                pw.expect(k_disp).to_have_attribute("tabindex", "-1")
+                pw.expect(k_disp).to_have_css("overflow-x", "hidden")
                 p_card.locator(".msg-unfurl-more").click()
-                assert p_card.locator(".msg-unfurl-body .katex-display").get_attribute("tabindex") is None
+                assert k_disp.get_attribute("tabindex") is None
+                pw.expect(k_disp).to_have_css("overflow-x", "auto")
 
                 wp_msg = page.locator(f'#messages .msg[data-mid="{h_wide_pre["id"]}"]')
                 wp_msg.scroll_into_view_if_needed()
                 wp_card = wp_msg.locator('.msg-unfurl[data-unfurl-state="ok"]')
                 pw.expect(wp_card).to_be_visible()
                 pw.expect(wp_card.locator(".msg-unfurl-more")).to_be_visible()
-                assert wp_card.locator(".msg-unfurl-body pre").get_attribute("tabindex") == "-1"
+                wp_pre = wp_card.locator(".msg-unfurl-body pre")
+                pw.expect(wp_pre).to_have_attribute("tabindex", "-1")
+                pw.expect(wp_pre).to_have_css("overflow-x", "hidden")
                 wp_card.locator(".msg-unfurl-more").click()
-                assert wp_card.locator(".msg-unfurl-body pre").get_attribute("tabindex") is None
-                assert wp_card.locator(".msg-unfurl-body pre").evaluate("el => { el.scrollLeft = 60; return el.scrollLeft; }") > 0
+                assert wp_pre.get_attribute("tabindex") is None
+                pw.expect(wp_pre).to_have_css("overflow-x", "auto")
+                assert wp_pre.evaluate("el => { el.scrollLeft = 60; return el.scrollLeft; }") > 0
 
                 tp_msg = page.locator(f'#messages .msg[data-mid="{h_tall_pre["id"]}"]')
                 tp_msg.scroll_into_view_if_needed()
@@ -541,20 +588,46 @@ def test_markdown_mode_tables_math_scrollers_uri_dos_regex_and_xss(env, browser)
                 assert pe.locator('a[href="https://example.com"]').count() >= 2
                 assert pe.locator('a[href="https://example.org"]').count() == 1
 
-            # #35 & #36: Malformed percent-escapes + 32k unclosed '[' brackets render ALL messages fast with 0 pageerrors
+            # #35, #36, #37, #44, #45, #46: Fast render, proper rendering (not raw esc fallback), no traversal/oversized requests
             t0 = time.monotonic()
             page.goto(f"{env.url}/#dos-src")
             pw.expect(page.locator("#messages")).to_contain_text("DOS-SRC-BEFORE")
             pw.expect(page.locator("#messages")).to_contain_text("DOS-SRC-AFTER")
             pw.expect(page.locator(f'#messages .msg[data-mid="{m_brackets["id"]}"]')).to_be_visible()
-            elapsed = time.monotonic() - t0
-            assert elapsed < 3.0, f"unclosed bracket channel render too slow: {elapsed:.2f}s"
+            pw.expect(page.locator(f'#messages .msg[data-mid="{m_bang_brackets["id"]}"]')).to_be_visible()
+            nbsp_msg = page.locator(f'#messages .msg[data-mid="{m_nbsp_strip["id"]}"]')
+            pw.expect(nbsp_msg.locator(f'.msg-unfurl[data-unfurl-id="{table_msg["id"]}"]')).to_be_visible()
+            assert time.monotonic() - t0 < 2.5
 
+            # #35 & #44: [half done](#50%) renders "half done" cleanly as text (no raw markdown AND no target=_blank broken link)
+            bad_hash_body = page.locator(f'#messages .msg[data-mid="{m_bad_hash["id"]}"] .body')
+            pw.expect(bad_hash_body).to_contain_text("progress: half done so far")
+            assert "[half done](#50%)" not in bad_hash_body.inner_text()
+            pw.expect(bad_hash_body.locator("a")).to_have_count(0)
+            bad_storage_body = page.locator(f'#messages .msg[data-mid="{m_bad_storage["id"]}"] .body')
+            if markdown:
+                pw.expect(bad_storage_body.locator('a[href="/v1/storage/h/%E0"]')).to_have_text("chart")
+            else:
+                pw.expect(bad_storage_body).to_contain_text("look")
+
+            # #45 & #46: traversal rejected (no .board-img, no /export GET); oversized #msg id skipped (no unfurl card, no GET)
+            pw.expect(page.locator(f'#messages .msg[data-mid="{m_traversal["id"]}"] .board-img')).to_have_count(0)
+            pw.expect(page.locator(f'#messages .msg[data-mid="{m_oversized["id"]}"] .msg-unfurl')).to_have_count(0)
+            assert bad_requests == [], (markdown, bad_requests)
+
+            # #35, #39, #47: Host channel with malformed & adversarial previews renders fast with 0 pageerrors
+            t1 = time.monotonic()
             page.goto(f"{env.url}/#dos-host")
             pw.expect(page.locator("#messages")).to_contain_text("DOS-HOST-BEFORE")
             pw.expect(page.locator("#messages")).to_contain_text("DOS-HOST-AFTER")
             pw.expect(page.locator(f'#messages .msg[data-mid="{h_bad_preview["id"]}"] .msg-unfurl[data-unfurl-state="ok"]')).to_be_visible()
             pw.expect(page.locator(f'#messages .msg[data-mid="{h_bad_hash_preview["id"]}"] .msg-unfurl[data-unfurl-state="ok"]')).to_be_visible()
+            pw.expect(page.locator(f'#messages .msg[data-mid="{h_many_preview["id"]}"] .msg-unfurl[data-unfurl-state="ok"]')).to_be_visible()
+            assert time.monotonic() - t1 < 2.5
+
+            # #44: Booting / hashchange on malformed #%E0 throws zero pageerrors
+            page.goto(f"{env.url}/#%E0")
+            pw.expect(page.locator("#messages")).to_be_visible()
             assert page_errors == [], (markdown, page_errors)
         finally:
             ctx.close()
@@ -572,7 +645,6 @@ def test_permission_isolation_observing_revalidation_and_auth_switch(env, browse
     dm_ab = alice.open_dm(bob.identity["id"])
     env.op.add_member(pub["id"], guest.identity["id"])
 
-    # Upload private channel attachments Bob CANNOT read, then embed them in messages Bob CAN read (#24, #29)
     priv_att_cached = alice.upload(priv["id"], TINY_PNG, filename="cached-secret.png")
     priv_att_race = alice.upload(priv["id"], TINY_PNG, filename="race-secret.png")
     m_priv = alice.post(priv["id"], "CLASSIFIED_PRIVATE_BODY", attachments=[priv_att_cached["id"]])
@@ -591,7 +663,6 @@ def test_permission_isolation_observing_revalidation_and_auth_switch(env, browse
     h_dm_ab = alice.post(pub["id"], f"Alice+Bob DM:\n{env.url}/#msg/{m_dm_ab['id']}")
     h_del = alice.post(pub["id"], f"Deleted link:\n{env.url}/#msg/{m_del['id']}")
     h_miss = alice.post(pub["id"], f"Missing link:\n{env.url}/#msg/888888")
-    # Custom link to other_pub (which Bob CAN see) so account-switch routeHash epoch check truly fails if neutered (#8)
     h_other = alice.post(pub["id"], f"Other public [members note](#msg/{m_other_pub['id']})")
     h_uncached = alice.post(
         pub["id"],
@@ -621,20 +692,18 @@ def test_permission_isolation_observing_revalidation_and_auth_switch(env, browse
         pw.expect(notice).to_contain_text("Message unavailable")
         assert notice.bounding_box()["y"] + notice.bounding_box()["height"] <= page.locator("#composer").bounding_box()["y"] + 2
 
-        # #26: Open Aa formatting bar first, then switch to Activity -> toast STILL drops to 20px bottom offset
         page.locator("#composer .aa-btn").click()
         pw.expect(page.locator("#composer .fmt-bar")).to_be_visible()
         page.locator("#activity-open").click()
         pw.expect(page.locator("#chat-view")).to_be_hidden()
         assert notice.evaluate("el => getComputedStyle(el).bottom") == "20px"
 
-        # Return to #shared and wait for m_priv's 404 revalidation BEFORE granting access so #3 test is race-free (#29)
         with page.expect_response(lambda r: r.url.endswith(f"/v1/messages/{m_priv['id']}") and r.status == 404):
             page.locator('#channels button:has-text("shared")').click()
         pw.expect(page.locator("#chat-view")).to_be_visible()
         assert alerts == []
 
-        # #3: Grant Bob access to #top-secret-chan -> clicking [private note] ALWAYS fetches fresh despite fresh cached unavail
+        # #3: Grant Bob access -> clicking [private note] ALWAYS fetches fresh despite fresh cached unavail
         alice.add_member(priv["id"], bob.identity["id"])
         page.locator(f'#messages .msg[data-mid="{h_priv["id"]}"] .body a[data-internal="msg/{m_priv["id"]}"]').click()
         pw.expect(page.locator("#ch-title")).to_contain_text("top-secret-chan")
@@ -672,7 +741,6 @@ def test_permission_isolation_observing_revalidation_and_auth_switch(env, browse
         assert (obs_card.locator("a.jump").get_attribute("aria-label") or "").startswith("Open message")
         assert "SALARY_DETAILS_BETWEEN_ALICE_AND_BOB" not in obs_card.inner_text()
 
-        # #23: Alice creates a BRAND-NEW private channel AFTER operator loaded #shared (not in state.channels yet)
         priv_new = alice.create_channel("unlisted-new-priv", private=True)
         m_priv_new = alice.post(priv_new["id"], "FRESH_PRIVATE_SECRET_BODY")
         h_priv_new = alice.post(pub["id"], f"Fresh priv link:\n{env.url}/#msg/{m_priv_new['id']}")
@@ -705,9 +773,6 @@ def test_permission_isolation_observing_revalidation_and_auth_switch(env, browse
         pw.expect(cached_img).to_be_visible()
         assert cached_img.evaluate("img => img.complete && img.naturalWidth > 0")
 
-        # Hold Alice's requests for:
-        # (a) routeHash to m_other_pub — a message Bob CAN see, so neutering the epoch check actually jumps Bob away! (#8)
-        # (b) hydrateBoardImages blob fetch for priv_att_race (#24)
         race_blob_re = re.compile(rf"/v1/attachments/{re.escape(priv_att_race['id'])}$")
         spage.route(f"**/v1/messages/{m_other_pub['id']}", hold_route_resp)
         spage.route(race_blob_re, hold_race_img_resp)
@@ -721,7 +786,6 @@ def test_permission_isolation_observing_revalidation_and_auth_switch(env, browse
         resp_img = held_img[0].fetch()
         assert resp_route.status == 200 and resp_img.status == 200
 
-        # Revoke Alice's token & wake poll -> real 401 handler opens #token-input in-page; Bob signs in
         with env.http(alice_tok) as ha:
             tok_id = ha.get("/me").json()["token"]["id"]
             assert ha.delete(f"/tokens/{tok_id}").status_code == 200
@@ -733,13 +797,14 @@ def test_permission_isolation_observing_revalidation_and_auth_switch(env, browse
         spage.locator('#channels button:has-text("shared")').click()
         pw.expect(spage.locator("#ch-title")).to_contain_text("shared")
 
-        # Fulfill BOTH held HTTP 200 responses AFTER Bob is signed in on #shared:
-        # - routeHash epoch check MUST discard m_other_pub (Bob stays on #shared, never jumps to #members-only-pub!)
-        # - clearUnfurlCache MUST have cleared boardImgs/fileBlobs for cached-secret.png
-        # - hydrateBoardImages epoch check (#24) MUST discard race-secret.png's 200 response
-        held_route[0].fulfill(response=resp_route)
-        held_img[0].fulfill(response=resp_img)
-        spage.evaluate("() => new Promise(r => setTimeout(r, 0))")
+        # Fulfill BOTH held 200s and wait for requestfinished (#29), then RE-RENDER #shared so any leaked boardImgs would show (#8, #24)
+        with spage.expect_event("requestfinished", lambda req: req.url.endswith(f"/v1/messages/{m_other_pub['id']}")):
+            held_route[0].fulfill(response=resp_route)
+        with spage.expect_event("requestfinished", lambda req: bool(race_blob_re.search(req.url))):
+            held_img[0].fulfill(response=resp_img)
+        # Re-render #shared via a real incoming message so boardImgs cache hits would render immediately if #24 failed!
+        bob.post(pub["id"], "trigger rerender after held 200 fulfill")
+        pw.expect(spage.locator("#messages")).to_contain_text("trigger rerender after held 200 fulfill")
         pw.expect(spage.locator("#ch-title")).to_contain_text("shared")
         pw.expect(spage.locator(f'#messages .msg[data-mid="{h_priv["id"]}"] .msg-unfurl.unavail[data-unfurl-state="unavail"]')).to_be_visible()
         bob_cached_msg = spage.locator(f'#messages .msg[data-mid="{m_pub_embed_cached["id"]}"]')
@@ -851,7 +916,7 @@ def test_no_recursion_dedup_cap_concurrency_io_gating_and_retry_focus(env, brows
         assert fetched_ids.count(str(m1["id"])) == 1
         assert in_flight["peak"] <= 4
 
-        # 4. #5, #25, #26 Transient 503 error state, settled hover background check (#29), Retry focus while in-flight & on 404
+        # 4. #5, #25, #26, #41: 503 error state, settled hover check, Retry in-flight focus + mid-retry feed re-render + 404 focus
         err_card = page.locator(f'#messages .msg[data-mid="{msg_retry_host["id"]}"] .msg-unfurl.error[data-unfurl-state="error"]')
         pw.expect(err_card).to_be_visible()
         pw.expect(err_card).to_contain_text("Couldn’t load preview")
@@ -860,29 +925,27 @@ def test_no_recursion_dedup_cap_concurrency_io_gating_and_retry_focus(env, brows
         assert err_card.evaluate("el => getComputedStyle(el).cursor") == "default"
         bg_before = err_card.evaluate("el => getComputedStyle(el).backgroundColor")
         err_card.hover()
-        # Finish any CSS transition before reading computed backgroundColor so restoring hover bg fails (#29)
         bg_after = err_card.evaluate("el => { el.getAnimations().forEach(a => a.finish()); return getComputedStyle(el).backgroundColor; }")
         assert bg_after == bg_before
         assert retry_attempts["count"] == 1
 
-        # Hold Retry request -> Retry button stays focused & aria-busy="true" while in flight (#25)
+        # Hold Retry request -> assert aria-busy BEFORE assert held_retry (#29); focus stays on Retry while in flight
         hold_retry_id["id"] = str(m_retry_target["id"])
         retry_btn = err_card.locator(".msg-unfurl-retry")
         retry_btn.focus()
         with page.expect_request(f"**/v1/messages/{m_retry_target['id']}"):
             page.keyboard.press("Enter")
-        assert held_retry
         pw.expect(retry_btn).to_have_attribute("aria-busy", "true")
         assert page.evaluate("() => document.activeElement && document.activeElement.classList.contains('msg-unfurl-retry')")
-        # Fulfill with 503 -> focus restored to new Retry button & announces error
-        held_retry.pop(0).fulfill(status=503, headers={"Retry-After": "10", "Content-Type": "application/json"}, body='{"error":{"code":"overloaded"}}')
-        pw.expect(page.locator("#unfurl-notice")).to_contain_text("Couldn’t load preview")
-        assert page.evaluate("() => document.activeElement && document.activeElement.classList.contains('msg-unfurl-retry')")
+        assert held_retry
 
-        # Clear 503 and click Retry -> loads cleanly AND restores focus to a.jump (#25)
+        # #41: Feed re-render mid-retry keeps rebuilt card busy AND applies the resolved 200 result + restores focus!
+        alice.post(hub["id"], "Mid-retry feed rerender message")
+        pw.expect(page.locator("#messages")).to_contain_text("Mid-retry feed rerender message")
+        pw.expect(err_card.locator(".msg-unfurl-retry")).to_have_attribute("aria-busy", "true")
         hold_retry_id["id"] = None
         fail_ids.discard(str(m_retry_target["id"]))
-        err_card.locator(".msg-unfurl-retry").click()
+        held_retry.pop(0).continue_()
         ok_retry = page.locator(f'#messages .msg[data-mid="{msg_retry_host["id"]}"] .msg-unfurl[data-unfurl-state="ok"]')
         pw.expect(ok_retry).to_be_visible()
         pw.expect(ok_retry.locator(".msg-unfurl-body")).to_contain_text("Target number 5")
@@ -892,9 +955,11 @@ def test_no_recursion_dedup_cap_concurrency_io_gating_and_retry_focus(env, brows
         err_404_card = page.locator(f'#messages .msg[data-mid="{msg_retry_404_host["id"]}"] .msg-unfurl.error[data-unfurl-state="error"]')
         pw.expect(err_404_card).to_be_visible()
         hold_retry_id["id"] = str(m_retry_404["id"])
-        err_404_card.locator(".msg-unfurl-retry").focus()
+        err_404_btn = err_404_card.locator(".msg-unfurl-retry")
+        err_404_btn.focus()
         with page.expect_request(f"**/v1/messages/{m_retry_404['id']}"):
             page.keyboard.press("Enter")
+        pw.expect(err_404_btn).to_have_attribute("aria-busy", "true")
         assert held_retry
         held_retry.pop(0).fulfill(status=404, headers={"Content-Type": "application/json"}, body='{"error":{"code":"not_found"}}')
         unavail_404 = page.locator(f'#messages .msg[data-mid="{msg_retry_404_host["id"]}"] .msg-unfurl.unavail[data-unfurl-state="unavail"]')
@@ -911,7 +976,6 @@ def test_no_recursion_dedup_cap_concurrency_io_gating_and_retry_focus(env, brows
             page.locator('#channels button:has-text("hub")').click()
         pw.expect(card_b).to_have_attribute("data-unfurl-state", "ok")
         pw.expect(card_b.locator(".msg-unfurl-body")).to_contain_text("Middle message B")
-        # Re-render while within retryAt must NOT refetch msg_b (#8)
         alice.post(hub["id"], "Trigger rerender during kept ok retryAt")
         pw.expect(page.locator("#messages")).to_contain_text("Trigger rerender during kept ok retryAt")
         assert fetched_ids.count(str(msg_b["id"])) == b_count_before + 1
@@ -920,11 +984,12 @@ def test_no_recursion_dedup_cap_concurrency_io_gating_and_retry_focus(env, brows
         ctx.close()
 
 
-def test_clock_ttls_retry_after_abort_prune_and_jump_anchors(env, browser):
+def test_clock_ttls_retry_after_abort_prune_dblclick_and_jump_anchors(env, browser):
     _, alice_tok, alice = env.human("alice")
     src = env.op.create_channel("clock-src")
     ch = env.op.create_channel("clock-feed")
     jump_ch = env.op.create_channel("clock-jump")
+    older_ch = env.op.create_channel("clock-older")
     prune_ch = env.op.create_channel("clock-prune")
     prune_dest = env.op.create_channel("clock-dest")
 
@@ -932,6 +997,7 @@ def test_clock_ttls_retry_after_abort_prune_and_jump_anchors(env, browser):
     m_unavail = alice.post(src["id"], "Previously unavailable body")
     m_ttl = alice.post(src["id"], "Initial TTL body")
     m_timeout = alice.post(src["id"], "Slow aborted target")
+    m_fresh_incoming = alice.post(src["id"], "\n".join(f"Fresh uncached incoming line {i}" for i in range(1, 6)))
     m_jump_above = alice.post(src["id"], "\n".join(f"Tall line {i} expanding inside viewport above jump target." for i in range(1, 7)))
     m_drawer_above = alice.post(src["id"], "\n".join(f"Drawer line {i} expanding inside overflowing thread." for i in range(1, 7)))
 
@@ -940,12 +1006,10 @@ def test_clock_ttls_retry_after_abort_prune_and_jump_anchors(env, browser):
     h_ttl = alice.post(ch["id"], f"TTL card:\n{env.url}/#msg/{m_ttl['id']}")
     h_timeout = alice.post(ch["id"], f"Timeout card:\n{env.url}/#msg/{m_timeout['id']}")
 
-    # Jump channel: spacers above + h_jump_above ONLY 1 message above m_jump_target so h_jump_above is INSIDE the viewport! (#8, #32)
     for i in range(14):
         alice.post(jump_ch["id"], f"Top spacer {i}\nsecond line for scroll height")
     h_jump_above = alice.post(jump_ch["id"], f"Inside-viewport card above jump target:\n{env.url}/#msg/{m_jump_above['id']}")
     m_jump_target = alice.post(jump_ch["id"], "JUMP_TARGET_ANCHOR_MESSAGE")
-    # Thread on m_jump_target with enough replies to overflow #panel-scroll + a card above the target reply (#32)
     for i in range(12):
         alice.post(jump_ch["id"], f"Thread top spacer {i}\nsecond line for drawer overflow", reply_to=m_jump_target["id"])
     h_drawer_above = alice.post(jump_ch["id"], f"Drawer card above reply:\n{env.url}/#msg/{m_drawer_above['id']}", reply_to=m_jump_target["id"])
@@ -956,11 +1020,15 @@ def test_clock_ttls_retry_after_abort_prune_and_jump_anchors(env, browser):
         alice.post(jump_ch["id"], f"Post-jump spacer {i}\nsecond line for scroll height")
     m_newest = alice.post(jump_ch["id"], "NEWEST_MESSAGE_IN_JUMP_CH")
 
+    # #38: Channel with 65 messages (> 1 page of 50) so jumping to message #20 triggers loadOlder() & renderFeed(false)
+    older_msgs = [alice.post(older_ch["id"], f"Older history row {i}\nsecond line") for i in range(65)]
+    m_near_top = older_msgs[18]
+
     h_jump_link = alice.post(ch["id"], f"Jump link:\n{env.url}/#msg/{m_jump_target['id']}")
     h_drawer_link = alice.post(ch["id"], f"Drawer jump link:\n{env.url}/#msg/{m_drawer_target['id']}")
     h_newest_link = alice.post(ch["id"], f"Newest jump link:\n{env.url}/#msg/{m_newest['id']}")
+    h_older_link = alice.post(ch["id"], f"Near-top jump link:\n{env.url}/#msg/{m_near_top['id']}")
 
-    # Queue-prune channel: 5 distinct targets (4 fill concurrency slots, 5th stays queued and must be pruned on switch) (#8, #22)
     prune_targets = [alice.post(src["id"], f"Prune target {i}") for i in range(5)]
     for t in prune_targets:
         alice.post(prune_ch["id"], f"Prune host:\n{env.url}/#msg/{t['id']}")
@@ -982,7 +1050,7 @@ def test_clock_ttls_retry_after_abort_prune_and_jump_anchors(env, browser):
         "hold_drawer_above": True,
         "hold_prune": True,
     }
-    counts = {"retry": 0, "unavail": 0, "ttl": 0}
+    retry_count = {"n": 0}
     prune_requested = []
     held_unavail = []
     held_timeout = []
@@ -997,18 +1065,15 @@ def test_clock_ttls_retry_after_abort_prune_and_jump_anchors(env, browser):
             return route.continue_()
         mid = url.rsplit("/v1/messages/", 1)[1].split("?")[0]
         if mid == str(m_retry["id"]):
-            counts["retry"] += 1
+            retry_count["n"] += 1
             if mode["retry_503"]:
                 return route.fulfill(status=503, headers={"Retry-After": "10", "Content-Type": "application/json"}, body='{"error":{"code":"busy"}}')
         if mid == str(m_unavail["id"]):
-            counts["unavail"] += 1
             if mode["unavail_status"] in (404, 503):
                 return route.fulfill(status=mode["unavail_status"], headers={"Content-Type": "application/json"}, body='{"error":{"code":"err"}}')
             if mode["hold_unavail"]:
                 held_unavail.append(route)
                 return
-        if mid == str(m_ttl["id"]):
-            counts["ttl"] += 1
         if mid == str(m_timeout["id"]) and mode["hold_timeout"]:
             held_timeout.append(route)
             return
@@ -1038,15 +1103,25 @@ def test_clock_ttls_retry_after_abort_prune_and_jump_anchors(env, browser):
         pw.expect(timeout_card).to_have_attribute("data-unfurl-state", "loading")
         assert held_timeout
 
+        # 0. #33 & #42: Double-clicking excerpt body OR card head selects text and NEVER navigates even after 400ms!
+        ttl_card.locator(".msg-unfurl-body").dblclick(position={"x": 12, "y": 8})
+        page.clock.run_for(400)
+        pw.expect(page.locator("#ch-title")).to_contain_text("clock-feed")
+        assert page.evaluate("() => window.getSelection().toString().trim().length > 0")
+        page.evaluate("() => window.getSelection().removeAllRanges()")
+        ttl_card.locator(".msg-unfurl-head .uname").dblclick()
+        page.clock.run_for(400)
+        pw.expect(page.locator("#ch-title")).to_contain_text("clock-feed")
+        page.evaluate("() => window.getSelection().removeAllRanges()")
+
         # 1. Retry-After: 10s honored (#8) AND 10s AbortController timeout flips hung card to error (#8, #22)
         mode["retry_503"] = False
         page.clock.run_for(5_000)
         alice.post(ch["id"], "trigger rerender at 5s")
         pw.expect(page.locator("#messages")).to_contain_text("trigger rerender at 5s")
-        assert counts["retry"] == 1
+        assert retry_count["n"] == 1
         pw.expect(timeout_card).to_have_attribute("data-unfurl-state", "loading")
 
-        # Advance past 10s -> hung timeout_card aborts and becomes error; retry_card retries & recovers
         mode["hold_timeout"] = False
         page.clock.run_for(6_000)
         pw.expect(timeout_card).to_have_attribute("data-unfurl-state", "error")
@@ -1055,15 +1130,15 @@ def test_clock_ttls_retry_after_abort_prune_and_jump_anchors(env, browser):
         pw.expect(retry_card).to_have_attribute("data-unfurl-state", "ok")
         pw.expect(retry_card.locator(".msg-unfurl-body")).to_contain_text("Retry-After recovered body")
 
-        # 2. #22 + #4 + #8: 30s unavail TTL — transient 503 revalidation keeps unavail (NOT error!), then 200 resolves without .loading bounce
+        # 2. #22 + #4 + #8: 30s unavail TTL — transient 503 keeps unavail, then 200 resolves without .loading bounce
         mode["unavail_status"] = 503
-        page.clock.run_for(20_000)  # total 31s > 30s unavail TTL
+        page.clock.run_for(20_000)
         with page.expect_response(lambda r: r.url.endswith(f"/v1/messages/{m_unavail['id']}") and r.status == 503):
             alice.post(ch["id"], "trigger unavail 503 revalidation at 31s")
         pw.expect(unavail_card).to_have_attribute("data-unfurl-state", "unavail")
         mode["unavail_status"] = 200
         mode["hold_unavail"] = True
-        page.clock.run_for(3_000)  # past 1.5s retryAt backoff
+        page.clock.run_for(3_000)
         with page.expect_request(f"**/v1/messages/{m_unavail['id']}"):
             alice.post(ch["id"], "trigger unavail 200 revalidation")
         pw.expect(unavail_card).to_have_attribute("data-unfurl-state", "unavail")
@@ -1074,7 +1149,7 @@ def test_clock_ttls_retry_after_abort_prune_and_jump_anchors(env, browser):
 
         # 3. 60s ok TTL (#8): edit cross-channel target, advance past 60s, re-render refreshes without channel switch
         alice.edit(src["id"], m_ttl["id"], "Updated after 60s TTL")
-        page.clock.run_for(30_000)  # total 64s > 60s ok TTL
+        page.clock.run_for(30_000)
         with page.expect_request(f"**/v1/messages/{m_ttl['id']}"):
             alice.post(ch["id"], "trigger ok TTL revalidation")
         pw.expect(ttl_card.locator(".msg-unfurl-body")).to_contain_text("Updated after 60s TTL")
@@ -1097,9 +1172,7 @@ def test_clock_ttls_retry_after_abort_prune_and_jump_anchors(env, browser):
         above_card_el = page.locator(f'#messages .msg[data-mid="{h_jump_above["id"]}"] .msg-unfurl')
         pw.expect(target_el).to_be_visible()
         pw.expect(target_el).to_have_class(re.compile(r"\bflash\b"))
-        # Confirm the growing card sits INSIDE #scroll's viewport (so generic above-viewport anchor does NOT protect target_el!)
         assert above_card_el.bounding_box()["y"] >= page.locator("#scroll").bounding_box()["y"]
-        # Advance 3s past .flash AND click an ordinary message inside #scroll (must NOT clear jumpAnchor!)
         page.clock.run_for(3_000)
         pw.expect(target_el).not_to_have_class(re.compile(r"\bflash\b"))
         target_el.click()
@@ -1130,25 +1203,42 @@ def test_clock_ttls_retry_after_abort_prune_and_jump_anchors(env, browser):
         assert abs(dy_after - dy_before) < 6, f"drawer jump reply moved: {dy_before} -> {dy_after}"
         page.locator("#panel-close").click()
 
-        # 7. #32 Jumping to newest message + incoming message with preview stays pinned to bottom (no #new-below pill)
+        # 7. #32 + #8 Jumping to newest message + incoming message with FRESH uncached preview stays pinned to bottom
         page.locator('#channels button:has-text("clock-feed")').click()
         newest_jump_card = page.locator(f'#messages .msg[data-mid="{h_newest_link["id"]}"] .msg-unfurl[data-unfurl-state="ok"]')
         pw.expect(newest_jump_card).to_be_visible()
         newest_jump_card.locator("a.jump").click()
         pw.expect(page.locator(f'#messages .msg[data-mid="{m_newest["id"]}"]')).to_be_visible()
-        incoming_host = alice.post(jump_ch["id"], f"Incoming with preview:\n{env.url}/#msg/{m_ttl['id']}")
+        with page.expect_request(f"**/v1/messages/{m_fresh_incoming['id']}"):
+            incoming_host = alice.post(jump_ch["id"], f"Incoming with fresh preview:\n{env.url}/#msg/{m_fresh_incoming['id']}")
         pw.expect(page.locator(f'#messages .msg[data-mid="{incoming_host["id"]}"] .msg-unfurl[data-unfurl-state="ok"]')).to_be_visible()
         pw.expect(page.locator("#new-below")).to_be_hidden()
         dist_from_bottom = page.evaluate("() => { const sc = document.getElementById('scroll'); return sc.scrollHeight - sc.scrollTop - sc.clientHeight; }")
         assert dist_from_bottom < 10, f"feed drifted away from bottom after newest jump: {dist_from_bottom}"
 
-        # 8. #8 + #22 Queue prune on openChannel: 5 cards in #clock-prune fill 4 slots (1 queued), switch to #clock-dest -> queued 5th NEVER sent
-        with page.expect_request(f"**/v1/messages/{prune_targets[3]['id']}"):
+        # 8. #38 Jump near top of loaded history triggering loadOlder() keeps target anchored across innerHTML rebuild
+        page.locator('#channels button:has-text("clock-feed")').click()
+        older_jump_card = page.locator(f'#messages .msg[data-mid="{h_older_link["id"]}"] .msg-unfurl[data-unfurl-state="ok"]')
+        pw.expect(older_jump_card).to_be_visible()
+        older_jump_card.locator("a.jump").click()
+        pw.expect(page.locator("#ch-title")).to_contain_text("clock-older")
+        near_top_el = page.locator(f'#messages .msg[data-mid="{m_near_top["id"]}"]')
+        pw.expect(near_top_el).to_be_visible()
+        # Verify an edit above near_top_el (triggering renderFeed(false) innerHTML rebuild while jumpAnchor active) keeps near_top_el fixed (#38)
+        nt_y_before = near_top_el.bounding_box()["y"]
+        alice.edit(older_ch["id"], older_msgs[15]["id"], "Expanded edit above jump target\nline 2\nline 3\nline 4\nline 5")
+        pw.expect(page.locator(f'#messages .msg[data-mid="{older_msgs[15]["id"]}"]')).to_contain_text("line 5")
+        nt_y_after = near_top_el.bounding_box()["y"]
+        assert abs(nt_y_after - nt_y_before) < 6, f"jump target drifted across renderFeed rebuild: {nt_y_before} -> {nt_y_after}"
+
+        # 9. #8 + #22 + #40 Queue microtask/LIFO order + prune on openChannel: 5 cards fill 4 slots newest-first (4,3,2,1), 0 stays queued and is pruned
+        with page.expect_request(f"**/v1/messages/{prune_targets[1]['id']}"):
             page.locator('#channels button:has-text("clock-prune")').click()
         pw.expect(page.locator('#messages .msg-unfurl[data-unfurl-state="loading"]')).to_have_count(5)
-        assert len(prune_requested) == 4, f"expected 4 active slots and 1 queued, got {len(prune_requested)}"
+        assert len(prune_requested) == 4, f"expected 4 active slots and 1 queued, got {len(prune_requested)}: {prune_requested}"
+        assert prune_requested[0] == str(prune_targets[4]["id"]), f"expected newest-first viewport order, got {prune_requested}"
+        assert str(prune_targets[0]["id"]) not in prune_requested
         page.locator('#channels button:has-text("clock-dest")').click()
-        # Release the 4 already-in-flight prune requests so slots free up; the pruned 5th must NEVER fire
         for r in held_prune:
             r.abort()
         pw.expect(page.locator(f'#messages .msg[data-mid="{h_dest["id"]}"] .msg-unfurl[data-unfurl-state="ok"]')).to_contain_text("Dest target loaded")
@@ -1175,7 +1265,12 @@ def test_live_edits_channel_rename_avatar_remember_evict_and_deletes(env, browse
     host_cross = alice.post(ch["id"], f"Cross channel {env.url}/#msg/{cross_target['id']} inline ref")
     host_ephem = alice.post(ch["id"], f"Ephemeral ref:\n{env.url}/#msg/{ephem_target['id']}")
 
-    ctx, page = _open_page(browser, f"{env.url}/#live-updates", alice_tok)
+    # Use page.clock to drive real 10s channel poll & 30s presence poll without calling private JS functions (#29)
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+    ctx.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(alice_tok) + ")")
+    page = ctx.new_page()
+    page.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
+    page.clock.install()
     dialog_prompt = {"value": None}
 
     def handle_dialog(d):
@@ -1198,6 +1293,8 @@ def test_live_edits_channel_rename_avatar_remember_evict_and_deletes(env, browse
 
     page.route("**/v1/messages/*", intercept_revalidation)
     try:
+        page.goto(f"{env.url}/#live-updates")
+        pw.expect(page.locator("#messages")).to_be_visible()
         same_card = page.locator(f'#messages .msg[data-mid="{host_same["id"]}"] .msg-unfurl[data-unfurl-id="{same_target["id"]}"]')
         reply_card = page.locator(f'#messages .msg[data-mid="{host_reply["id"]}"] .msg-unfurl[data-unfurl-id="{reply_target["id"]}"]')
         cross_msg = page.locator(f'#messages .msg[data-mid="{host_cross["id"]}"]')
@@ -1216,28 +1313,27 @@ def test_live_edits_channel_rename_avatar_remember_evict_and_deletes(env, browse
         pw.expect(same_card.locator(".msg-unfurl-body")).to_contain_text("Updated same-channel text")
         pw.expect(reply_card.locator(".msg-unfurl-body")).to_contain_text("Updated thread-reply text")
 
-        # 2. #8 + #27: Block revalidation GETs for cross_target (503!) so live channel rename, identity change, avatar, and remember() MUST work without revalidation GETs
+        # 2. #8 + #27 + #29: Block revalidation GETs (503!), drive real 10s channel poll & 30s presence poll via page.clock
         block_cross["on"] = True
         with env.http(alice_tok) as ha:
             assert ha.patch(f"/channels/{src['id']}", json={"name": "renamed-src"}).status_code == 200
-        # Live channel rename while staying in #live-updates (#27)
         with page.expect_response(lambda r: r.request.method == "GET" and r.url.endswith("/v1/channels")):
-            page.evaluate("refreshChannels()")
+            page.clock.run_for(10_000)
         pw.expect(cross_card.locator(".umeta")).to_contain_text("#renamed-src")
         pw.expect(cross_card.locator(".msg-unfurl-foot")).to_contain_text("Posted in #renamed-src")
         pw.expect(cross_msg.locator(f'.body a[data-internal="msg/{cross_target["id"]}"]')).to_have_text(f"↪ #renamed-src #{cross_target['seq']}")
 
-        # Live identity deactivation/reactivation via applyIdentityChange while staying in #live-updates (revalidation GET is 503!) (#8)
+        # Live identity deactivation/reactivation via real 30s presence interval (revalidation GET is STILL 503!)
         env.op.update_identity(bob.identity["id"], disabled=True)
         with page.expect_response(lambda r: r.request.method == "GET" and r.url.endswith("/v1/principals")):
-            page.evaluate("refreshPresence()")
+            page.clock.run_for(30_000)
         pw.expect(cross_card.locator(".uname")).to_have_text("Bob Before (deactivated)")
         env.op.update_identity(bob.identity["id"], disabled=False)
         with page.expect_response(lambda r: r.request.method == "GET" and r.url.endswith("/v1/principals")):
-            page.evaluate("refreshPresence()")
+            page.clock.run_for(30_000)
         pw.expect(cross_card.locator(".uname")).to_have_text("Bob Before")
 
-        # Edit cross_target + rename Bob + set Bob's avatar, then visit #renamed-src so remember() refreshes unfurlCache (revalidation GET is STILL 503!)
+        # Edit cross_target + rename Bob + set Bob's avatar, then visit #renamed-src so remember() refreshes unfurlCache (revalidation GET STILL 503!)
         bob.edit(src["id"], cross_target["id"], "Updated cross-channel text")
         with env.http(bob_tok) as hb:
             assert hb.patch(f"/principals/{bob.identity['id']}", json={"display_name": "Bob After"}).status_code == 200
@@ -1249,7 +1345,7 @@ def test_live_edits_channel_rename_avatar_remember_evict_and_deletes(env, browse
         pw.expect(cross_card.locator(".uname")).to_have_text("Bob After")
         pw.expect(cross_card.locator(".avatar img")).to_be_visible()
 
-        # 3. #8 evictChannelUnfurls: block ephem_target GETs with 503 (if not evicted, kept-on-503 would still show ok!), delete #ephem-src via UI
+        # 3. #8 evictChannelUnfurls: block ephem_target GETs with 503, delete #ephem-src via UI -> must NOT stay ok
         block_ephem["on"] = True
         page.locator('#channels button:has-text("ephem-src")').click()
         pw.expect(page.locator("#ch-title")).to_contain_text("ephem-src")

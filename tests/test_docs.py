@@ -47,7 +47,7 @@ def test_message_by_id_respects_visibility(env):
     assert env.http(bob.token).get(f"/messages/{m['id']}").json()["channel"]["name"] == "general"
     # Private, DM, deleted, and non-existent ids return identical 404 payloads (zero existence leak).
     with env.http(bob.token) as hb:
-        resps = [hb.get(f"/messages/{mid}") for mid in (h["id"], m_dm["id"], m_del["id"], 999999)]
+        resps = [hb.get(f"/messages/{mid}") for mid in (h["id"], m_dm["id"], m_del["id"], 999999, 0, 1 << 63)]
         assert all(r.status_code == 404 for r in resps)
         bodies = [r.json() for r in resps]
         assert all(b == bodies[0] for b in bodies)
