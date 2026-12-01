@@ -397,7 +397,6 @@ body.resizing iframe { pointer-events: none; }
 .codebar svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linejoin: round; stroke-linecap: round; display: block; }
 .body.md .katex { font-size: 1.08em; }
 .body.md .katex-display { margin: 6px 0; overflow-x: auto; overflow-y: hidden; padding: 2px 0; }
-.inreply { font-size: 12px; color: var(--ink-3); }
 /* file chips (messages and composer): small preview, name, size, progress */
 .files { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr)); gap: 6px; margin-top: 6px; max-width: 720px; }
 .fchip { min-width: 0; height: 42px; display: flex; align-items: center; gap: 8px; padding: 4px 8px 4px 4px; border: 1px solid var(--rule-2);
@@ -4340,10 +4339,6 @@ function messageHTML(m, first, { inThread = false, rootId = null } = {}) {
   h += `<div class="content">`;
   if (m.pinned) h += `<div class="pin-label">📌 Pinned${m.pinned.by ? " by " + esc(displayNameOf(m.pinned.by)) : ""} · ${esc(fmtDay(m.pinned.at))}</div>`;
   if (first) h += `<div class="head${inactive ? " inactive-head" : ""}"><span class="name${inactive ? " inactive-name" : ""}" data-profile="${m.sender.id}">${esc(displayNameOf(m.sender))}</span><span class="label">${kindLabel(m.sender)}</span><span class="head-meta"><span class="time">${fmtTime(m.created_at)}</span><span class="seq">#${m.seq}</span></span>${importedHTML(m, false)}</div>`;
-  if (inThread && m.reply_to && m.reply_to !== rootId) {
-    const p = state.byId.get(m.reply_to);
-    if (p) h += `<div class="inreply">replying to ${esc(displayNameOf(p.sender))}</div>`;
-  }
   const where = inThread ? "thread" : "feed", editingThis = state.editing && state.editing.id === m.id && state.editing.where === where;
   if (editingThis) {
     h += `<div class="edit-box"><textarea rows="1" aria-label="Edit message">${esc(state.editing.draft)}</textarea>` +
