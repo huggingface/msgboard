@@ -1,0 +1,17 @@
+{
+  "native_video_still_plays": true,
+  "native_audio_expired_range_renews_and_resumes": {
+    "time": 110,
+    "paused": false,
+    "duration": 120
+  },
+  "native_error_event": [
+    {
+      "at": 110,
+      "paused": true,
+      "code": 2
+    }
+  ],
+  "unsupported_audio_download_fallback": true,
+  "page_errors": []
+}
