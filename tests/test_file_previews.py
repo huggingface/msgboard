@@ -18,7 +18,7 @@ def _serve_pinned_cdn(page):
     def serve(route):
         path = Path(__file__).parent / "fixtures" / "cdn" / (route.request.url.rsplit("/", 1)[-1] + ".gz")
         if path.exists():
-            route.fulfill(status=200, content_type="application/javascript", body=gzip.decompress(path.read_bytes()))
+            route.fulfill(status=200, content_type="text/css" if path.name.endswith(".css.gz") else "application/javascript", body=gzip.decompress(path.read_bytes()))
         else:
             route.abort()
     page.route("https://cdnjs.cloudflare.com/**", serve)
@@ -97,6 +97,7 @@ def test_markdown_preview_source_fallback_and_stale_opening(env, browser, tmp_pa
     pw.expect(page.locator("#v-body")).to_contain_text("Markdown preview is unavailable. Showing source.")
     pw.expect(page.locator("#v-body .v-code")).to_contain_text("# Notes")
     pw.expect(page.locator('#v-tabs [data-view="source"]')).to_have_class("on")
+    assert page.locator("#v-body .v-code").bounding_box()["y"] < page.locator("#v-body").bounding_box()["y"] + 100
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     ctx.close()
 
@@ -109,7 +110,7 @@ def test_audio_native_play_seek_cleanup_and_late_links(env, browser, tmp_path):
         sound.setnchannels(1)
         sound.setsampwidth(2)
         sound.setframerate(8000)
-        sound.writeframes(b"".join(struct.pack("<h", int(1000 * math.sin(i / 8))) for i in range(8000 * 12)))
+        sound.writeframes(b"".join(struct.pack("<h", int(1000 * math.sin(i / 8))) for i in range(8000)) * 120)
     # An attachment plus storage exercise both existing metadata/download paths.
     att = person.upload(channel["id"], data.getvalue(), filename="tone.wav", content_type="audio/wav")
     person.storage_put("recording", data.getvalue(), content_type="audio/wav")
@@ -117,16 +118,33 @@ def test_audio_native_play_seek_cleanup_and_late_links(env, browser, tmp_path):
     ctx, page = open_page(browser, env, token)
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
+    cdp = ctx.new_cdp_session(page)
+    cdp.send("Network.enable")
+    cdp.send("Network.emulateNetworkConditions", {"offline": False, "latency": 10,
+                                               "downloadThroughput": 64000, "uploadThroughput": 1000000})
+    expired = set()
+    page.route("**/v1/downloads/*", lambda route: route.fulfill(status=404, content_type="application/json",
+               body='{"error":{"message":"expired"}}') if route.request.url in expired else route.continue_())
     page.locator('#messages [data-att="' + att["id"] + '"]').click()
     audio = page.locator("#v-body audio")
     pw.expect(audio).to_be_visible()
-    page.wait_for_function("document.querySelector('audio').duration === 12")
+    page.wait_for_function("document.querySelector('audio').duration === 120")
     assert audio.evaluate("a => a.paused && !a.autoplay")
     audio.click(position={"x": 25, "y": 27})
     page.wait_for_function("document.querySelector('audio').currentTime > 0.05")
     audio.evaluate("a => {a.currentTime=6;}")
     page.wait_for_function("document.querySelector('audio').currentTime >= 6")
     page.screenshot(path=str(tmp_path / "audio-preview.png"))
+    # A native control pause followed by a seek on an expired link must stay paused.
+    audio.click(position={"x": 25, "y": 27})
+    page.wait_for_function("document.querySelector('audio').paused")
+    old = audio.evaluate("a => a.currentSrc")
+    expired.add(old)
+    audio.evaluate("a => {a.currentTime=110;}")
+    page.wait_for_function("old => {const a=document.querySelector('audio'); return a.currentSrc!==old && a.readyState>=2 && !a.seeking && a.currentTime>=110;}", arg=old)
+    assert audio.evaluate("a => a.paused")
+    cdp.send("Network.emulateNetworkConditions", {"offline": False, "latency": 0,
+                                               "downloadThroughput": -1, "uploadThroughput": -1})
     audio.evaluate("a => { window.oldPreviewAudio=a; }")
     page.locator("#v-close").click()
     assert page.evaluate("oldPreviewAudio.paused && !oldPreviewAudio.getAttribute('src')")
@@ -147,7 +165,7 @@ def test_audio_native_play_seek_cleanup_and_late_links(env, browser, tmp_path):
     page.locator("#v-close").click()
     link.click()
     pw.expect(page.locator("#v-body audio")).to_be_visible()
-    page.wait_for_function("document.querySelector('audio').duration === 12")
+    page.wait_for_function("document.querySelector('audio').duration === 120")
     held[0].fulfill(status=503, content_type="application/json", body='{"error":{"message":"unavailable"}}')
     pw.expect(page.locator("#v-body audio")).to_be_visible()
     assert not errors

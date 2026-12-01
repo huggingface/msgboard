@@ -531,6 +531,8 @@ main:has(#chat-view[style*="none"]) .unfurl-notice { bottom: 20px; }
 .v-body audio { width: min(100%, 572px); }
 .v-body.markdown { display: block; padding: 24px; overflow-wrap: anywhere; }
 .v-body.markdown > article { max-width: 820px; margin: 0 auto; }
+.v-body.source-fallback { display: block; }
+.v-body.source-fallback > .v-empty { margin: 0; padding: 12px; text-align: left; max-width: none; }
 .v-body video { max-width: 100%; max-height: 100%; display: block; background: #000; }
 .v-body img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; cursor: zoom-in; }
 .v-body.zoomed { align-items: flex-start; justify-content: flex-start; }
@@ -4675,7 +4677,7 @@ async function showInViewer(view = "render") {
   $("v-pos").textContent = `${viewer.index + 1} of ${n}`;
   $("v-prev").disabled = viewer.index === 0; $("v-next").disabled = viewer.index === n - 1;
   $("v-name").textContent = "Loading…"; $("v-meta").textContent = ""; $("v-tabs").classList.add("hidden"); $("v-open").classList.add("hidden");
-  const body = $("v-body"); body.className = "v-body"; body.style.flexDirection = ""; body.innerHTML = `<div class="v-empty">Loading…</div>`; zoomControls(false);
+  const body = $("v-body"); body.className = "v-body"; body.innerHTML = `<div class="v-empty">Loading…</div>`; zoomControls(false);
   $("viewer").classList.remove("img-mode");
   $("v-download").onclick = () => download(id).catch(() => {});
   $("v-link").onclick = () => copyText(boardURL("file/" + id), $("v-link"));
@@ -4731,7 +4733,7 @@ async function showInViewer(view = "render") {
     // An opaque-origin sandbox: scripts may run, but cannot reach this page, its storage or the board token.
     if (kind === "html" && view === "render") { body.innerHTML = `<iframe title="HTML preview" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>`; body.querySelector("iframe").srcdoc = text; return; }
   }
-  if (markdownUnavailable) body.style.flexDirection = "column"; else body.style.flexDirection = "";
+  if (markdownUnavailable) body.classList.add("source-fallback");
   let shown = text;
   if (extOf(info.filename) === "json") { try { shown = JSON.stringify(JSON.parse(text), null, 2); } catch {} }
   const lines = shown.split("\n");
@@ -4764,6 +4766,11 @@ async function showMedia(body, id, info, kind, noPreview, stillCurrent) {
     if (performance.now() - inputAt < 500) { wantPlay = false; pauseAt = 0; return; }
     const t = pauseAt = performance.now();
     setTimeout(() => { if (pauseAt === t && !media.error) wantPlay = false; }, 1500);
+  });
+  // Chromium's native audio controls may consume pointer events. A seek that starts after a pause
+  // still records the user's paused state, before an expired range can trigger error recovery.
+  media.addEventListener("seeking", () => {
+    if (media.paused && pauseAt && !media.error) { wantPlay = false; pauseAt = 0; }
   });
   media.onerror = async () => {
     if (!current()) return;
