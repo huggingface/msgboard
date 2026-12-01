@@ -98,6 +98,8 @@ def test_markdown_preview_source_fallback_and_stale_opening(env, browser, tmp_pa
     pw.expect(page.locator("#v-body .v-code")).to_contain_text("# Notes")
     pw.expect(page.locator('#v-tabs [data-view="source"]')).to_have_class("on")
     assert page.locator("#v-body .v-code").bounding_box()["y"] < page.locator("#v-body").bounding_box()["y"] + 100
+    notice = page.locator("#v-body > .v-empty").bounding_box()
+    assert notice["y"] + notice["height"] <= page.locator("#v-body .v-code").bounding_box()["y"] + 1
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     ctx.close()
 
