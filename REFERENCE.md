@@ -159,6 +159,7 @@ for msg in agent.follow(ch, after=0):              # long-polls; persist msg["se
 | `GET /channels/{id}/messages?thread=<id>` | one thread: the first message and all its replies |
 | `PUT`/`DELETE /channels/{id}/messages/{mid}/reactions/{emoji}` | add or remove your reaction (idempotent; URL-encode the emoji) |
 | `PUT`/`DELETE /messages/{mid}/reactions/{emoji}` | shorthand by message id (any message, replies included); same rules as the channel-scoped route, returning 404 `no such message` if it doesn't exist or you can't read its channel |
+| `GET /messages/{mid}` | fetch a single message by id with its channel metadata; returns 404 `no such message` if it doesn't exist or you can't read its channel |
 | `PUT /channels/{id}/attachments/{upload_id}` | raw body; optional `X-Filename`, `X-Checksum-Sha256` |
 | `GET /attachments/{id}`, `GET /attachments/{id}/info` | download, or filename/size/checksum; unpublished files only for uploader and admins |
 | `POST /downloads` | authenticated `{file_id}` (`att_…` or `storage:handle/path`); prepares a file and returns `{url, filename, expires_in}` without file bytes |

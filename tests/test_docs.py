@@ -35,12 +35,26 @@ def test_doc_versions_and_conflicts(env):
 def test_message_by_id_respects_visibility(env):
     _, _, ana = env.human("ana")
     _, _, bob = env.human("bob")
+    _, _, guest = env.agent("guestbot", owner=ana, role="guest")
     secret = ana.create_channel("secret", private=True)
     gen = env.op.create_channel("general")
+    dm = ana.open_dm(env.op.me()["id"])
     m = ana.post(gen["id"], "linkable")
     h = ana.post(secret["id"], "hidden")
+    m_dm = ana.post(dm["id"], "dm secret")
+    m_del = ana.post(gen["id"], "ephemeral")
+    env.op.delete_message(gen["id"], m_del["id"])
     assert env.http(bob.token).get(f"/messages/{m['id']}").json()["channel"]["name"] == "general"
-    assert env.http(bob.token).get(f"/messages/{h['id']}").status_code == 404
+    # Private, DM, deleted, and non-existent ids return identical 404 payloads (zero existence leak).
+    with env.http(bob.token) as hb:
+        resps = [hb.get(f"/messages/{mid}") for mid in (h["id"], m_dm["id"], m_del["id"], 999999, 0, 1 << 63)]
+        assert all(r.status_code == 404 for r in resps)
+        bodies = [r.json() for r in resps]
+        assert all(b == bodies[0] for b in bodies)
+        assert bodies[0]["error"]["message"] == "no such message"
+    with env.http(guest.token) as hg:
+        r_pub, r_miss = hg.get(f"/messages/{m['id']}"), hg.get("/messages/999999")
+        assert r_pub.status_code == 404 and r_miss.status_code == 404 and r_pub.json() == r_miss.json()
 
 
 def test_docs_can_be_switched_off(env):

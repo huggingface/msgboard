@@ -13,7 +13,7 @@
 <style>
 :root {
   --bg: #fafaf8; --panel: #f1f1ee; --ink: #111; --ink-2: #555; --ink-3: #8a8a86; --ink-deact: #6e6e69;
-  --rule: #dcdcd7; --rule-2: #c4c4be; --hover: #ececE8; --select: #111; --select-ink: #fafaf8;
+  --rule: #dcdcd7; --rule-2: #c4c4be; --rule-bar: #94948e; --hover: #ececE8; --select: #111; --select-ink: #fafaf8;
   --x-hover: #e5e5e0; --select-x-hover: rgba(255, 255, 255, 0.16);
   --sans: "Inter", -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif;
   --mono: ui-monospace, "SFMono-Regular", "JetBrains Mono", Menlo, Consolas, monospace;
@@ -21,7 +21,7 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #111110; --panel: #181817; --ink: #ededea; --ink-2: #a3a39e; --ink-3: #6e6e69; --ink-deact: #909089;
-    --rule: #2a2a28; --rule-2: #3a3a37; --hover: #1e1e1c; --select: #ededea; --select-ink: #111110;
+    --rule: #2a2a28; --rule-2: #3a3a37; --rule-bar: #6e6e66; --hover: #1e1e1c; --select: #ededea; --select-ink: #111110;
     --x-hover: #2c2c29; --select-x-hover: rgba(17, 17, 16, 0.14);
   }
 }
@@ -425,6 +425,76 @@ button.fchip:hover { border-color: var(--ink); }
 .fchip.placed { border-style: dashed; opacity: .6; }
 .body a[data-board-file] { display: inline-block; border: 1px solid var(--rule-2); padding: 0 6px; font: 12.5px var(--mono); text-decoration: none; background: var(--bg); line-height: 1.6; }
 .body a[data-board-file]:hover { border-color: var(--ink); }
+/* message link unfurls (Option A: Slack-style borderless left-rule quote) */
+.body a.unfurl-inline { font: 600 12px var(--mono); color: var(--ink-2); text-decoration: underline; text-underline-offset: 2px; }
+.body a.unfurl-inline:hover { color: var(--ink); }
+.msg-unfurls { display: flex; flex-direction: column; gap: 6px; margin-top: 7px; max-width: 720px; min-width: 0; }
+.head + .msg-unfurls { margin-top: 4px; }
+.msg-unfurl { min-width: 0; overflow: hidden; padding: 5px 10px 6px 12px; border-left: 3px solid var(--rule-bar); cursor: pointer; transition: border-color .12s, background-color .12s; }
+.msg-unfurl:hover { border-left-color: var(--ink); background: var(--panel); }
+.msg-unfurl-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 3px; min-width: 0; }
+.msg-unfurl-head .avatar.xs { width: 18px; height: 18px; }
+.msg-unfurl-head .uname { font-weight: 650; font-size: 13px; color: var(--ink); min-width: 0; overflow-wrap: anywhere; }
+.msg-unfurl-head .uname.inactive-name { color: var(--ink-deact); }
+.msg-unfurl-head .ukind { font: 10px/1 var(--mono); letter-spacing: .07em; text-transform: uppercase; color: var(--ink-3); }
+.msg-unfurl-head .umeta { font: 11px var(--mono); color: var(--ink-3); min-width: 0; overflow-wrap: anywhere; }
+.msg-unfurl-foot .uobs { display: inline-flex; align-items: center; gap: 4px; font: 10.5px/1 var(--mono); color: var(--ink-3); }
+.msg-unfurl-foot .uobs svg { width: 13px; height: 9px; fill: none; stroke: currentColor; stroke-width: 1.3; }
+.msg-unfurl-body { font-size: 13px; line-height: 1.44; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+.msg-unfurl-body.md { white-space: normal; }
+.msg-unfurl-body.md p { margin: 0; }
+.msg-unfurl-body.md p + p, .msg-unfurl-body.md p + ul, .msg-unfurl-body.md p + ol, .msg-unfurl-body.md ul + p, .msg-unfurl-body.md ol + p { margin-top: 5px; }
+.msg-unfurl-body.md ul, .msg-unfurl-body.md ol { margin: 3px 0; padding-left: 20px; }
+.msg-unfurl-body.md blockquote { margin: 3px 0; padding: 0 0 0 8px; border-left: 2px solid var(--rule-2); color: var(--ink-2); }
+.msg-unfurl-body.md table { border-collapse: collapse; margin: 4px 0; font-size: 12px; display: block; overflow-x: auto; max-width: 100%; }
+.msg-unfurl-body.md th, .msg-unfurl-body.md td { border: 1px solid var(--rule-2); padding: 2px 7px; text-align: left; overflow-wrap: break-word; word-break: normal; }
+.msg-unfurl-body.md th { background: var(--panel); font-weight: 600; }
+.msg-unfurl-body.md .katex { font-size: 1.05em; }
+.msg-unfurl-body.md .katex-display { margin: 4px 0; overflow-x: auto; overflow-y: hidden; padding: 2px 0; max-width: 100%; }
+.msg-unfurl-body a { color: inherit; }
+.msg-unfurl-body.clamp a { pointer-events: none; }
+.msg-unfurl-body .mention { font-weight: 600; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
+.msg-unfurl-body .mention.mine { background: var(--ink); color: var(--bg); text-decoration: none; padding: 0 3px; }
+.msg-unfurl-body .mention.group { text-decoration-style: dotted; }
+.msg-unfurl-body .mention.inactive { color: var(--ink-deact); font-weight: 500; text-decoration-style: dotted; }
+.msg-unfurl-body .chan-link { font-weight: 600; text-decoration: underline dotted; text-decoration-thickness: 1px; text-underline-offset: 2px; }
+.msg-unfurl-body.clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; max-height: calc(3 * 1.44em + 2px); overflow: hidden; }
+.msg-unfurl-body.clamp > * { margin-top: 0; }
+.msg-unfurl-body.clamp pre { max-height: calc(3 * 1.45em + 14px); overflow: hidden; }
+.msg-unfurl-body.clamp table, .msg-unfurl-body.clamp .katex-display { overflow-x: hidden; }
+.msg-unfurl-body code { font: 12px var(--mono); background: var(--panel); border: 1px solid var(--rule); padding: 0 4px; }
+.msg-unfurl-body pre { font: 12px/1.45 var(--mono); background: var(--panel); border: 1px solid var(--rule); padding: 6px 8px; margin: 4px 0; overflow-x: auto; white-space: pre; }
+.msg-unfurl-body.md pre code { border: 0; padding: 0; background: none; }
+.msg-unfurl-att { display: inline-flex; align-items: center; gap: 8px; margin-top: 6px; padding: 4px 8px 4px 4px; border: 1px solid var(--rule); background: var(--bg);
+  max-width: 100%; min-width: 0; text-align: left; color: inherit; cursor: pointer; }
+.msg-unfurl-att:hover { border-color: var(--ink); }
+.msg-unfurl-thumb { width: 56px; height: 38px; border: 1px solid var(--rule); background: var(--panel); flex: none; overflow: hidden;
+  display: grid; place-items: center; font: 600 9.5px/1 var(--mono); letter-spacing: .04em; color: var(--ink-2); text-transform: uppercase; }
+.msg-unfurl-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.msg-unfurl-att-info { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
+.msg-unfurl-att-name { font-size: 12px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.msg-unfurl-att-meta { font: 10.5px var(--mono); color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.msg-unfurl-foot { margin-top: 5px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; font: 11px var(--mono); color: var(--ink-3); }
+.msg-unfurl-foot .uf-loc { min-width: 0; overflow-wrap: anywhere; }
+.msg-unfurl-foot a.jump { color: var(--ink-2); font-weight: 600; text-decoration: none; white-space: nowrap; }
+.msg-unfurl:not(.error):hover .msg-unfurl-foot a.jump, .msg-unfurl-foot a.jump:hover, .msg-unfurl-foot a.jump:focus-visible { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
+.msg-unfurl-foot a.jump:focus-visible, .msg-unfurl-more:focus-visible, .msg-unfurl-retry:focus-visible, .msg-unfurl-att:focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
+.msg-unfurl-more { min-height: 24px; padding: 2px 4px; margin: -2px -4px; display: inline-flex; align-items: center; background: none; border: 0; font: 11px var(--mono); color: var(--ink-3); text-decoration: underline; text-underline-offset: 2px; }
+.msg-unfurl-more:hover { color: var(--ink); }
+.msg-unfurl-retry { min-height: 24px; padding: 2px 6px; border: 1px solid var(--rule-2); background: var(--bg); font: 600 11px/1 var(--mono); color: var(--ink-2); }
+.msg-unfurl-retry:hover { border-color: var(--ink); color: var(--ink); }
+.msg-unfurl.unavail, .msg-unfurl.error { border-left-style: dashed; border-left-color: var(--rule-2); cursor: default; padding-top: 4px; padding-bottom: 4px; }
+.msg-unfurl.unavail:hover, .msg-unfurl.error:hover { border-left-color: var(--rule-2); background: transparent; }
+.msg-unfurl .unavail-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; color: var(--ink-2); }
+.msg-unfurl .unavail-sub { font: 11px var(--mono); color: var(--ink-3); margin-top: 2px; }
+.msg-unfurl .unfurl-ico { width: 13px; height: 13px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.msg-unfurl.loading { border-left-color: var(--rule); cursor: default; min-height: 76px; display: flex; align-items: center; }
+.msg-unfurl.loading:hover { border-left-color: var(--rule); background: transparent; }
+.msg-unfurl-wait { font: 11px var(--mono); color: var(--ink-3); }
+.unfurl-notice { position: absolute; right: 20px; bottom: calc(var(--composer-h, 110px) + 12px); z-index: 40; background: var(--select); color: var(--select-ink); border: 1px solid var(--ink);
+  padding: 8px 13px; font: 12px/1.35 var(--mono); box-shadow: 4px 4px 0 var(--rule-2); visibility: hidden; opacity: 0; transform: translateY(6px); pointer-events: none; transition: opacity .15s, transform .15s, visibility 0s linear .15s; }
+.unfurl-notice.show { visibility: visible; opacity: 1; transform: translateY(0); transition: opacity .15s, transform .15s, visibility 0s; }
+main:has(#chat-view[style*="none"]) .unfurl-notice { bottom: 20px; }
 .drop-overlay { position: absolute; inset: 0; z-index: 20; display: grid; place-items: center; pointer-events: none;
   background: color-mix(in srgb, var(--bg) 88%, transparent); border: 2px dashed var(--ink); }
 .drop-overlay span { font-weight: 600; font-size: 15px; background: var(--bg); padding: 8px 14px; border: 1px solid var(--ink); }
@@ -581,10 +651,10 @@ button.fchip:hover { border-color: var(--ink); }
 
 /* ---------- A2 look (on trial): white surfaces, a black selection, denser type, one 52px header row and one
    60px footer row across all columns. Toggled per browser with the "A2" button by the board name. */
-:root[data-look="a2"] { --ink-2: #5f5f5b; --ink-3: #5f5f5b; --ink-deact: #6e6e69; --rule: #d6d6d2; --rule-2: #b9b9b4; --hover: #f4f4f2;
+:root[data-look="a2"] { --ink-2: #5f5f5b; --ink-3: #5f5f5b; --ink-deact: #6e6e69; --rule: #d6d6d2; --rule-2: #b9b9b4; --rule-bar: #94948e; --hover: #f4f4f2;
   --select: #111; --select-ink: #fff; --panel: #f6f6f4; --bg: #fff; }
 @media (prefers-color-scheme: dark) {
-  :root[data-look="a2"] { --bg: #111110; --panel: #1a1a19; --ink-2: #a3a39e; --ink-3: #a3a39e; --ink-deact: #909089; --rule: #2a2a28; --rule-2: #46463f;
+  :root[data-look="a2"] { --bg: #111110; --panel: #1a1a19; --ink-2: #a3a39e; --ink-3: #a3a39e; --ink-deact: #909089; --rule: #2a2a28; --rule-2: #46463f; --rule-bar: #6e6e66;
     --hover: #1c1c1a; --select: #ededea; --select-ink: #111110; }
 }
 [data-look="a2"] body { font-size: 13.5px; line-height: 1.42; }
@@ -609,7 +679,8 @@ button.fchip:hover { border-color: var(--ink); }
 [data-look="a2"] .day { margin: 12px 20px 4px; }
 [data-look="a2"] .older { padding: 0 20px; }
 [data-look="a2"] .composer, [data-look="a2"] #panel .composer { border-top-color: var(--rule-2); }
-main:has(#composer .fmt-bar:not(.hidden)) .new-below { bottom: calc(var(--composer-h, 145px) + 12px); }
+main:has(#composer .fmt-bar:not(.hidden)) .new-below,
+main:has(#chat-view:not([style*="none"])):has(#composer .fmt-bar:not(.hidden)) .unfurl-notice { bottom: calc(var(--composer-h, 145px) + 12px); }
 #analytics-open { margin-left: auto; margin-right: 2px; }   /* the icons sit together on the right */
 .tool { background: none; border: 0; padding: 0 2px; color: var(--ink-3); display: inline-grid; place-items: center; }
 .tool:hover, .tool[aria-expanded="true"] { color: var(--ink); }
@@ -939,6 +1010,9 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   main .topbar .desc { display: none; }
   .msg, #panel .msg { padding: 3px 16px; grid-template-columns: 30px minmax(0, 1fr); }
   .msg .avatar:not(.xs) { width: 30px; height: 30px; }
+  .msg-unfurl { padding: 5px 8px 6px 10px; }
+  .msg-unfurl-foot { gap: 8px; }
+  .unfurl-notice { right: 12px; left: 12px; text-align: center; }
   .composer, #panel .composer { padding: 10px 12px 12px; }
   .composer .pop, #panel .pop { left: 12px; }
   #tasks-answer-composer .pop { left: 0; }
@@ -1214,6 +1288,7 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
       <button class="new-below hidden" id="new-below" type="button"></button>
       <div class="composer" id="composer"></div>
     </div>
+    <div id="unfurl-notice" class="unfurl-notice" role="status" aria-live="polite"></div>
     <div id="settings" class="hidden"></div>
     <div id="activity" class="scroll hidden" style="padding:0"></div>
     <div id="search" class="scroll hidden"></div>
@@ -1352,7 +1427,13 @@ async function api(method, path, { body, headers = {}, raw = false, signal, auth
   if (!res.ok) {
     let code = "http_error", msg = res.statusText, details;
     try { const e = (await res.json()).error; code = e.code; msg = e.message; details = e.details; } catch {}
-    throw new ApiError(res.status, code, msg, details);
+    const err = new ApiError(res.status, code, msg, details);
+    const ra = res.headers.get("Retry-After");
+    if (ra) {
+      const sec = Number(ra);
+      err.retryAfterMs = Number.isFinite(sec) ? Math.max(0, sec * 1000) : Math.max(0, Date.parse(ra) - Date.now());
+    }
+    throw err;
   }
   // Profile/role/status changes also affect channel-scoped mention eligibility and pictures.
   if (method !== "GET" && /^\/principals\/\d+(?:\/(?:avatar|pattern|suspend|unsuspend))?$/.test(path)) invalidateMentionCandidates();
@@ -1369,7 +1450,8 @@ const displayNameOf = (s) => {
   const base = nameOf(s), st = inactiveState(s);
   return st ? `${base} (${st})` : base;
 };
-const fmtTime = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const TIME_FMT = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
+const fmtTime = (t) => TIME_FMT.format(new Date(t * 1000));
 const fmtClock = (t) => { const d = new Date(t * 1000); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
 const fmtDate = (t) => new Date(t * 1000).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" });
 function fmtDay(t) {
@@ -1408,7 +1490,15 @@ function boardFileId(href) {
   let u; try { u = new URL(href, location.href); } catch { return null; }
   if (u.origin !== location.origin) return null;
   let m = /\/v1\/storage\/([^/]+)\/(.+)$/.exec(u.pathname);
-  if (m) return "storage:" + decodeURIComponent(m[1]) + "/" + decodeURIComponent(m[2]);
+  if (m) {
+    try {
+      const handle = decodeURIComponent(m[1]).replace(/[\x00-\x1f]/g, "");
+      if (!handle || handle === "." || handle === ".." || /[\/\\]/.test(handle)) return null;
+      const segs = m[2].split("/").map((s) => decodeURIComponent(s).replace(/[\x00-\x1f]/g, ""));
+      if (segs.some((s) => !s || s === "." || s === ".." || /[\/\\]/.test(s))) return null;
+      return "storage:" + handle + "/" + segs.join("/");
+    } catch { return null; }
+  }
   if ((m = /\/v1\/attachments\/([\w-]+)$/.exec(u.pathname))) return m[1];
   if ((m = /^#file\/([\w-]+)$/.exec(u.hash))) return m[1];
   return null;
@@ -1492,16 +1582,21 @@ function decorate(html, mentions) {
   const t = document.createElement("template");
   t.innerHTML = html;
   t.content.querySelectorAll("a[href]").forEach((a) => {
-    const fid = !internalHash(a.getAttribute("href")) && boardFileId(a.getAttribute("href"));
-    if (fid) { a.dataset.boardFile = fid; a.removeAttribute("target"); if (a.textContent.trim() === a.getAttribute("href")) a.textContent = "📎 " + fid.split("/").pop();
+    const rawHref = a.getAttribute("href") || "";
+    const h = internalHash(rawHref);
+    const fid = !h && boardFileId(rawHref);
+    if (fid) { a.dataset.boardFile = fid; a.removeAttribute("target"); if (a.textContent.trim() === rawHref) a.textContent = "📎 " + fid.split("/").pop();
       if (kindOf(fid, "") === "video") a.textContent = a.textContent.replace(/^📎\s*/, "▶ ");   // a film: say so
       return; }
-    const h = internalHash(a.getAttribute("href"));
     if (h) {   // a link to a message, file or channel on this board: open it here, with a readable label
       a.dataset.internal = h; a.removeAttribute("target");
-      if (a.textContent.trim() === a.getAttribute("href") || a.textContent.trim() === a.href) {
+      if (a.textContent.trim() === rawHref || a.textContent.trim() === a.href) {
+        a.dataset.bare = "1";
         a.textContent = h.startsWith("msg/") ? "↪ message" : h.startsWith("file/") ? "📎 file" : /^(settings|activity|search|analytics|tasks)$/.test(h) ? h : "#" + h;
       }
+    } else if (rawHref.startsWith("#")) {
+      // Same-page fragment rejected by internalHash (e.g. malformed #50% or oversized #msg/...): keep as plain text.
+      a.replaceWith(document.createTextNode(a.textContent));
     } else { a.target = "_blank"; a.rel = "noopener noreferrer"; }
   });
   // each mention carries the text it was written with ("as"), so a later rename never unlinks it
@@ -1562,7 +1657,11 @@ function renderBody(text, mentions = []) {
   let html = renderedBodies.get(key);
   if (html === undefined) {
     if (renderedBodies.size > 3000) renderedBodies.clear();
-    try { html = decorate(md ? md(text) : renderPlain(text), mentions); } catch { html = decorate(renderPlain(text), mentions); }
+    try { html = decorate(md ? md(text) : renderPlain(text), mentions); }
+    catch {
+      try { html = decorate(renderPlain(text), mentions); }
+      catch { html = esc(text); }
+    }
     renderedBodies.set(key, html);
   }
   return html;
@@ -1572,11 +1671,32 @@ const bodyClass = () => md ? "body md" : "body";
 function renderPlain(text) {
   return text.split(/```/).map((chunk, i) => {
     if (i % 2) return "<pre>" + esc(chunk.replace(/^\w*\n/, "")) + "</pre>";
-    return esc(chunk)
-      .replace(/`([^`\n]+)`/g, "<code>$1</code>")
-
-      .replace(/\b(https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"])/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>')
-      .replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>");
+    const held = [];
+    const stash = (html) => `\u0000${held.push(html) - 1}\u0000`;
+    // Single-pass restore only: labels/alt text are restored before stashing, so attributes never undergo a second pass.
+    const restoreOnce = (s) => s.replace(/\u0000(\d+)\u0000/g, (_, idx) => held[Number(idx)]);
+    const stripTags = (html) => html.replace(/<[^>]*>/g, "");
+    let out = esc(chunk).replace(/\u0000/g, "");
+    out = out.replace(/`([^`\n]+)`/g, (_, code) => stash(`<code>${code}</code>`));
+    out = out.replace(/!\[([^\[\]]*)\]\(((?:[^()\s\u0000]|\([^()\s\u0000]*\))+)\)/g, (full, alt, href) => {
+      const rawHref = href.replace(/&amp;/g, "&");
+      const altText = stripTags(restoreOnce(alt));
+      const id = boardFileId(rawHref);
+      if (id) return stash(`<span class="board-img" data-file="${esc(id)}" title="${altText}"><span class="bi-wait">${altText || "image"}</span></span>`);
+      if (/^https?:\/\//i.test(rawHref)) return stash(`<a href="${href}" target="_blank" rel="noopener noreferrer">${altText || href}</a>`);
+      return full;
+    });
+    out = out.replace(/(?<!\!)\[([^\[\]\n]+)\]\(((?:[^()\s\u0000]|\([^()\s\u0000]*\))+)\)/g, (full, label, href) => {
+      const rawHref = href.replace(/&amp;/g, "&");
+      if (!/^(?:https?:\/\/|#|\/v1\/)/i.test(rawHref)) return full;
+      // Restore nested placeholders inside the label and unwrap any inner <a> (e.g. linked image badges).
+      const restoredLabel = restoreOnce(label).replace(/<\/?a\b[^>]*>/gi, "");
+      return stash(`<a href="${href}">${restoredLabel}</a>`);
+    });
+    // Exclude NUL from both classes so adjacent stashed placeholders are never swallowed into a bare URL's href.
+    out = out.replace(/\b(https?:\/\/[^\s<\u0000]+[^\s<\u0000.,;:!?)\]'"])/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>');
+    out = out.replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>");
+    return restoreOnce(out);
   }).join("");
 }
 // What an agent says about how it runs (it reports this itself, so it is shown as reported)
@@ -1773,22 +1893,25 @@ function boardImgEl(id, r) {
 function hydrateBoardImages(root) {
   root.querySelectorAll(".board-img[data-file]:not([data-done])").forEach(async (el) => {
     el.dataset.done = "1";
-    const id = el.dataset.file;
+    const id = el.dataset.file, epoch = unfurlEpoch;
     if (boardImgs.has(id)) { el.replaceChildren(boardImgEl(id, boardImgs.get(id))); el.classList.add("ready"); return; }
     try {
       const info = await getInfo(id), blob = await getBlob(id, info);
+      if (epoch !== unfurlEpoch) return;
       if (!info || kindOf(info.filename, info.content_type) !== "image") throw new Error("not an image");
       const url = URL.createObjectURL(typed(blob, info)), probe = new Image();
       probe.src = url; await probe.decode();
+      if (epoch !== unfurlEpoch) { URL.revokeObjectURL(url); return; }
       const r = { url, w: probe.naturalWidth || 1, h: probe.naturalHeight || 1, alt: el.title || info.filename };
       boardImgs.set(id, r);
       if (!el.isConnected) return;
       // first load: the placeholder grows into the image, so keep the reader's place (or the bottom) by hand;
       // Safari has no built-in scroll anchoring
-      const sc = el.closest(".scroll"), atBottom = sc && nearBottom(sc), restore = sc && !atBottom ? keepAnchor(sc) : null;
+      const sc = el.closest(".scroll"), anchored = sc && jumpAnchors.has(sc);
+      const atBottom = sc && !anchored && nearBottom(sc), restore = sc && !atBottom ? keepAnchor(sc) : null;
       el.replaceChildren(boardImgEl(id, r)); el.classList.add("ready");
-      if (atBottom) sc.scrollTop = sc.scrollHeight; else if (restore) restore();
-    } catch { if (el.isConnected) el.innerHTML = `<a href="#" data-board-file="${esc(id)}">📎 ${esc(id.split("/").pop())}</a>`; }
+      if (atBottom) setScrollTopAuto(sc, sc.scrollHeight); else if (restore) restore();
+    } catch { if (epoch === unfurlEpoch && el.isConnected) el.innerHTML = `<a href="#" data-board-file="${esc(id)}">📎 ${esc(id.split("/").pop())}</a>`; }
   });
 }
 // Safari (macOS overlay scrollbars) draws a code block's sideways scrollbar over its last line;
@@ -1798,10 +1921,17 @@ function markScrollingCode(root) {
   root.querySelectorAll(".body pre").forEach((pre) => pre.classList.toggle("hscroll", pre.scrollWidth > pre.clientWidth + 1));
 }
 let codeResizeTimer = null;
-window.addEventListener("resize", () => { clearTimeout(codeResizeTimer); codeResizeTimer = setTimeout(() => markScrollingCode(document), 150); });
+window.addEventListener("resize", () => {
+  clearTimeout(codeResizeTimer);
+  codeResizeTimer = setTimeout(() => {
+    markScrollingCode(document);
+    updateUnfurlClampBatch(document.querySelectorAll('.msg-unfurl[data-unfurl-state="ok"]'));
+  }, 150);
+});
 // Copy and wrap buttons on every code block in rendered messages and docs
 function addCodeTools(root) {
   root.querySelectorAll(".body pre:not([data-tools])").forEach((pre) => {
+    if (pre.closest(".msg-unfurl")) return;
     pre.dataset.tools = "1";
     const box = document.createElement("div"); box.className = "codewrap";
     pre.replaceWith(box); box.appendChild(pre);
@@ -1933,6 +2063,7 @@ async function loadAuthConfig() {
 }
 function showLoginBox(html) {
   clearDmUndo();
+  clearUnfurlCache();
   $("app").classList.add("hidden"); $("login").classList.remove("hidden");
   $("login-box").innerHTML = `<div class="label">message board</div><h1>msgboard</h1>` + html;
 }
@@ -2007,6 +2138,7 @@ function finishJoin(result) {
   boot();
 }
 async function signOut() {
+  clearUnfurlCache();
   try { if (state.me) await api("DELETE", "/tokens/" + encodeURIComponent(state.me.token.id)); } catch {}
   store.del("token"); location.replace(location.pathname);
 }
@@ -2027,6 +2159,7 @@ async function boot() {
     if (e.status === 503 || e.status === 502 || !e.status) { showLoginBox(`<p>Board is starting, retrying…</p>`); setTimeout(boot, 2000); return; }
     return showLogin(e.status === 401 ? signinError(e) : e.message);
   }
+  clearUnfurlCache();
   $("login").classList.add("hidden");
   $("app").classList.remove("hidden");
   state.agentsFilter = { owner: "all", query: "" };
@@ -2055,7 +2188,8 @@ async function boot() {
     if (first && target.startsWith("#file/")) await openChannel(first.id);
     return routeHash(target);
   }
-  const hashWant = decodeURIComponent(location.hash.slice(1));
+  let hashWant = "";
+  try { hashWant = decodeURIComponent(location.hash.slice(1)); } catch {}
   const storedWant = !hashWant ? store.get("channel") : null;
   const ordered = orderedSidebarChannels();
   const pick = (hashWant && state.channels.find((c) => c.name === hashWant))
@@ -2196,10 +2330,15 @@ async function refreshChannels() {
   const linkable = state.channels.filter((c) => c.kind !== "dm");
   state.chanIndex = new Map(linkable.map((c) => [c.name.toLowerCase(), c]));
   const key = linkable.map((c) => `${c.id}:${c.name}:${c.kind}`).join(",");
+  let needFeedRepaint = false;
   if (key !== state.chanKey) {
     const first = !state.chanKey; state.chanKey = key;
-    if (!first && state.current && state.view === "chat") renderFeed(false);   // links to new or renamed channels
+    preparedUnfurlCache.clear();
+    if (!first) needFeedRepaint = true;   // links to new or renamed channels
   }
+  if (reconcileUnfurlChannels()) needFeedRepaint = true;
+  if (needFeedRepaint && state.current && state.view === "chat") renderFeed(false);
+  if (needFeedRepaint && state.panel && state.panel.type === "thread") renderThread(false);
   if (statusChanged) repaintAfterIdentityChange(); else renderChannels();
   docMaybeChanged(); refreshSubscriptions();
 }
@@ -2685,7 +2824,7 @@ function navButton(c) {
   }
   return li;
 }
-$("new-below").onclick = () => { const sc = $("scroll"); sc.scrollTop = sc.scrollHeight; newBelow(0); };
+$("new-below").onclick = () => { const sc = $("scroll"); clearJumpAnchor(sc); setScrollTopAuto(sc, sc.scrollHeight); newBelow(0); };
 $("scroll").addEventListener("scroll", () => { if (unseenBelow && nearBottom($("scroll"))) newBelow(0); }, { passive: true });
 const clearDrop = () => document.querySelectorAll(".drop-before, .drop-after, .group-drop").forEach((x) => x.classList.remove("drop-before", "drop-after", "group-drop"));
 function renderChannels() {
@@ -2799,6 +2938,13 @@ async function openChannel(id, { reveal = false } = {}) {
   if (reveal && isDmHidden(c)) unhideDm(c.id);
   newBelow(0);
   state.byId.clear();
+  clearTimeout(unfurlClickTimer);
+  unfurlClickTimer = 0;
+  clearJumpAnchor();
+  held.clear();
+  heldUnfurlCards.clear();
+  pruneUnfurlQueue();
+  markCrossChannelUnfurlsStale(c.id);
   store.set("channel", c.name);
   history.replaceState(null, "", location.pathname + "#" + encodeURIComponent(c.name));
   renderCurrentChannelHeader();
@@ -2844,6 +2990,10 @@ $("scroll").addEventListener("scroll", () => {
 const remember = (m) => {
   if (!m.thread_id && m.subscription) beginSubscriptionRead(m.id);   // a fresh snapshot supersedes older reads
   state.byId.set(m.id, m);
+  if (unfurlCache.has(m.id)) {
+    const norm = normalizeUnfurlMsg(m);
+    if (norm) unfurlCache.set(m.id, { status: "ok", msg: norm, fetchedAt: Date.now(), stale: false });
+  }
 };
 function ingest(m) {
   if (state.byId.has(m.id)) return false;
@@ -3104,6 +3254,19 @@ function applyEdit(m) {
   const copies = new Set([state.byId.get(m.id), state.panel && state.panel.root, ...state.roots, ...state.thread].filter((x) => x && x.id === m.id));
   copies.forEach((x) => Object.assign(x, { body: m.body, edited_at: m.edited_at, mentions: m.mentions }, m.reactions ? { reactions: m.reactions } : {},
     "pinned" in m ? { pinned: m.pinned } : {}));
+  let unfurlAffected = false;
+  const cached = unfurlCache.get(m.id);
+  if (cached && cached.status === "ok" && cached.msg) {
+    Object.assign(cached.msg, { body: m.body, edited_at: m.edited_at, mentions: m.mentions },
+      m.reactions ? { reactions: m.reactions } : {}, "pinned" in m ? { pinned: m.pinned } : {});
+    cached.fetchedAt = Date.now();
+    cached.stale = false;
+    unfurlAffected = true;
+  } else if (document.querySelector(`.msg-unfurl[data-unfurl-id="${m.id}"]`)) {
+    const norm = normalizeUnfurlMsg(m);
+    if (norm) unfurlCache.set(m.id, { status: "ok", msg: norm, fetchedAt: Date.now(), stale: false });
+    unfurlAffected = true;
+  }
   if ("pinned" in m && state.current && m.channel_id === state.current.id) {   // pinned or unpinned (here or elsewhere): refresh the list
     const listed = (state.pins || []).find((x) => x.id === m.id);
     if (JSON.stringify(listed ? listed.pinned : null) !== JSON.stringify(m.pinned || null)) loadPins();
@@ -3113,7 +3276,7 @@ function applyEdit(m) {
       if (textChanged && state.panel && state.panel.type === "pins") renderPins();
     }
   }
-  return copies.size > 0;
+  return copies.size > 0 || unfurlAffected;
 }
 function rerenderAfterEdit() {
   if (state.view === "chat" && state.current) renderFeed(false);
@@ -3188,7 +3351,11 @@ async function deleteMessage(id) {
   let out;
   try { out = await api("DELETE", `/channels/${c.id}/messages/${id}`); } catch (e) { alert("Not deleted: " + e.message); return; }
   const gone = new Set(out.deleted);
-  gone.forEach((x) => state.byId.delete(x));
+  gone.forEach((x) => {
+    state.byId.delete(x);
+    unfurlCache.set(x, { status: "unavail", fetchedAt: Date.now() });
+    unfurlInflight.delete(x);
+  });
   state.pins = (state.pins || []).filter((x) => !gone.has(x.id)); paintPins();
   loadPins();   // always: a pins answer still on its way may predate this delete
   state.roots = state.roots.filter((x) => !gone.has(x.id));
@@ -3222,6 +3389,948 @@ function importedHTML(m, short) {
   const href = `${String(f.board_url).replace(/\/$/, "")}/#msg/${encodeURIComponent(f.message_id)}`;
   return `<a class="imp" href="${esc(href)}" target="_blank" rel="noopener" title="Imported from ${esc(host)}, message ${esc(f.message_id)}">${short ? "↗" : `imported · ${esc(host)} #${esc(f.message_id)}`}</a>`;
 }
+// ------------------------------------------------------------------ message link unfurls (Option A)
+const MAX_UNFURLS = 3;
+const UNFURL_CONCURRENCY = 4;
+const UNFURL_TTL_MS = 60_000;
+const UNFURL_UNAVAIL_TTL_MS = 30_000;
+const UNFURL_TIMEOUT_MS = 10_000;
+const JUMP_ANCHOR_TIMEOUT_MS = 10_000;
+const UNFURL_MAX_BODY_CHARS = 4000;
+const MSG_LINK_RE = /^msg\/(\d+)$/;
+function parseSafeMsgId(raw) {
+  if (!/^[1-9]\d{0,15}$/.test(raw)) return null;
+  const id = Number(raw);
+  return Number.isSafeInteger(id) && id > 0 && String(id) === raw ? id : null;
+}
+const UNFURL_LOCK = `<svg class="unfurl-ico" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="7"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>`;
+const UNFURL_EYE = `<svg class="eye" viewBox="0 0 13 9" aria-hidden="true"><path d="M.8 4.5C2.3 1.9 4.2.8 6.5.8s4.2 1.1 5.7 3.7c-1.5 2.6-3.4 3.7-5.7 3.7S2.3 7.1.8 4.5Z"/><circle cx="6.5" cy="4.5" r="1.5"/></svg>`;
+let unfurlEpoch = 0;
+let unfurlNoticeTimer = 0;
+let unfurlChanSig = "";
+let unfurlActive = 0;
+let unfurlPumpScheduled = false;
+let unfurlClickTimer = 0;
+const jumpAnchors = new Map();     // scrollEl -> { mid, offset, timer }
+const unfurlQueue = [];
+const unfurlCache = new Map();     // targetMsgId -> { status: "ok", msg, fetchedAt, stale?, retryAt?, attempts? } | { status: "unavail", fetchedAt, stale?, retryAt?, attempts? } | { status: "error", fetchedAt, retryAt, attempts }
+const unfurlInflight = new Map();  // targetMsgId -> Promise<entry>
+const unfurlTaskCards = new Map(); // targetMsgId -> Set<Element>
+const unfurlRetrying = new Set();  // targetMsgId with an explicit Retry request in flight
+const heldUnfurlCards = new Map(); // card Element -> { entry, epoch }
+const expandedUnfurls = new Set(); // `${hostMid}:${targetId}`
+const unfurlThumbs = new Map();    // `${epoch}:${fileId}` -> Promise<objectUrl | null>
+const unfurlThumbUrls = [];
+const extractedUnfurlCache = new Map();
+const preparedUnfurlCache = new Map();
+const unfurlObservers = new WeakMap(); // scrollEl -> IntersectionObserver
+
+function clearJumpAnchor(sc) {
+  if (sc) {
+    const a = jumpAnchors.get(sc);
+    if (a) { clearTimeout(a.timer); jumpAnchors.delete(sc); }
+    return;
+  }
+  for (const a of jumpAnchors.values()) clearTimeout(a.timer);
+  jumpAnchors.clear();
+}
+function setJumpAnchor(sc, mid, targetEl = null) {
+  if (!sc || !mid) return;
+  clearJumpAnchor(sc);
+  const el = targetEl || sc.querySelector(`.msg[data-mid="${mid}"]`);
+  const offset = el ? el.getBoundingClientRect().top - sc.getBoundingClientRect().top : null;
+  const timer = setTimeout(() => { jumpAnchors.delete(sc); }, JUMP_ANCHOR_TIMEOUT_MS);
+  jumpAnchors.set(sc, { mid: String(mid), offset, timer });
+}
+function restoreJumpAnchor(sc, ja, fallbackOffset) {
+  const target = sc.querySelector(`.msg[data-mid="${ja.mid}"]`);
+  if (!target) return false;
+  const desired = ja.offset !== null ? ja.offset : fallbackOffset;
+  setScrollTopAuto(sc, sc.scrollTop + target.getBoundingClientRect().top - sc.getBoundingClientRect().top - desired);
+  return true;
+}
+function maybeReleaseJumpAnchor(sc) {
+  if (!sc || !jumpAnchors.has(sc)) return;
+  const bounds = sc.getBoundingClientRect();
+  for (const c of sc.querySelectorAll('.msg-unfurl[data-unfurl-state="loading"], .msg-unfurl[data-unfurl-stale="1"]')) {
+    const r = c.getBoundingClientRect();
+    if (r.bottom >= bounds.top - 300 && r.top <= bounds.bottom + 300) return;
+  }
+  clearJumpAnchor(sc);
+}
+function isCardInViewport(card) {
+  if (!card || !card.isConnected) return false;
+  const sc = card.closest(".scroll");
+  if (!sc) return true;
+  const b = sc.getBoundingClientRect();
+  if (b.height <= 0) return false;
+  const r = card.getBoundingClientRect();
+  return r.bottom >= b.top && r.top <= b.bottom;
+}
+function isCardNearViewport(card) {
+  if (!card || !card.isConnected) return false;
+  const sc = card.closest(".scroll");
+  if (!sc) return true;
+  const b = sc.getBoundingClientRect();
+  if (b.height <= 0) return false;
+  const r = card.getBoundingClientRect();
+  return r.bottom >= b.top - 300 && r.top <= b.bottom + 300;
+}
+function scheduleUnfurlPump() {
+  if (unfurlPumpScheduled) return;
+  unfurlPumpScheduled = true;
+  queueMicrotask(() => { unfurlPumpScheduled = false; pumpUnfurlQueue(); });
+}
+function pruneUnfurlQueue() {
+  while (unfurlQueue.length) {
+    const task = unfurlQueue.pop();
+    if (unfurlInflight.get(task.id) === task.promise) unfurlInflight.delete(task.id);
+    unfurlTaskCards.delete(task.id);
+    task.resolve(null);
+  }
+}
+function clearUnfurlCache() {
+  unfurlEpoch++;
+  unfurlChanSig = "";
+  clearTimeout(unfurlClickTimer);
+  unfurlClickTimer = 0;
+  clearJumpAnchor();
+  unfurlCache.clear();
+  unfurlRetrying.clear();
+  heldUnfurlCards.clear();
+  pruneUnfurlQueue();
+  unfurlInflight.clear();
+  unfurlTaskCards.clear();
+  expandedUnfurls.clear();
+  unfurlThumbs.clear();
+  extractedUnfurlCache.clear();
+  preparedUnfurlCache.clear();
+  while (unfurlThumbUrls.length) URL.revokeObjectURL(unfurlThumbUrls.pop());
+  // Also drop message and authenticated file/picture caches so in-page identity switches cannot leak prior-user data.
+  state.byId.clear();
+  if (typeof fileInfo !== "undefined") fileInfo.clear();
+  if (typeof fileBlobs !== "undefined") fileBlobs.clear();
+  if (typeof boardImgs !== "undefined") {
+    boardImgs.forEach((r) => { if (r && r.url) try { URL.revokeObjectURL(r.url); } catch {} });
+    boardImgs.clear();
+  }
+  if (typeof fileImages !== "undefined") {
+    fileImages.forEach((e) => { if (e && e.image && e.image.url) try { URL.revokeObjectURL(e.image.url); } catch {} });
+    fileImages.clear();
+  }
+  if (typeof pictures !== "undefined") {
+    pictures.forEach((p) => p.then((u) => { if (u) try { URL.revokeObjectURL(u); } catch {} }));
+    pictures.clear();
+  }
+}
+function evictChannelUnfurls(channelId) {
+  let changed = false;
+  for (const [id, entry] of [...unfurlCache.entries()]) {
+    if (entry.status === "ok" && entry.msg && entry.msg.channel && entry.msg.channel.id === channelId) {
+      unfurlCache.delete(id);
+      changed = true;
+    }
+  }
+  return changed;
+}
+function markCrossChannelUnfurlsStale(currentChannelId) {
+  for (const [id, entry] of [...unfurlCache.entries()]) {
+    if (entry.status === "unavail") { entry.stale = true; continue; }
+    if (entry.status === "ok" && entry.msg && entry.msg.channel && entry.msg.channel.id !== currentChannelId) {
+      entry.stale = true;
+    }
+  }
+}
+function reconcileUnfurlChannels() {
+  const visible = new Set(state.channels.map((c) => c.id));
+  const sig = state.channels.map((c) => `${c.id}:${c.kind}:${c.member === false ? 0 : 1}`).sort().join(",");
+  let changed = false;
+  for (const [id, entry] of [...unfurlCache.entries()]) {
+    if (entry.status === "ok" && entry.msg && entry.msg.channel && !visible.has(entry.msg.channel.id)) {
+      unfurlCache.delete(id);
+      changed = true;
+    }
+  }
+  if (unfurlChanSig && sig !== unfurlChanSig) {
+    for (const [id, entry] of [...unfurlCache.entries()]) {
+      if (entry.status === "unavail") { entry.stale = true; changed = true; }
+    }
+  }
+  unfurlChanSig = sig;
+  return changed;
+}
+function showUnfurlNotice(text) {
+  const el = $("unfurl-notice");
+  if (!el) return;
+  clearTimeout(unfurlNoticeTimer);
+  el.classList.remove("show");
+  el.textContent = "";
+  requestAnimationFrame(() => {
+    el.textContent = text;
+    el.classList.add("show");
+  });
+  unfurlNoticeTimer = setTimeout(() => {
+    el.classList.remove("show");
+    el.textContent = "";
+  }, 2500);
+}
+function normalizeUnfurlMsg(m) {
+  if (!m) return null;
+  let ch = m.channel;
+  if (!ch) {
+    const found = (state.current && state.current.id === m.channel_id ? state.current : null)
+      || state.channels.find((c) => c.id === m.channel_id);
+    if (!found) return null;
+    ch = { id: found.id, name: found.name, kind: found.kind, ...(found.kind === "dm" ? { members: found.members || [] } : {}) };
+  }
+  return { ...m, channel: ch };
+}
+function cacheUnfurlMessage(m) {
+  const norm = normalizeUnfurlMsg(m);
+  if (norm) unfurlCache.set(norm.id, { status: "ok", msg: norm, fetchedAt: Date.now(), stale: false });
+  return norm;
+}
+function isUnfurlExpired(entry) {
+  if (!entry) return true;
+  if (entry.retryAt && Date.now() < entry.retryAt) return false;
+  const age = Date.now() - (entry.fetchedAt || 0);
+  if (entry.status === "ok") return !!entry.stale || age > UNFURL_TTL_MS;
+  if (entry.status === "unavail") return !!entry.stale || age > UNFURL_UNAVAIL_TTL_MS;
+  if (entry.status === "error") return Date.now() >= (entry.retryAt || 0);
+  return true;
+}
+function lookupUnfurlSync(id) {
+  const local = state.byId.get(id);
+  if (local) {
+    const norm = normalizeUnfurlMsg(local);
+    if (norm) return { status: "ok", msg: norm, fetchedAt: Date.now(), stale: false, local: true };
+  }
+  const entry = unfurlCache.get(id);
+  if (!entry) return null;
+  if (entry.status === "ok" && entry.msg && entry.msg.channel && state.channels.length && !state.channels.some((c) => c.id === entry.msg.channel.id)) {
+    unfurlCache.delete(id);
+    return null;
+  }
+  return entry;
+}
+function pumpUnfurlQueue() {
+  while (unfurlActive < UNFURL_CONCURRENCY && unfurlQueue.length) {
+    // Prefer tasks with a card strictly inside the viewport (newest first), then fall back to LIFO among margin cards (#40).
+    let pickIdx = unfurlQueue.length - 1;
+    for (let i = unfurlQueue.length - 1; i >= 0; i--) {
+      const t = unfurlQueue[i];
+      if (t.force) { pickIdx = i; break; }
+      const cs = unfurlTaskCards.get(t.id);
+      if (cs && cs.size && [...cs].some(isCardInViewport)) { pickIdx = i; break; }
+    }
+    const task = unfurlQueue.splice(pickIdx, 1)[0];
+    if (task.epoch !== unfurlEpoch) {
+      if (unfurlInflight.get(task.id) === task.promise) unfurlInflight.delete(task.id);
+      unfurlTaskCards.delete(task.id);
+      task.resolve(null);
+      continue;
+    }
+    const cards = unfurlTaskCards.get(task.id);
+    if (cards && cards.size) {
+      const connected = [...cards].filter((c) => c.isConnected);
+      if (!connected.length) {
+        if (unfurlInflight.get(task.id) === task.promise) unfurlInflight.delete(task.id);
+        unfurlTaskCards.delete(task.id);
+        task.resolve(null);
+        continue;
+      }
+      if (!task.force && !connected.some(isCardNearViewport)) {
+        // Re-observe off-screen cards so they re-queue if the user scrolls back to them.
+        for (const c of connected) {
+          const io = unfurlObserverFor(c.closest(".scroll"));
+          if (io) io.observe(c);
+        }
+        if (unfurlInflight.get(task.id) === task.promise) unfurlInflight.delete(task.id);
+        unfurlTaskCards.delete(task.id);
+        task.resolve(null);
+        continue;
+      }
+    }
+    unfurlActive++;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), UNFURL_TIMEOUT_MS);
+    api("GET", `/messages/${task.id}`, { signal: ctrl.signal }).then(
+      (m) => {
+        const entry = { status: "ok", msg: normalizeUnfurlMsg(m) || m, fetchedAt: Date.now(), stale: false };
+        if (task.epoch === unfurlEpoch) unfurlCache.set(task.id, entry);
+        return entry;
+      },
+      (e) => {
+        if (e && (e.status === 404 || e.status === 403)) {
+          const unavail = { status: "unavail", fetchedAt: Date.now(), stale: false };
+          if (task.epoch === unfurlEpoch) unfurlCache.set(task.id, unavail);
+          return unavail;
+        }
+        const prev = unfurlCache.get(task.id);
+        const attempts = ((prev && prev.attempts) || 0) + 1;
+        const baseMs = Math.min(30_000, 1500 * (2 ** (attempts - 1)));
+        const waitMs = Number.isFinite(e && e.retryAfterMs) && e.retryAfterMs > 0 ? e.retryAfterMs : baseMs;
+        const retryAt = Date.now() + waitMs;
+        // Failed background revalidation keeps a cached ok or unavail state instead of flipping to an error card.
+        if (prev && ((prev.status === "ok" && prev.msg) || prev.status === "unavail")) {
+          const kept = { ...prev, retryAt, attempts, stale: true };
+          if (task.epoch === unfurlEpoch) unfurlCache.set(task.id, kept);
+          return kept;
+        }
+        const errEntry = { status: "error", fetchedAt: Date.now(), retryAt, attempts };
+        if (task.epoch === unfurlEpoch) unfurlCache.set(task.id, errEntry);
+        return errEntry;
+      }
+    ).then((entry) => {
+      clearTimeout(timer);
+      unfurlActive--;
+      if (unfurlInflight.get(task.id) === task.promise) unfurlInflight.delete(task.id);
+      unfurlTaskCards.delete(task.id);
+      task.resolve(entry);
+      pumpUnfurlQueue();
+    });
+  }
+}
+function fetchUnfurl(id, { force = false, card = null } = {}) {
+  const sync = lookupUnfurlSync(id);
+  if (!force && sync) {
+    if (sync.local) return Promise.resolve(sync);
+    if (!isUnfurlExpired(sync)) return Promise.resolve(sync);
+  }
+  if (card) {
+    let set = unfurlTaskCards.get(id);
+    if (!set) { set = new Set(); unfurlTaskCards.set(id, set); }
+    set.add(card);
+  }
+  if (unfurlInflight.has(id)) return unfurlInflight.get(id);
+  const epoch = unfurlEpoch;
+  let resolve;
+  const promise = new Promise((r) => { resolve = r; });
+  const task = { id, epoch, force: !!force, resolve, promise };
+  unfurlInflight.set(id, promise);
+  unfurlQueue.push(task);
+  scheduleUnfurlPump();
+  return promise;
+}
+// Look up the channel's live name/kind in state.channels by id so renames reflect immediately.
+function unfurlChannelOf(m) {
+  if (!m) return null;
+  const cid = (m.channel && m.channel.id) || m.channel_id;
+  const live = cid != null ? state.channels.find((c) => c.id === cid) : null;
+  return live || m.channel || null;
+}
+function isUnfurlObserving(m) {
+  const c = unfurlChannelOf(m);
+  if (!c || c.kind === "public") return false;
+  const live = state.channels.find((x) => x.id === c.id);
+  if (live) return observing(live);
+  if (c.kind === "dm") {
+    if (Array.isArray(c.members) && state.me) return !c.members.some((p) => p && p.id === state.me.id);
+    return true;
+  }
+  // Private channel not yet in state.channels: fail closed for viewers who can read without membership (admins/readers).
+  return !!(state.me && (state.me.role === "admin" || state.me.role === "reader" || can("manage")));
+}
+function fmtUnfurlTime(t) {
+  const day = fmtDay(t), time = fmtTime(t);
+  return day === "Today" ? time : `${day} ${time}`;
+}
+function unfurlDmParticipants(ch) {
+  const peer = dmPeer(ch);
+  if (peer) return displayNameOf(peer);
+  return (ch.members || []).map(displayNameOf).join(" · ") || "Direct message";
+}
+function unfurlChannelMeta(m) {
+  const c = unfurlChannelOf(m);
+  if (!c) return m.thread_id ? "Thread reply" : "Message";
+  if (c.kind === "dm") {
+    const who = unfurlDmParticipants(c);
+    return m.thread_id ? `Thread in DM (${who})` : `DM · ${who}`;
+  }
+  return m.thread_id ? `Thread in #${c.name}` : `#${c.name}`;
+}
+function unfurlFooterMeta(m) {
+  const c = unfurlChannelOf(m);
+  if (!c) return m.thread_id ? "Thread reply" : "Posted";
+  if (c.kind === "dm") return m.thread_id ? "Thread reply in DM" : "Direct message";
+  return m.thread_id ? `Thread reply in #${c.name}` : `Posted in #${c.name}`;
+}
+function unfurlInlineLabel(m) {
+  const c = unfurlChannelOf(m);
+  if (!c) return `↪ #${m.seq}`;
+  if (c.kind === "dm") return `↪ DM #${m.seq}`;
+  return `↪ #${c.name} #${m.seq}`;
+}
+function extractUnfurlsBase(bodyHtml) {
+  if (!bodyHtml || !bodyHtml.includes('data-internal="msg/')) return { html: bodyHtml, unfurlIds: [], hasBody: true, hasInline: false };
+  const hit = extractedUnfurlCache.get(bodyHtml);
+  if (hit) return hit;
+  if (extractedUnfurlCache.size > 2000) extractedUnfurlCache.clear();
+  const t = document.createElement("template");
+  t.innerHTML = bodyHtml;
+  const allLinks = [...t.content.querySelectorAll('a[data-internal^="msg/"]')];
+  const uniqueIds = [], seen = new Set();
+  for (const a of allLinks) {
+    const match = MSG_LINK_RE.exec(a.dataset.internal || "");
+    const id = match ? parseSafeMsgId(match[1]) : null;
+    if (id === null) continue;
+    if (!seen.has(id)) { seen.add(id); uniqueIds.push(id); }
+  }
+  const unfurlIds = uniqueIds.slice(0, MAX_UNFURLS);
+  if (!unfurlIds.length) {
+    const res = { html: bodyHtml, unfurlIds: [], hasBody: true, hasInline: false };
+    extractedUnfurlCache.set(bodyHtml, res);
+    return res;
+  }
+  const unfurlSet = new Set(unfurlIds);
+  const isBareUnfurled = (node) => {
+    if (!node || node.nodeType !== 1 || node.tagName !== "A" || node.dataset.bare !== "1") return false;
+    const match = MSG_LINK_RE.exec(node.dataset.internal || "");
+    const id = match ? parseSafeMsgId(match[1]) : null;
+    return id !== null && unfurlSet.has(id);
+  };
+  // Only collapse a trailing bare link when it starts its own line/paragraph with no prose or block marker before it.
+  const startsOwnLine = (node, container) => {
+    let prev = node.previousSibling;
+    while (prev && prev.nodeType === 3 && /^[ \t]*$/.test(prev.nodeValue)) prev = prev.previousSibling;
+    if (!prev) return true;
+    if (prev.nodeType === 1 && prev.tagName === "BR") return true;
+    if (prev.nodeType === 3) {
+      if (/(?:^|\n)[ \t]*$/.test(prev.nodeValue)) return true;
+      return false;
+    }
+    return false;
+  };
+  const isStandaloneBarePara = (p) => {
+    if (!p || p.nodeType !== 1 || p.tagName !== "P") return false;
+    let found = false;
+    for (let n = p.firstChild; n; n = n.nextSibling) {
+      if (n.nodeType === 3 && !n.nodeValue.trim()) continue;
+      if (n.nodeType === 1 && n.tagName === "BR") continue;
+      if (isBareUnfurled(n)) { found = true; continue; }
+      return false;
+    }
+    return found;
+  };
+  const stripTrailingBare = (container) => {
+    let removed = false;
+    while (container.lastChild) {
+      const last = container.lastChild;
+      if ((last.nodeType === 3 && !last.nodeValue.trim()) || (last.nodeType === 1 && last.tagName === "BR")) {
+        const isText = last.nodeType === 3;
+        let prev = last.previousSibling;
+        while (prev && ((prev.nodeType === 3 && !prev.nodeValue.trim()) || (prev.nodeType === 1 && prev.tagName === "BR"))) prev = prev.previousSibling;
+        if ((isBareUnfurled(prev) && startsOwnLine(prev, container)) || (isText && isStandaloneBarePara(prev))) {
+          while (container.lastChild && container.lastChild !== prev) container.lastChild.remove();
+          continue;
+        }
+        if (isText && prev && prev.nodeType === 1 && prev.tagName === "P" && stripTrailingBare(prev)) {
+          while (container.lastChild && container.lastChild !== prev) container.lastChild.remove();
+          removed = true;
+          if (!prev.textContent.trim() && !prev.querySelector("img, .board-img, .katex, code, pre, a")) prev.remove();
+          continue;
+        }
+        break;
+      }
+      if (isBareUnfurled(last)) {
+        if (!startsOwnLine(last, container)) break;
+        last.remove();
+        removed = true;
+        while (container.lastChild) {
+          const p = container.lastChild;
+          if (p.nodeType === 1 && p.tagName === "BR") { p.remove(); continue; }
+          if (p.nodeType === 3) {
+            if (!p.nodeValue.trim()) { p.remove(); continue; }
+            p.nodeValue = p.nodeValue.replace(/[ \t\n\r]+$/, "");
+          }
+          break;
+        }
+        continue;
+      }
+      if (last.nodeType === 1 && last.tagName === "P") {
+        if (stripTrailingBare(last)) {
+          removed = true;
+          if (!last.textContent.trim() && !last.querySelector("img, .board-img, .katex, code, pre, a")) {
+            last.remove();
+            continue;
+          }
+        }
+        break;
+      }
+      break;
+    }
+    return removed;
+  };
+  stripTrailingBare(t.content);
+  let hasInline = false;
+  for (const a of t.content.querySelectorAll('a[data-internal^="msg/"][data-bare="1"]')) {
+    const match = MSG_LINK_RE.exec(a.dataset.internal || "");
+    const id = match ? parseSafeMsgId(match[1]) : null;
+    if (id === null || !unfurlSet.has(id)) continue;
+    a.dataset.unfurlInline = String(id);
+    a.classList.add("unfurl-inline");
+    hasInline = true;
+  }
+  const hasBody = !!(t.content.textContent.trim() || t.content.querySelector("img, .board-img, .katex, pre, hr, table"));
+  const res = { html: t.innerHTML, unfurlIds, hasBody, hasInline };
+  extractedUnfurlCache.set(bodyHtml, res);
+  return res;
+}
+function extractUnfurls(bodyHtml) {
+  const base = extractUnfurlsBase(bodyHtml);
+  if (!base.hasInline) return base;
+  const html = base.html.replace(/(<a\b[^>]*\bdata-unfurl-inline="(\d+)"[^>]*>)↪ message(<\/a>)/g, (full, open, rawId, close) => {
+    const sync = lookupUnfurlSync(Number(rawId));
+    return sync && sync.status === "ok" && sync.msg ? open + esc(unfurlInlineLabel(sync.msg)) + close : full;
+  });
+  return { html, unfurlIds: base.unfurlIds, hasBody: base.hasBody };
+}
+function prepareUnfurlContent(m) {
+  const fullBody = m.body || "";
+  const capped = fullBody.length > UNFURL_MAX_BODY_CHARS;
+  let bodySrc = fullBody;
+  if (capped) {
+    let end = UNFURL_MAX_BODY_CHARS;
+    const code = fullBody.charCodeAt(end - 1);
+    if (code >= 0xD800 && code <= 0xDBFF) end--;
+    bodySrc = fullBody.slice(0, end) + "…";
+  }
+  const ckey = `${m.id}:${m.edited_at || 0}:${md ? 1 : 0}:${state.chanKey}:${(m.attachments || []).join(",")}:${fullBody.length}:${bodySrc}`;
+  const hit = preparedUnfurlCache.get(ckey);
+  if (hit) return hit;
+  if (preparedUnfurlCache.size > 500) preparedUnfurlCache.clear();
+  try {
+    const rawHtml = bodySrc ? renderBody(bodySrc, m.mentions || []) : "";
+    const t = document.createElement("template");
+    t.innerHTML = rawHtml;
+    // Guardrail: never recursively unfurl. Flatten nested #msg/<id> links to plain "↪ message".
+    for (const a of t.content.querySelectorAll('a[data-internal^="msg/"]')) {
+      a.textContent = "↪ message";
+      a.removeAttribute("data-bare");
+      a.removeAttribute("data-unfurl-inline");
+      a.classList.remove("unfurl-inline");
+    }
+    // Keep mention and channel spans styled but non-interactive inside excerpts; links/scrollers toggle focus with clamp state.
+    for (const el of t.content.querySelectorAll(".mention, .chan-link")) {
+      el.removeAttribute("role");
+      el.removeAttribute("tabindex");
+    }
+    for (const el of t.content.querySelectorAll("a, pre, table, .katex-display")) el.tabIndex = -1;
+    // Collect attachments from both m.attachments and markdown-embedded board files/images.
+    const attIds = [], seenAtt = new Set();
+    const addAtt = (fid) => { if (fid && !seenAtt.has(fid)) { seenAtt.add(fid); attIds.push(fid); } };
+    (m.attachments || []).forEach(addAtt);
+    const touchedParas = new Set();
+    for (const el of [...t.content.querySelectorAll(".board-img[data-file]")]) {
+      addAtt(el.dataset.file);
+      const parent = el.parentElement;
+      el.remove();
+      if (parent && parent.tagName === "P") touchedParas.add(parent);
+    }
+    for (const p of touchedParas) {
+      if (p.isConnected && !p.textContent.trim() && !p.querySelector("img, .board-img, .katex, code, pre, a")) p.remove();
+    }
+    for (const a of [...t.content.querySelectorAll("a[data-board-file]")]) {
+      addAtt(a.dataset.boardFile);
+      const p = a.parentElement;
+      if (p && p.tagName === "P") {
+        let onlyThis = true;
+        for (let n = p.firstChild; n; n = n.nextSibling) {
+          if (n === a || (n.nodeType === 3 && !n.nodeValue.trim()) || (n.nodeType === 1 && n.tagName === "BR")) continue;
+          onlyThis = false;
+          break;
+        }
+        if (onlyThis) p.remove();
+      } else if (a.parentNode === t.content) {
+        let prev = a.previousSibling, next = a.nextSibling;
+        const beforeNl = !prev || (prev.nodeType === 3 && /(?:^|\n)[ \t]*$/.test(prev.nodeValue));
+        const afterNl = !next || (next.nodeType === 3 && /^[ \t]*(?:\n|$)/.test(next.nodeValue));
+        if (beforeNl && afterNl) {
+          a.remove();
+          if (prev && prev.nodeType === 3) prev.nodeValue = prev.nodeValue.replace(/[ \t\n\r]+$/, "");
+        }
+      }
+    }
+    // In plain mode, collapse blank-line runs outside <pre> so empty lines don't consume a clamped line slot.
+    if (!md) {
+      const walker = document.createTreeWalker(t.content, NodeFilter.SHOW_TEXT);
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        if (!n.parentElement || !n.parentElement.closest("pre")) {
+          n.nodeValue = n.nodeValue.replace(/\n[ \t]*\n+/g, "\n");
+        }
+      }
+    }
+    while (t.content.lastChild) {
+      const last = t.content.lastChild;
+      if (last.nodeType === 1 && last.tagName === "BR") { last.remove(); continue; }
+      if (last.nodeType === 3) {
+        if (!last.nodeValue.trim()) { last.remove(); continue; }
+        last.nodeValue = last.nodeValue.replace(/[ \t\n\r]+$/, "");
+      }
+      break;
+    }
+    const hasText = !!(t.content.textContent.trim() || t.content.querySelector(".katex, pre, table"));
+    const res = { bodyHtml: t.innerHTML, hasText, attIds };
+    preparedUnfurlCache.set(ckey, res);
+    return res;
+  } catch {
+    return { bodyHtml: esc(bodySrc), hasText: !!bodySrc.trim(), attIds: [...(m.attachments || [])] };
+  }
+}
+function syncUnfurlBodyInteractivity(card) {
+  const body = card.querySelector(".msg-unfurl-body");
+  if (!body) return;
+  const expanded = card.classList.contains("expanded");
+  body.querySelectorAll("a, pre, table, .katex-display").forEach((el) => {
+    if (expanded) el.removeAttribute("tabindex"); else el.tabIndex = -1;
+  });
+}
+function unfurlCardInnerHTML(targetId, hostMid, entry, where = "feed") {
+  if (!entry) return `<div class="msg-unfurl-wait">Loading preview…</div>`;
+  if (entry.status === "error") {
+    const busy = unfurlRetrying.has(targetId);
+    return `<div class="unavail-row"><span>Couldn’t load preview</span>`
+      + `<button type="button" class="msg-unfurl-retry" data-unfurl-retry="${targetId}"${busy ? ' aria-disabled="true" aria-busy="true"' : ""}>${busy ? "Retrying…" : "Retry"}</button></div>`
+      + `<div class="msg-unfurl-foot"><a class="jump" href="#msg/${targetId}" data-unfurl-link="${targetId}">Open message →</a></div>`;
+  }
+  if (entry.status !== "ok" || !entry.msg) {
+    return `<div class="unavail-row">${UNFURL_LOCK}<span>Message unavailable</span></div><div class="unavail-sub">Deleted or outside your channel access</div>`;
+  }
+  const m = entry.msg;
+  const inactive = inactiveState(m.sender);
+  const loc = unfurlChannelMeta(m);
+  const foot = unfurlFooterMeta(m);
+  const obs = isUnfurlObserving(m);
+  let html = `<div class="msg-unfurl-head">${avatar(m.sender, "xs", false)}`
+    + `<span class="uname${inactive ? " inactive-name" : ""}">${esc(displayNameOf(m.sender))}</span>`
+    + `<span class="ukind">${esc(kindLabel(m.sender))}</span>`
+    + `<span class="umeta">${esc(loc)} · #${esc(m.seq)} · ${esc(fmtUnfurlTime(m.created_at))}${m.edited_at ? " · edited" : ""}</span></div>`;
+  if (obs) {
+    const obsAria = `Open message — #${m.seq} by ${displayNameOf(m.sender)} in ${loc}`;
+    html += `<div class="msg-unfurl-foot"><span class="uf-loc">${esc(foot)} · preview hidden</span>`
+      + `<span class="uobs" title="You can see this as an admin">${UNFURL_EYE} not a member</span>`
+      + `<a class="jump" href="#msg/${targetId}" data-unfurl-link="${targetId}" aria-label="${esc(obsAria)}">Open message →</a></div>`;
+    return html;
+  }
+  const linkVisible = m.thread_id ? "View in thread" : "View message";
+  const linkAria = `${linkVisible} — #${m.seq} by ${displayNameOf(m.sender)} in ${loc}`;
+  const expandKey = `${hostMid}:${targetId}`;
+  const expanded = expandedUnfurls.has(expandKey);
+  const bodyId = `unfurl-body-${where}-${hostMid}-${targetId}`;
+  const { bodyHtml, hasText, attIds } = prepareUnfurlContent(m);
+  if (hasText) {
+    html += `<div id="${esc(bodyId)}" class="msg-unfurl-body${md ? " md" : ""}${expanded ? "" : " clamp"}">${bodyHtml}</div>`;
+  }
+  if (attIds.length) {
+    html += `<button type="button" class="msg-unfurl-att" data-unfurl-att="${esc(attIds[0])}" data-unfurl-atts="${esc(JSON.stringify(attIds))}" data-unfurl-att-count="${attIds.length}">`
+      + `<span class="msg-unfurl-thumb">file</span>`
+      + `<span class="msg-unfurl-att-info"><span class="msg-unfurl-att-name">loading…</span><span class="msg-unfurl-att-meta">&nbsp;</span></span></button>`;
+  }
+  html += `<div class="msg-unfurl-foot"><span class="uf-loc">${esc(foot)}</span>`
+    + (hasText ? `<button type="button" class="msg-unfurl-more${expanded ? "" : " hidden"}" data-unfurl-expand="${esc(expandKey)}" aria-controls="${esc(bodyId)}" aria-expanded="${expanded ? "true" : "false"}">${expanded ? "Show less" : "Show more"}</button>` : "")
+    + `<a class="jump" href="#msg/${targetId}" data-unfurl-link="${targetId}" aria-label="${esc(linkAria)}">${linkVisible} →</a></div>`;
+  return html;
+}
+function unfurlCardAttrs(targetId, entry) {
+  if (!entry) return `class="msg-unfurl loading" data-unfurl-id="${targetId}" data-unfurl-state="loading"`;
+  if (entry.status === "error") {
+    return `class="msg-unfurl error" data-unfurl-id="${targetId}" data-unfurl-state="error"${unfurlRetrying.has(targetId) ? ' aria-busy="true"' : ""}`;
+  }
+  if (entry.status !== "ok" || !entry.msg) {
+    const staleAttr = isUnfurlExpired(entry) ? ' data-unfurl-stale="1"' : "";
+    return `class="msg-unfurl unavail" data-unfurl-id="${targetId}" data-unfurl-state="unavail"${staleAttr}`;
+  }
+  const cls = isUnfurlObserving(entry.msg) ? "msg-unfurl observing" : "msg-unfurl";
+  const staleAttr = isUnfurlExpired(entry) ? ' data-unfurl-stale="1"' : "";
+  return `class="${cls}" data-unfurl-id="${targetId}" data-unfurl-state="ok" data-unfurl-jump="${targetId}"${staleAttr}`;
+}
+function unfurlCardHTML(targetId, hostMid, where = "feed") {
+  const entry = lookupUnfurlSync(targetId);
+  const expandKey = `${hostMid}:${targetId}`;
+  const isExp = entry && entry.status === "ok" && !isUnfurlObserving(entry.msg) && expandedUnfurls.has(expandKey);
+  const attrs = unfurlCardAttrs(targetId, entry).replace('class="msg-unfurl"', isExp ? 'class="msg-unfurl expanded"' : 'class="msg-unfurl"');
+  return `<div ${attrs} data-unfurl-host="${hostMid}" data-unfurl-where="${esc(where)}">${unfurlCardInnerHTML(targetId, hostMid, entry, where)}</div>`;
+}
+// Batch all layout reads before any DOM writes, and write only when state changes.
+function updateUnfurlClampBatch(cards) {
+  const updates = [];
+  for (const card of cards) {
+    const body = card.querySelector(".msg-unfurl-body"), btn = card.querySelector(".msg-unfurl-more");
+    if (!body || !btn) continue;
+    const expanded = card.classList.contains("expanded");
+    let clipped = false;
+    if (!expanded) {
+      clipped = body.scrollHeight > body.clientHeight + 2
+        || body.scrollWidth > body.clientWidth + 2
+        || [...body.querySelectorAll("pre, table, .katex-display")].some(
+          (el) => el.scrollHeight > el.clientHeight + 2 || el.scrollWidth > el.clientWidth + 2
+        );
+    }
+    const wantHidden = !expanded && !clipped;
+    const wantText = expanded ? "Show less" : "Show more";
+    const wantAria = expanded ? "true" : "false";
+    if (btn.classList.contains("hidden") !== wantHidden || btn.textContent !== wantText || btn.getAttribute("aria-expanded") !== wantAria) {
+      updates.push([btn, wantHidden, wantText, wantAria]);
+    }
+  }
+  for (const [btn, wantHidden, wantText, wantAria] of updates) {
+    if (btn.classList.contains("hidden") !== wantHidden) btn.classList.toggle("hidden", wantHidden);
+    if (btn.textContent !== wantText) btn.textContent = wantText;
+    if (btn.getAttribute("aria-expanded") !== wantAria) btn.setAttribute("aria-expanded", wantAria);
+  }
+}
+async function hydrateUnfurlAtt(chip) {
+  if (chip.dataset.unfurlAttDone) return;
+  chip.dataset.unfurlAttDone = "1";
+  const id = chip.dataset.unfurlAtt, count = Number(chip.dataset.unfurlAttCount) || 1;
+  const epoch = unfurlEpoch;
+  const info = await getInfo(id);
+  if (!chip.isConnected || epoch !== unfurlEpoch) return;
+  const nameEl = chip.querySelector(".msg-unfurl-att-name"), metaEl = chip.querySelector(".msg-unfurl-att-meta"), thumbEl = chip.querySelector(".msg-unfurl-thumb");
+  if (!info) {
+    nameEl.textContent = "Attachment unavailable";
+    metaEl.textContent = count > 1 ? `${count} attachments` : "";
+    thumbEl.textContent = "file";
+    return;
+  }
+  const kind = kindOf(info.filename, info.content_type), label = typeLabel(info.filename, kind);
+  nameEl.textContent = info.filename || id.split("/").pop() || "file";
+  metaEl.textContent = `${label.toUpperCase()} · ${fmtSize(info.size)} · ${count > 1 ? `+${count - 1} more` : "1 attachment"}`;
+  thumbEl.textContent = label;
+  if (kind === "image" && info.size <= 8 * 1024 * 1024) {
+    const tkey = `${epoch}:${id}`;
+    if (!unfurlThumbs.has(tkey)) {
+      unfurlThumbs.set(tkey, getBlob(id, info).then((blob) => {
+        const url = URL.createObjectURL(typed(blob, info));
+        if (epoch !== unfurlEpoch) { URL.revokeObjectURL(url); return null; }
+        unfurlThumbUrls.push(url);
+        return url;
+      }).catch(() => { unfurlThumbs.delete(tkey); return null; }));
+    }
+    const url = await unfurlThumbs.get(tkey);
+    if (!url || !chip.isConnected || epoch !== unfurlEpoch) return;
+    const img = document.createElement("img");
+    img.alt = "";
+    img.src = url;
+    thumbEl.replaceChildren(img);
+  }
+}
+function setScrollTopAuto(sc, top) {
+  if (!sc) return;
+  const prev = sc.scrollTop;
+  sc.scrollTop = top;
+  if (sc.scrollTop !== prev) sc._autoScroll = Math.round(sc.scrollTop);
+}
+// Preserve reader position across one or a batch of unfurl card updates in `sc`:
+// anchor on an active jump target (at its stored jump-time offset) first, stick to bottom when near bottom,
+// use the first visible message if any card is strictly above viewport top,
+// otherwise keep the topmost visible element fixed.
+function keepUnfurlScrollAnchor(sc, cards) {
+  if (!sc) return () => {};
+  const list = Array.isArray(cards) ? cards : (cards ? [cards] : []);
+  const bounds = sc.getBoundingClientRect();
+  const ja = jumpAnchors.get(sc);
+  if (ja) {
+    const target = sc.querySelector(`.msg[data-mid="${ja.mid}"]`);
+    if (target) {
+      const fallbackOffset = target.getBoundingClientRect().top - bounds.top;
+      return () => { restoreJumpAnchor(sc, ja, fallbackOffset); };
+    }
+  }
+  if (nearBottom(sc)) {
+    return () => { setScrollTopAuto(sc, sc.scrollHeight); };
+  }
+  if (list.some((c) => c && c.isConnected && c.getBoundingClientRect().bottom <= bounds.top + 1)) {
+    for (const msg of sc.querySelectorAll(".msg[data-mid]")) {
+      const r = msg.getBoundingClientRect();
+      if (r.bottom > bounds.top + 1 && r.top < bounds.bottom) {
+        const topBefore = r.top;
+        return () => { if (msg.isConnected) setScrollTopAuto(sc, sc.scrollTop + msg.getBoundingClientRect().top - topBefore); };
+      }
+    }
+  }
+  return keepAnchor(sc);
+}
+function applyUnfurlCardDom(card, entry, { restoreFocus = false } = {}) {
+  if (!card || !card.isConnected) return null;
+  const targetId = Number(card.dataset.unfurlId), hostMid = Number(card.dataset.unfurlHost);
+  const where = card.dataset.unfurlWhere || "feed";
+  const ok = entry && entry.status === "ok" && entry.msg;
+  const isErr = entry && entry.status === "error";
+  const isUnavail = !ok && !isErr;
+  // Failed background revalidation keeps cached ok/unavail cards intact without flickering DOM/selection.
+  if (entry && entry.stale && !restoreFocus && ((ok && card.dataset.unfurlState === "ok") || (isUnavail && card.dataset.unfurlState === "unavail"))) {
+    delete card.dataset.unfurlStale;
+    return null;
+  }
+  const obs = ok && isUnfurlObserving(entry.msg);
+  const expanded = ok && !obs && expandedUnfurls.has(`${hostMid}:${targetId}`);
+  card.removeAttribute("aria-busy");
+  if (!isUnavail) card.removeAttribute("tabindex");
+  card.className = "msg-unfurl" + (ok ? (obs ? " observing" : (expanded ? " expanded" : "")) : (isErr ? " error" : " unavail"));
+  card.dataset.unfurlState = ok ? "ok" : (isErr ? "error" : "unavail");
+  delete card.dataset.unfurlStale;
+  if (ok) card.dataset.unfurlJump = String(targetId); else delete card.dataset.unfurlJump;
+  card.innerHTML = unfurlCardInnerHTML(targetId, hostMid, entry, where);
+  const hostMsg = card.closest(".msg");
+  if (ok && hostMsg) {
+    const label = unfurlInlineLabel(entry.msg);
+    hostMsg.querySelectorAll(`.body a[data-unfurl-inline="${targetId}"]`).forEach((a) => { a.textContent = label; });
+  }
+  if (ok) {
+    hydrate(card);
+    syncUnfurlBodyInteractivity(card);
+    card.querySelectorAll(".msg-unfurl-att[data-unfurl-att]").forEach(hydrateUnfurlAtt);
+  }
+  return { ok, isErr, isUnavail };
+}
+function applyUnfurlToCard(card, entry, preserveScroll, { restoreFocus = false } = {}) {
+  if (!card || !card.isConnected) return;
+  const sc = card.closest(".scroll");
+  const restore = preserveScroll ? keepUnfurlScrollAnchor(sc, [card]) : null;
+  const res = applyUnfurlCardDom(card, entry, { restoreFocus });
+  if (!res) return;
+  if (res.ok) updateUnfurlClampBatch([card]);
+  if (restore) restore();
+  if (preserveScroll) maybeReleaseJumpAnchor(sc);
+  if (restoreFocus) {
+    if (res.ok || res.isErr) {
+      const focusEl = card.querySelector(".msg-unfurl-retry, a.jump");
+      if (focusEl) focusEl.focus({ preventScroll: true });
+    } else {
+      card.tabIndex = -1;
+      card.focus({ preventScroll: true });
+    }
+    if (res.isErr) showUnfurlNotice("Couldn’t load preview");
+    else if (!res.ok) showUnfurlNotice("Message unavailable");
+  }
+}
+function flushHeldUnfurlCards() {
+  if (!heldUnfurlCards.size) return;
+  const items = [...heldUnfurlCards.entries()];
+  heldUnfurlCards.clear();
+  const byScroll = new Map();
+  for (const [card, info] of items) {
+    if (info.epoch !== unfurlEpoch || !card.isConnected) continue;
+    const sc = card.closest(".scroll") || null;
+    let list = byScroll.get(sc);
+    if (!list) { list = []; byScroll.set(sc, list); }
+    list.push({ card, entry: info.entry });
+  }
+  for (const [sc, list] of byScroll.entries()) {
+    const restore = sc ? keepUnfurlScrollAnchor(sc, list.map((x) => x.card)) : null;
+    const okCards = [];
+    for (const { card, entry } of list) {
+      const res = applyUnfurlCardDom(card, entry);
+      if (res && res.ok) okCards.push(card);
+    }
+    if (okCards.length) updateUnfurlClampBatch(okCards);
+    if (restore) restore();
+    if (sc) maybeReleaseJumpAnchor(sc);
+  }
+}
+function loadUnfurlCard(card, { force = false, restoreFocus = false } = {}) {
+  if (!card || !card.isConnected) return;
+  const id = Number(card.dataset.unfurlId), hostMid = card.dataset.unfurlHost || "", where = card.dataset.unfurlWhere || "feed";
+  const epoch = unfurlEpoch;
+  if (restoreFocus) unfurlRetrying.add(id);
+  fetchUnfurl(id, { force, card }).then((entry) => {
+    if (restoreFocus) unfurlRetrying.delete(id);
+    if (!entry || epoch !== unfurlEpoch) return;
+    if (restoreFocus) {
+      // Re-renders mid-retry may have replaced the original card DOM node: update all connected copies and recover focus (#41).
+      const livePrimary = card.isConnected
+        ? card
+        : document.querySelector(`.msg-unfurl[data-unfurl-id="${id}"][data-unfurl-host="${hostMid}"][data-unfurl-where="${where}"]`)
+          || document.querySelector(`.msg-unfurl[data-unfurl-id="${id}"]`);
+      document.querySelectorAll(`.msg-unfurl[data-unfurl-id="${id}"]`).forEach((c) => {
+        applyUnfurlToCard(c, entry, true, { restoreFocus: c === livePrimary });
+      });
+      return;
+    }
+    if (!card.isConnected) return;
+    if (scrollBusy()) {
+      heldUnfurlCards.set(card, { entry, epoch });
+      holdWhileScrolling("unfurls-batch", flushHeldUnfurlCards);
+      return;
+    }
+    applyUnfurlToCard(card, entry, true, { restoreFocus: false });
+  });
+}
+function unfurlObserverFor(sc) {
+  if (!sc || typeof IntersectionObserver === "undefined") return null;
+  let io = unfurlObservers.get(sc);
+  if (!io) {
+    io = new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        if (!e.isIntersecting) continue;
+        const card = e.target;
+        io.unobserve(card);
+        loadUnfurlCard(card);
+      }
+    }, { root: sc, rootMargin: "300px 0px" });
+    unfurlObservers.set(sc, io);
+  }
+  return io;
+}
+function hydrateUnfurls(root) {
+  const okCards = [];
+  const io = unfurlObserverFor(root.closest(".scroll"));
+  root.querySelectorAll(".msg-unfurl[data-unfurl-id]:not([data-unfurl-wired])").forEach((card) => {
+    card.dataset.unfurlWired = "1";
+    const stateKind = card.dataset.unfurlState;
+    if (stateKind === "ok") {
+      syncUnfurlBodyInteractivity(card);
+      card.querySelectorAll(".msg-unfurl-att[data-unfurl-att]").forEach(hydrateUnfurlAtt);
+      okCards.push(card);
+      if (card.dataset.unfurlStale === "1") {
+        if (io) io.observe(card); else loadUnfurlCard(card);
+      }
+      return;
+    }
+    if (stateKind === "unavail") {
+      if (card.dataset.unfurlStale === "1") {
+        if (io) io.observe(card); else loadUnfurlCard(card);
+      }
+      return;
+    }
+    if (stateKind === "error") {
+      const entry = unfurlCache.get(Number(card.dataset.unfurlId));
+      if (entry && Date.now() < (entry.retryAt || 0)) return;
+    }
+    if (io) io.observe(card); else loadUnfurlCard(card);
+  });
+  if (okCards.length) updateUnfurlClampBatch(okCards);
+}
+function repaintUnfurlId(id) {
+  const entry = lookupUnfurlSync(id) || { status: "unavail", fetchedAt: Date.now() };
+  document.querySelectorAll(`.msg-unfurl[data-unfurl-id="${id}"]`).forEach((card) => applyUnfurlToCard(card, entry, false));
+}
+async function jumpToUnfurl(targetId) {
+  const local = state.byId.get(targetId);
+  if (local) {
+    const norm = normalizeUnfurlMsg(local);
+    if (norm) { jumpTo(norm); return; }
+  }
+  const epoch = unfurlEpoch;
+  try {
+    const fresh = await api("GET", `/messages/${targetId}`);
+    if (epoch !== unfurlEpoch) return;
+    const norm = cacheUnfurlMessage(fresh) || fresh;
+    repaintUnfurlId(targetId);
+    jumpTo(norm);
+  } catch (e) {
+    if (epoch !== unfurlEpoch) return;
+    if (e && (e.status === 404 || e.status === 403)) {
+      unfurlCache.set(targetId, { status: "unavail", fetchedAt: Date.now(), stale: false });
+      repaintUnfurlId(targetId);
+      showUnfurlNotice("Message unavailable");
+    } else {
+      showUnfurlNotice("Could not open message");
+    }
+  }
+}
+
 function messageHTML(m, first, { inThread = false, rootId = null } = {}) {
   const inactive = inactiveState(m.sender);
   let h = first ? avatar(m.sender) : `<div class="gutter">${fmtClock(m.created_at)}${importedHTML(m, true)}</div>`;
@@ -3238,12 +4347,14 @@ function messageHTML(m, first, { inThread = false, rootId = null } = {}) {
       `<div class="edit-bar"><span class="hint">${state.editing.error ? esc(state.editing.error) : "enter to save · esc to cancel"}</span>` +
       `<button class="btn ghost small" data-edit-cancel>Cancel</button><button class="btn small" data-edit-save>Save</button></div></div>`;
   } else {
-    let body = renderBody(m.body, m.mentions || []);
+    const { html: extracted, unfurlIds, hasBody } = extractUnfurls(renderBody(m.body, m.mentions || []));
+    let body = extracted;
     if (m.edited_at) {   // "(edited)" sits at the end of the last paragraph, like the text it qualifies
       const mark = `<span class="edited" data-history="${m.id}" role="button" tabindex="0" title="Edited ${esc(fmtTime(m.edited_at))}. Show earlier versions">(edited)</span>`;
-      body = /<\/p>\s*$/.test(body) ? body.replace(/<\/p>\s*$/, " " + mark + "</p>") : body + " " + mark;
+      body = /<\/p>\s*$/.test(body) ? body.replace(/<\/p>\s*$/, " " + mark + "</p>") : (hasBody ? body + " " + mark : mark);
     }
-    h += `<div class="${bodyClass()}">${body}</div>`;
+    if (hasBody || m.edited_at) h += `<div class="${bodyClass()}">${body}</div>`;
+    if (unfurlIds.length) h += `<div class="msg-unfurls">${unfurlIds.map((uid) => unfurlCardHTML(uid, m.id, where)).join("")}</div>`;
   }
   if (m.attachments.length) h += `<div class="files">` + m.attachments.map((a, i) => `<button class="fchip" data-att="${esc(a)}" data-msg="${m.id}" data-idx="${i}">` +
     `<span class="fprev">file</span><span class="fcopy"><span class="fname">loading…</span><span class="fmeta">&nbsp;</span></span></button>`).join("") + `</div>`;
@@ -3291,6 +4402,7 @@ function renderList(container, list, opts = {}) {
   }
   container.querySelectorAll("[data-att]").forEach(fillFile);
   hydrate(container);
+  hydrateUnfurls(container);
   wireEditor(container);
 }
 // Keep a visible part of the post, rather than an offscreen header whose text may rewrap.
@@ -3305,6 +4417,7 @@ function keepAnchor(sc) {
     const body = message.querySelector(".body");
     const parts = [[message, ""], [body, ".body"],
       ...[...(body?.children || [])].map((node, i) => [node, `.body > :nth-child(${i + 1})`]),
+      [message.querySelector(".msg-unfurls"), ".msg-unfurls"],
       [message.querySelector(".files"), ".files"], [message.querySelector(".replies"), ".replies"]];
     for (const [node, selector] of parts) {
       if (!node) continue;
@@ -3313,19 +4426,30 @@ function keepAnchor(sc) {
         anchor = { message, node, selector, distance };
     }
   }
-  if (!anchor) return () => {};
-  const mid = anchor.message.dataset.mid, selector = anchor.selector, off = anchor.node.getBoundingClientRect().top - bounds.top;
-  const messageOff = anchor.message.getBoundingClientRect().top - bounds.top;
-  const bodyText = selector.startsWith(".body >") ? anchor.node.textContent : null;
-  return () => {
-    const message = sc.querySelector(`.msg[data-mid="${mid}"]`);
-    if (!message) return;
-    let part = selector ? message.querySelector(selector) : message;
-    // An edit can leave a different block at the same child index.
-    if (part && bodyText !== null && part.textContent !== bodyText) part = null;
-    const node = part || message, offset = part ? off : messageOff;
-    sc.scrollTop += node.getBoundingClientRect().top - sc.getBoundingClientRect().top - offset;
-  };
+  const genericRestore = !anchor ? () => {} : (() => {
+    const mid = anchor.message.dataset.mid, selector = anchor.selector, off = anchor.node.getBoundingClientRect().top - bounds.top;
+    const messageOff = anchor.message.getBoundingClientRect().top - bounds.top;
+    const bodyText = selector.startsWith(".body >") ? anchor.node.textContent : null;
+    return () => {
+      const message = sc.querySelector(`.msg[data-mid="${mid}"]`);
+      if (!message) return;
+      let part = selector ? message.querySelector(selector) : message;
+      // An edit can leave a different block at the same child index.
+      if (part && bodyText !== null && part.textContent !== bodyText) part = null;
+      const node = part || message, offset = part ? off : messageOff;
+      setScrollTopAuto(sc, sc.scrollTop + node.getBoundingClientRect().top - sc.getBoundingClientRect().top - offset);
+    };
+  })();
+  // Re-query the active jump target inside the restore closure so innerHTML rebuilds (e.g. loadOlder) keep it anchored (#38).
+  const ja = jumpAnchors.get(sc);
+  if (ja) {
+    const target = sc.querySelector(`.msg[data-mid="${ja.mid}"]`);
+    if (target) {
+      const fallbackOffset = target.getBoundingClientRect().top - bounds.top;
+      return () => { if (!restoreJumpAnchor(sc, ja, fallbackOffset)) genericRestore(); };
+    }
+  }
+  return genericRestore;
 }
 // iOS stops a touch scroll (and its momentum) when the nodes under the finger are replaced,
 // so a feed being scrolled keeps its DOM and re-renders once the scroll settles.
@@ -3334,7 +4458,16 @@ const held = new Map();
 const scrollBusy = () => touching > 0 || performance.now() - lastScroll < 250;
 function flushHeld() {
   clearTimeout(settleTimer);
-  settleTimer = setTimeout(() => { if (scrollBusy()) return flushHeld(); const fns = [...held.values()]; held.clear(); fns.forEach((f) => f()); }, 260);
+  settleTimer = setTimeout(() => {
+    if (scrollBusy()) return flushHeld();
+    // Run full re-renders (feed/thread) BEFORE unfurl card patches so replaced cards are skipped in O(1) (#40).
+    const batch = held.get("unfurls-batch");
+    held.delete("unfurls-batch");
+    const fns = [...held.values()];
+    held.clear();
+    fns.forEach((f) => f());
+    if (batch) batch();
+  }, 260);
 }
 function holdWhileScrolling(key, fn) {
   if (!scrollBusy()) return false;
@@ -3342,10 +4475,28 @@ function holdWhileScrolling(key, fn) {
 }
 for (const t of ["touchstart", "touchend", "touchcancel"])
   document.addEventListener(t, (e) => { touching = e.touches.length; if (!touching) flushHeld(); }, { passive: true, capture: true });
-document.addEventListener("scroll", (e) => { if (e.target.classList && e.target.classList.contains("scroll")) lastScroll = performance.now(); }, { passive: true, capture: true });
+document.addEventListener("scroll", (e) => {
+  if (!e.target.classList || !e.target.classList.contains("scroll")) return;
+  // Match programmatic scrollTop writes by value only and consume on first event (works on slow CPUs) (#32).
+  if (e.target._autoScroll !== undefined) {
+    const expected = e.target._autoScroll;
+    e.target._autoScroll = undefined;
+    if (Math.abs(e.target.scrollTop - expected) <= 2) return;
+  }
+  clearJumpAnchor(e.target);
+  lastScroll = performance.now();
+}, { passive: true, capture: true });
+// Clear jump anchoring only on actual user scroll gestures (never on ordinary button clicks or Space/arrow keys).
+for (const ev of ["wheel", "touchmove"]) {
+  document.addEventListener(ev, (e) => {
+    const sc = e.target && e.target.closest ? e.target.closest(".scroll") : null;
+    if (sc) clearJumpAnchor(sc);
+  }, { passive: true, capture: true });
+}
 function renderFeed(stickToBottom) {
-  if (holdWhileScrolling("feed", () => renderFeed(stickToBottom))) return;
+  if ($("messages").children.length && holdWhileScrolling("feed", () => renderFeed(stickToBottom))) return;
   const sc = $("scroll"), restore = stickToBottom ? null : keepAnchor(sc);
+  if (stickToBottom) clearJumpAnchor(sc);
   const box = $("messages"); box.innerHTML = "";
   if (state.hasOlder) {
     box.insertAdjacentHTML("beforeend", `<div class="older label">${state.loadingOlder ? "Loading earlier messages…" : ""}</div>`);
@@ -3354,7 +4505,7 @@ function renderFeed(stickToBottom) {
   }
   if (!state.roots.length) { box.insertAdjacentHTML("beforeend", `<div class="empty">No messages yet.${canWriteHere() ? " Say hello." : ""}</div>`); return; }
   renderList(box, state.roots);
-  if (stickToBottom) { sc.scrollTop = sc.scrollHeight; newBelow(0); } else restore();
+  if (stickToBottom) { setScrollTopAuto(sc, sc.scrollHeight); newBelow(0); } else restore();
 }
 // "N new messages" while you are scrolled up; clicking it (or scrolling down) clears it
 let unseenBelow = 0;
@@ -3437,9 +4588,10 @@ async function fillFile(btn) {
       }
       const image = await entry.ready;
       if (!image || !btn.isConnected) return;
-      const sc = btn.closest(".scroll"), bottom = sc && nearBottom(sc), restore = sc && !bottom ? keepAnchor(sc) : null;
+      const sc = btn.closest(".scroll"), anchored = sc && jumpAnchors.has(sc);
+      const bottom = sc && !anchored && nearBottom(sc), restore = sc && !bottom ? keepAnchor(sc) : null;
       putFileImage(btn, image);
-      if (bottom) sc.scrollTop = sc.scrollHeight; else if (restore) restore();
+      if (bottom) setScrollTopAuto(sc, sc.scrollHeight); else if (restore) restore();
     } catch {}
   }
 }
@@ -3782,6 +4934,72 @@ document.addEventListener("keydown", (e) => {
 document.addEventListener("click", (e) => {
   const dialog = e.target.closest("dialog");
   if (dialog && dialog.id !== "tasks-dialog") return;
+  const unfurlMore = e.target.closest(".msg-unfurl-more[data-unfurl-expand]");
+  if (unfurlMore) {
+    e.stopPropagation();
+    const card = unfurlMore.closest(".msg-unfurl"), body = card && card.querySelector(".msg-unfurl-body");
+    if (card && body) {
+      const sc = unfurlMore.closest(".scroll"), beforeTop = sc ? unfurlMore.getBoundingClientRect().top : 0;
+      const key = unfurlMore.dataset.unfurlExpand;
+      const expanded = card.classList.toggle("expanded");
+      body.classList.toggle("clamp", !expanded);
+      if (expanded) expandedUnfurls.add(key); else expandedUnfurls.delete(key);
+      syncUnfurlBodyInteractivity(card);
+      updateUnfurlClampBatch([card]);
+      // Compensate scrollTop only on collapse (Show less) so expanding never pushes the card header off-screen.
+      if (!expanded && sc) setScrollTopAuto(sc, sc.scrollTop + unfurlMore.getBoundingClientRect().top - beforeTop);
+    }
+    return;
+  }
+  const unfurlRetry = e.target.closest(".msg-unfurl-retry[data-unfurl-retry]");
+  if (unfurlRetry) {
+    e.stopPropagation();
+    if (unfurlRetry.getAttribute("aria-busy") === "true") return;
+    const card = unfurlRetry.closest(".msg-unfurl");
+    if (card) {
+      // Keep the focused Retry button in place (aria-busy/aria-disabled) while the retry is in flight (#25).
+      unfurlRetry.setAttribute("aria-disabled", "true");
+      unfurlRetry.setAttribute("aria-busy", "true");
+      unfurlRetry.textContent = "Retrying…";
+      card.setAttribute("aria-busy", "true");
+      loadUnfurlCard(card, { force: true, restoreFocus: true });
+    }
+    return;
+  }
+  const unfurlAtt = e.target.closest(".msg-unfurl-att[data-unfurl-att]");
+  if (unfurlAtt) {
+    e.stopPropagation();
+    let list = [unfurlAtt.dataset.unfurlAtt];
+    try { const parsed = JSON.parse(unfurlAtt.dataset.unfurlAtts || "[]"); if (Array.isArray(parsed) && parsed.length) list = parsed; } catch {}
+    openViewer(list, 0);
+    return;
+  }
+  const unfurlLink = e.target.closest("a[data-unfurl-link]");
+  if (unfurlLink && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+    clearTimeout(unfurlClickTimer);
+    unfurlClickTimer = 0;
+    e.preventDefault();
+    e.stopPropagation();
+    jumpToUnfurl(Number(unfurlLink.dataset.unfurlLink));
+    return;
+  }
+  const unfurlJump = e.target.closest(".msg-unfurl[data-unfurl-jump]");
+  if (unfurlJump && !e.target.closest("a, button, [data-profile]")) {
+    clearTimeout(unfurlClickTimer);
+    unfurlClickTimer = 0;
+    if (e.detail > 1) return;
+    if (window.getSelection && window.getSelection().toString()) return;
+    const targetId = Number(unfurlJump.dataset.unfurlJump);
+    const epoch = unfurlEpoch;
+    // Defer whole-card single-click jump so double/triple-click selection anywhere on the card cancels it (#42).
+    unfurlClickTimer = setTimeout(() => {
+      unfurlClickTimer = 0;
+      if (epoch !== unfurlEpoch) return;
+      if (window.getSelection && window.getSelection().toString()) return;
+      jumpToUnfurl(targetId);
+    }, 280);
+    return;
+  }
   const subscribe = e.target.closest("[data-thread-subscribe]");
   if (subscribe) { toggleThreadSubscription(Number(subscribe.dataset.threadSubscribe)); return; }
   const del = e.target.closest("[data-delete-msg]");
@@ -3936,7 +5154,7 @@ function mountComposer(host, { placeholder, replyTo = () => null, targetChannel 
     aaBtn.title = label;
     aaBtn.setAttribute("aria-label", label);
     syncComposerHeight(host);
-    if (atBottom) sc.scrollTop = sc.scrollHeight;
+    if (atBottom && !jumpAnchors.has(sc)) setScrollTopAuto(sc, sc.scrollHeight);
   };
   fmtListeners.add(syncFmt);
   host._cleanupFmt = () => fmtListeners.delete(syncFmt);
@@ -5477,9 +6695,9 @@ window.addEventListener("focus", () => refreshSubscriptions());
 // ------------------------------------------------------------------ side panel: thread, profile, members
 function preserveFeedPosition(change) {
   const sc = $("scroll"), active = state.view === "chat" && state.current;
-  const bottom = active && nearBottom(sc), restore = active && keepAnchor(sc);
+  const bottom = active && !jumpAnchors.has(sc) && nearBottom(sc), restore = active && keepAnchor(sc);
   change();
-  if (active) { if (bottom) sc.scrollTop = sc.scrollHeight; else restore(); }
+  if (active) { if (bottom) setScrollTopAuto(sc, sc.scrollHeight); else restore(); }
 }
 function openPanel(kind, title, sub) {
   preserveFeedPosition(() => { $("panel").classList.remove("hidden"); $("app").classList.add("with-panel"); }); fitViewer();
@@ -5518,14 +6736,16 @@ async function openThread(rootId) {
 }
 function renderThread(stickToBottom) {
   paintSubscriptionButtons();
-  if (holdWhileScrolling("thread", () => state.panel && state.panel.type === "thread" && renderThread(stickToBottom))) return;
-  const root = state.panel.root, box = $("panel-scroll"), restore = stickToBottom ? null : keepAnchor(box);
+  const root = state.panel.root, box = $("panel-scroll");
+  if (!box.querySelector(".empty") && holdWhileScrolling("thread", () => state.panel && state.panel.type === "thread" && renderThread(stickToBottom))) return;
+  const restore = stickToBottom ? null : keepAnchor(box);
+  if (stickToBottom) clearJumpAnchor(box);
   box.innerHTML = "";
   renderList(box, [root], { inThread: true, noDays: true, rootId: root.id });
   const n = state.thread.length;
   box.insertAdjacentHTML("beforeend", `<div class="thread-count label">${n ? n + (n === 1 ? " reply" : " replies") : "No replies yet"}</div>`);
   renderList(box, state.thread, { inThread: true, noDays: true, rootId: root.id });
-  if (stickToBottom) box.scrollTop = box.scrollHeight; else restore();
+  if (stickToBottom) setScrollTopAuto(box, box.scrollHeight); else restore();
 }
 
 $("members-open").onclick = () => openMembers();
@@ -5536,17 +6756,36 @@ const boardURL = (hash) => `${location.origin}${location.pathname}#${hash}`;
 function internalHash(href) {
   let u; try { u = new URL(href, location.href); } catch { return null; }
   if (u.origin !== location.origin || u.pathname !== location.pathname || !u.hash) return null;
-  const h = decodeURIComponent(u.hash.slice(1)).replace(/^queue(?=\/|$)/, "tasks"); // pre-release links
-  return /^(msg|file|tasks)\/[\w-]+$/.test(h) || /^(settings|activity|search|analytics|tasks)$/.test(h) || state.chanIndex.has(h.toLowerCase()) ? h : null;
+  let h; try { h = decodeURIComponent(u.hash.slice(1)); } catch { return null; }
+  h = h.replace(/^queue(?=\/|$)/, "tasks"); // pre-release links
+  if (h.startsWith("msg/")) return parseSafeMsgId(h.slice(4)) !== null ? h : null;
+  return /^(file|tasks)\/[\w-]+$/.test(h) || /^(settings|activity|search|analytics|tasks)$/.test(h) || state.chanIndex.has(h.toLowerCase()) ? h : null;
 }
 async function routeHash(h) {
-  h = decodeURIComponent((h || "").replace(/^#/, ""));
+  try { h = decodeURIComponent((h || "").replace(/^#/, "")); } catch { return false; }
   h = h.replace(/^queue(?=\/|$)/, "tasks"); // keep existing test-board bookmarks working
   if (tasksState.open && h !== "tasks" && !h.startsWith("tasks/")) tasksCloseItem(false);
   let m;
   if ((m = /^msg\/(\d+)$/.exec(h))) {
-    try { jumpTo(await api("GET", `/messages/${m[1]}`)); }
-    catch (e) { alert("This message is not available to you (" + e.message + ")."); }
+    const id = parseSafeMsgId(m[1]);
+    if (id === null) { showUnfurlNotice("Message unavailable"); return true; }
+    const epoch = unfurlEpoch;
+    try {
+      const msg = await api("GET", `/messages/${id}`);
+      if (epoch !== unfurlEpoch) return true;
+      cacheUnfurlMessage(msg);
+      repaintUnfurlId(id);
+      jumpTo(msg);
+    } catch (e) {
+      if (epoch !== unfurlEpoch) return true;
+      if (e && (e.status === 404 || e.status === 403)) {
+        unfurlCache.set(id, { status: "unavail", fetchedAt: Date.now(), stale: false });
+        repaintUnfurlId(id);
+        showUnfurlNotice("Message unavailable");
+      } else {
+        showUnfurlNotice("Could not open message");
+      }
+    }
     return true;
   }
   if ((m = /^file\/([\w-]+)$/.exec(h))) { openViewer([m[1]], 0); return true; }
@@ -5672,7 +6911,18 @@ async function setPinned(id, on) {
 async function jumpToPinned(m) {
   const rootId = m.thread_id || m.id;
   for (let i = 0; i < 40 && !state.byId.has(rootId) && state.hasOlder; i++) await loadOlder();
-  const flash = (el) => { if (!el) return; el.scrollIntoView({ block: "center" }); el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 2200); };
+  const flash = (el) => {
+    if (!el) return;
+    const sc = el.closest(".scroll");
+    const prev = sc ? sc.scrollTop : 0;
+    el.scrollIntoView({ block: "center" });
+    if (sc) {
+      if (sc.scrollTop !== prev) sc._autoScroll = Math.round(sc.scrollTop);
+      setJumpAnchor(sc, el.dataset.mid, el);
+    }
+    el.classList.add("flash");
+    setTimeout(() => el.classList.remove("flash"), 2200);
+  };
   if (m.thread_id && state.byId.has(m.thread_id)) {
     await openThread(m.thread_id);
     flash($("panel-scroll").querySelector(`.msg[data-mid="${m.id}"]`));
@@ -5899,6 +7149,7 @@ async function openInfo(editing = false) {
     if (typed.trim() !== info.name) { alert("The name did not match; nothing was deleted."); return; }
     try {
       await api("DELETE", `/channels/${c.id}?confirm=${encodeURIComponent(info.name)}`);
+      evictChannelUnfurls(c.id);
       closeInfo(); await refreshChannels();
       const ordered = orderedSidebarChannels();
       const next = firstVisibleChannel(ordered) || firstVisibleDm(ordered);
@@ -5947,6 +7198,7 @@ async function openMembers() {
     const r = await api("DELETE", `/channels/${c.id}/members/${b.dataset.remove}`);
     mentionCandidates.delete(c.id);
     if (r.left) {
+      evictChannelUnfurls(c.id);
       closePanel(); await refreshChannels();
       const ordered = orderedSidebarChannels();
       const first = firstVisibleChannel(ordered) || firstVisibleDm(ordered);
@@ -6180,6 +7432,8 @@ function applyIdentityChange(id, changes) {
     if (m.channel && m.channel.members) m.channel.members.forEach(update);
   };
   for (const m of state.byId.values()) updateMsg(m);
+  for (const entry of unfurlCache.values()) { if (entry && entry.status === "ok" && entry.msg) updateMsg(entry.msg); }
+  if (changed) preparedUnfurlCache.clear();
   state.roots.forEach(updateMsg);
   state.thread.forEach(updateMsg);
   (state.pins || []).forEach(updateMsg);
@@ -6216,6 +7470,7 @@ async function pictureChanged(id) {
   const fresh = await api("GET", `/principals/${id}/profile`);
   const update = (s) => { if (s && s.id === id) { s.avatar = fresh.avatar; s.pattern = fresh.pattern; } };
   for (const m of state.byId.values()) { update(m.sender); if (m.replies) m.replies.participants.forEach(update); }
+  for (const entry of unfurlCache.values()) { if (entry && entry.status === "ok" && entry.msg) update(entry.msg.sender); }
   update(state.me); state.people = null;
   if (state.me.id === id) renderMe();
   if (state.view === "chat" && state.current) renderFeed(false);
@@ -6563,7 +7818,18 @@ async function jumpTo(m) {
   await openChannel(m.channel.id, { reveal: true });
   const rootId = m.thread_id || m.id;
   for (let i = 0; i < 40 && !state.byId.has(rootId) && state.hasOlder; i++) await loadOlder();
-  const flash = (el) => { if (!el) return; el.scrollIntoView({ block: "center" }); el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 2200); };
+  const flash = (el) => {
+    if (!el) return;
+    const sc = el.closest(".scroll");
+    const prev = sc ? sc.scrollTop : 0;
+    el.scrollIntoView({ block: "center" });
+    if (sc) {
+      if (sc.scrollTop !== prev) sc._autoScroll = Math.round(sc.scrollTop);
+      setJumpAnchor(sc, el.dataset.mid, el);
+    }
+    el.classList.add("flash");
+    setTimeout(() => el.classList.remove("flash"), 2200);
+  };
   flash($("messages").querySelector(`.msg[data-mid="${rootId}"]`));
   if (m.thread_id && state.byId.has(m.thread_id)) {
     await openThread(m.thread_id);
@@ -7615,7 +8881,9 @@ window.addEventListener("hashchange", () => {
   if (location.hash === "#settings") { if (state.view !== "settings") openSettings(); return; }
   if (location.hash === "#activity") { if (state.view !== "activity") openActivity(); return; }
   if (location.hash === "#analytics") { if (state.view !== "analytics") openAnalytics(); return; }
-  const c = state.channels.find((x) => x.name === decodeURIComponent(location.hash.slice(1)));
+  let hname = "";
+  try { hname = decodeURIComponent(location.hash.slice(1)); } catch { return; }
+  const c = state.channels.find((x) => x.name === hname);
   if (c && (!state.current || c.id !== state.current.id)) openChannel(c.id);
 });
 boot();
