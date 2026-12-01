@@ -4,7 +4,7 @@ import pytest
 
 
 def members(client, channel):
-    return client._request("GET", f"/channels/{channel}/members").json()["members"]
+    return client.members(channel)
 
 
 def candidates(client, channel):
@@ -65,21 +65,49 @@ def test_failed_posts_do_not_join_or_grant_access(env):
     assert who["id"] not in {p["id"] for p in members(env.op, work)}
 
 
-def test_candidates_include_readable_nonmember_people_and_mentions_notify(env):
+def test_candidates_include_readable_nonmembers_and_mentions_notify(env):
     channel = env.op.create_channel("work")["id"]
     _, _, sender = env.human("sender")
     person, _, recipient = env.human("person", display_name="Person A")
     _, _, _ = env.human("reader", role="viewer")
     _, _, _ = env.human("guest-person", role="guest")
-    _, _, _ = env.agent("member-bot", channels=["work"])
-    _, _, _ = env.agent("outside-bot")
+    _, _, _ = env.agent("member-bot", channels=["work"], display_name="Zulu Member")
+    outside, _, outside_bot = env.agent("outside-bot")
+    service, _, _ = env.agent("outside-service", identity_type="system")
+    inactive, _, _ = env.agent("inactive-bot")
+    env.op.update_identity(inactive["id"], disabled=True)
     disabled, _, _ = env.human("disabled-person")
     env.op.update_identity(disabled["id"], disabled=True)
 
+    # A working credential is required even when the agent itself is not disabled.
+    inactive_owner, _, parent = env.human("inactive-owner")
+    _, _, child = env.agent("inactive-owner-bot", owner=parent)
+    demoted_owner, _, former_admin = env.human("demoted-owner", role="admin")
+    _, _, admin_child = env.agent("demoted-admin-bot", owner=former_admin, role="admin")
+    _, _, reader_child = env.agent("demoted-reader-bot", owner=former_admin, role="reader")
+    _, _, member_child = env.agent("demoted-member-bot", owner=former_admin)
+    env.op.update_identity(inactive_owner["id"], disabled=True)
+    env.op.update_identity(demoted_owner["id"], role="member")
+    for bot in (child, admin_child, reader_child):
+        with env.http(bot.token) as http:
+            assert http.get("/me").status_code == 401
+
     got = candidates(sender, channel)
-    assert {"operator", "member-bot", "person", "reader"} <= set(got)
-    assert not ({"sender", "guest-person", "outside-bot", "disabled-person"} & set(got))
+    assert {"operator", "member-bot", "person", "reader", "outside-bot", "outside-service"} <= set(got)
+    assert not ({"sender", "guest-person", "inactive-bot", "disabled-person", "inactive-owner-bot",
+                 "demoted-admin-bot", "demoted-reader-bot"} & set(got))
+    assert "demoted-member-bot" in got
+    # Demoting a member owner to viewer also blocks ordinary member agents.
+    env.op.update_identity(demoted_owner["id"], role="viewer")
+    with env.http(member_child.token) as http:
+        assert http.get("/me").status_code == 401
+    assert "demoted-member-bot" not in candidates(sender, channel)
+    env.op.update_identity(inactive_owner["id"], disabled=False)
+    env.op.update_identity(demoted_owner["id"], role="admin")
+    assert {"inactive-owner-bot", "demoted-admin-bot", "demoted-reader-bot", "demoted-member-bot"} <= set(candidates(sender, channel))
     assert got["member-bot"]["member"] and not got["person"]["member"]
+    assert not got["outside-bot"]["member"] and not got["outside-service"]["member"]
+    assert list(got).index("member-bot") < list(got).index("outside-bot")
     assert "hf_username" not in got["person"]                  # same directory privacy as /principals
     message = sender.post(channel, "@Person A please look")
     assert [m["id"] for m in message["mentions"]] == [person["id"]]
@@ -87,6 +115,11 @@ def test_candidates_include_readable_nonmember_people_and_mentions_notify(env):
     assert [(m["id"], m["reason"]) for m in activity] == [(message["id"], "mention")]
     assert person["id"] not in {p["id"] for p in members(env.op, channel)}
     assert person["id"] not in {m["id"] for m in sender.post(channel, "@humans joined only")["mentions"]}
+    message = sender.post(channel, "@outside-bot @outside-service please look")
+    assert {m["id"] for m in message["mentions"]} == {outside["id"], service["id"]}
+    assert [(m["id"], m["reason"]) for m in outside_bot.activity_page(0, channels="joined")["messages"]] == [(message["id"], "mention")]
+    assert outside["id"] not in {m["id"] for m in members(env.op, channel)}
+    assert {m["external_id"] for m in sender.post(channel, "@agents joined only")["mentions"]} == {"member-bot"}
 
 
 def test_candidates_preserve_private_dm_and_guest_directory_boundaries(env):
@@ -95,16 +128,30 @@ def test_candidates_preserve_private_dm_and_guest_directory_boundaries(env):
     friend, _, _ = env.human("friend")
     admin, admin_token, administrator = env.human("another-admin", role="admin")
     _, outsider_token, outsider = env.human("outsider")
+    env.agent("outside-bot")
+    reader, reader_token, _ = env.agent("reader-bot", owner=administrator, role="reader")
     guest_id, guest_token, guest = env.agent("guest", role="guest")
     owner.add_member(hidden, friend["id"])
     owner.add_member(hidden, guest_id["id"])
+    foreign_owner, _, foreign = env.human("foreign-owner")
+    shared_agent, _, _ = env.agent("shared-agent", owner=foreign)
+    owner.add_member(hidden, shared_agent["id"])
 
     got = candidates(owner, hidden)
-    assert {"friend", "guest", "operator", "another-admin"} <= set(got)
-    assert "outsider" not in got
+    assert {"friend", "guest", "operator", "another-admin", "reader-bot"} <= set(got)
+    assert not ({"outsider", "outside-bot"} & set(got))
     assert not got["another-admin"]["member"]  # an admin can read private channels
     # Guests must not gain directory access to people merely because those people are admins.
     assert "another-admin" not in candidates(guest, hidden)
+    assert "reader-bot" not in candidates(guest, hidden)
+    scoped_owner = candidates(guest, hidden)["shared-agent"]["owner"]
+    assert scoped_owner["id"] == foreign_owner["id"]
+    assert not ({"disabled", "suspended", "imported"} & set(scoped_owner))
+    # Read-only recipients remain mentionable, like viewer people, without acquiring posting rights.
+    assert reader["id"] in {m["id"] for m in owner.post(hidden, "@reader-bot please read")["mentions"]}
+    with env.http(reader_token) as http:
+        assert http.post(f"/channels/{hidden}/messages", json={"body": "read only"},
+                         headers={"Idempotency-Key": "reader-cannot-reply"}).status_code == 403
     with env.http(outsider_token) as http:
         assert http.get(f"/channels/{hidden}/mention-candidates").status_code == 404
 

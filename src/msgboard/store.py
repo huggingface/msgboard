@@ -52,6 +52,11 @@ def audit(conn, actor_id: int | None, action: str, target: str, detail: dict | N
 # --------------------------------------------------------------------------- auth
 
 
+def _owner_allows_role(row) -> bool:
+    return row["owner_id"] is None or (
+        not row["o_disabled"] and row["o_role"] in auth.owner_roles_for(row["role"]))
+
+
 def authenticate(conn: sqlite3.Connection, token: str | None, now: float) -> Principal:
     if not token:
         raise unauthorized()
@@ -76,10 +81,8 @@ def authenticate(conn: sqlite3.Connection, token: str | None, now: float) -> Pri
         if row["suspended_at"] is not None:
             raise unauthorized("suspended" + (f": {row['suspend_reason']}" if row["suspend_reason"] else ""))
         raise unauthorized("identity disabled")
-    if row["owner_id"] is not None:
-        needed = auth.owner_roles_for(row["role"])
-        if row["o_disabled"] or row["o_role"] not in needed:
-            raise unauthorized("the person who owns this agent is no longer active, or no longer an admin")
+    if not _owner_allows_role(row):
+        raise unauthorized("the person who owns this agent is no longer active, or no longer an admin")
     return Principal(
         id=row["id"], issuer=row["issuer"], external_id=row["external_id"], identity_type=row["identity_type"],
         role=row["role"], display_name=row["display_name"], owner_id=row["owner_id"],
@@ -938,21 +941,27 @@ def list_members(conn, p: Principal, channel_id: int) -> list[dict]:
 
 
 def mention_candidates(conn, p: Principal, channel_id: int) -> list[dict]:
-    """Channel members, plus people elsewhere who can read a non-DM channel."""
+    """Channel members, plus readable non-members outside DMs."""
     ch = channel_for(conn, p, channel_id)
     allowed = _directory_ids(conn, p)
+    visible = set(allowed) if allowed is not None else None
     members = {r[0] for r in conn.execute(
         "SELECT principal_id FROM channel_members WHERE channel_id = ?", (channel_id,))}
     out = []
-    for row in conn.execute("SELECT * FROM principals WHERE disabled = 0"):
+    rows = conn.execute("""SELECT p.*, o.disabled AS o_disabled, o.role AS o_role
+                           FROM principals p LEFT JOIN principals o ON o.id = p.owner_id
+                           WHERE p.disabled = 0""")
+    for row in rows:
         if row["id"] == p.id or (allowed is not None and row["id"] not in allowed):
             continue
+        if not _owner_allows_role(row):
+            continue
         member = row["id"] in members
-        if not member and (ch["kind"] == "dm" or row["identity_type"] != "user"):
+        if not member and ch["kind"] == "dm":
             continue
         if not can_see(conn, _principal_obj(row), ch):
             continue
-        item = principal_json(conn, row)
+        item = principal_json(conn, row, visible)
         if not p.is_admin and row["owner_id"] != p.id:
             item.pop("hf_username")
         out.append(dict(item, member=member))

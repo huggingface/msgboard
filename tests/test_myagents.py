@@ -19,7 +19,10 @@ def test_myagents_suggestions_labels_and_recipient_highlights(env, tmp_path):
         env.agent("other-" + str(i), owner=other_owner, channels=["project"])
     person, _, _ = env.human("helper", display_name="Helper")
     owner.add_member(cid, person["id"])
-    env.agent("outside-helper", owner=owner)
+    outside_handle = "outside-helper-with-a-realistically-long-handle"
+    outside, _, outside_client = env.agent(outside_handle, owner=owner)
+    env.agent("zulu-helper", owner=other_owner, display_name="Zulu Helper", channels=["project"])
+    quiet = owner.create_channel("quiet")
     errors = []
     with pw.sync_playwright() as p:
         browser = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
@@ -43,6 +46,21 @@ def test_myagents_suggestions_labels_and_recipient_highlights(env, tmp_path):
         pw.expect(options.first).to_contain_text("Omega Helper")
         pw.expect(options.nth(1)).to_contain_text("Zeta Helper")
         pw.expect(options.nth(2)).to_contain_text("Helper")
+        pw.expect(options.nth(3)).to_contain_text("Alpha Helper")
+        pw.expect(options.nth(4)).to_contain_text("Zulu Helper")
+        pw.expect(options.nth(5)).to_contain_text(outside_handle)
+        pw.expect(options.nth(5)).to_contain_text("not joined")
+        pw.expect(options.nth(5).locator(".mention-yours")).to_have_text("Yours")
+        field.fill("@outside")
+        pw.expect(options).to_have_count(1)
+        field.press("Tab")
+        pw.expect(field).to_have_value(f"@{outside_handle} ")
+        with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith(f"/channels/{cid}/messages")) as sent:
+            field.press("Enter")
+        outside_message = sent.value.json()
+        assert [m["id"] for m in outside_message["mentions"]] == [outside["id"]]
+        assert [(m["id"], m["reason"]) for m in outside_client.activity_page(0, channels="joined")["messages"]] == [(outside_message["id"], "mention")]
+        assert outside["id"] not in {m["id"] for m in owner.members(cid)}
         field.fill("@alpha")
         pw.expect(options.first).to_contain_text("Person B’s agent")
         pw.expect(options.locator(".mention-yours")).to_have_count(0)
@@ -66,6 +84,15 @@ def test_myagents_suggestions_labels_and_recipient_highlights(env, tmp_path):
         reply = page.locator("#panel-composer textarea")
         reply.fill("@")
         pw.expect(page.locator("#panel-composer [role=option]").first).to_contain_text("Omega Helper")
+        reply.fill("@outside")
+        pw.expect(page.locator("#panel-composer [role=option]").first).to_contain_text("not joined")
+        assert page.locator("#panel-composer .mention-away").evaluate("""el => {
+            const label = el.getBoundingClientRect(), row = el.closest('.opt').getBoundingClientRect();
+            const text = el.parentElement.getBoundingClientRect();
+            return label.width > 60 && label.left >= row.left && label.right <= row.right && label.right <= text.right;
+        }""")
+        reply.press("Tab")
+        pw.expect(reply).to_have_value(f"@{outside_handle} ")
         reply.fill("@my")
         reply.press("Tab")
         pw.expect(reply).to_have_value("@myagents ")
@@ -83,6 +110,10 @@ def test_myagents_suggestions_labels_and_recipient_highlights(env, tmp_path):
         answer = page.locator("#tasks-answer-composer textarea")
         answer.fill("@")
         pw.expect(page.locator("#tasks-answer-composer [role=option]").first).to_contain_text("Omega Helper")
+        answer.fill("@outside")
+        pw.expect(page.locator("#tasks-answer-composer [role=option]").first).to_contain_text("not joined")
+        answer.press("Tab")
+        pw.expect(answer).to_have_value(f"@{outside_handle} ")
         answer.fill("@my")
         answer.press("Tab")
         pw.expect(answer).to_have_value("@myagents ")
@@ -155,5 +186,51 @@ def test_myagents_suggestions_labels_and_recipient_highlights(env, tmp_path):
         # Here the renamed agent is also a match, so choose the actual group row by text.
         mobile_options.filter(has_text="your agents in this channel").tap()
         pw.expect(mobile_field).to_have_value("@myagents ")
+        mobile_field.fill("@outside")
+        pw.expect(mobile_options.first).to_contain_text("not joined")
+        assert mobile_options.first.locator(".mention-away").evaluate("""el => {
+            const label = el.getBoundingClientRect(), row = el.closest('.opt').getBoundingClientRect();
+            const handle = el.previousElementSibling;
+            const text = el.parentElement.getBoundingClientRect();
+            return label.width > 60 && label.left >= row.left && label.right <= row.right
+                && label.right <= text.right && handle.scrollWidth > handle.clientWidth && getComputedStyle(el).flexShrink === '0';
+        }""")
+        mobile_options.first.tap()
+        pw.expect(mobile_field).to_have_value(f"@{outside_handle} ")
+        # A bare @ must not reveal outside matches even when member rows do not fill the popup.
+        page.goto(env.url + "/#quiet")
+        field.fill("@")
+        pw.expect(options).to_have_count(4)
+        pw.expect(options.locator(".mention-person")).to_have_count(0)
+        field.fill("@outside")
+        pw.expect(options).to_have_count(1)
+        pw.expect(options.first.locator(".mention-away")).to_have_text("· not joined")
+        # Picking one of two equal display names inserts its unique handle, then mentions just that recipient.
+        twin, _, _ = env.agent("rb-member", owner=other_owner, display_name="Review Bot", channels=["quiet"])
+        owner.update_identity(outside["id"], display_name="Review Bot")
+        page.reload()
+        field.fill("@review")
+        pw.expect(options).to_have_count(2)
+        pw.expect(options.first.locator(".mention-away")).to_have_count(0)
+        pw.expect(options.nth(1).locator(".mention-away")).to_have_text("· not joined")
+        options.nth(1).click()
+        pw.expect(field).to_have_value(f"@{outside_handle} ")
+        with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith(f'/channels/{quiet["id"]}/messages')) as sent:
+            field.press("Enter")
+        assert [m["id"] for m in sent.value.json()["mentions"]] == [outside["id"]]
+        assert twin["id"] != outside["id"]
+        assert outside["id"] not in {m["id"] for m in owner.members(quiet["id"])}
+        # Keep the exact outside option visible after members when more than seven members substring-match.
+        for i in range(8):
+            env.agent(f"trl-{outside_handle}-{i}", owner=other_owner, channels=["quiet"])
+        page.reload()
+        field.fill("@" + outside_handle)
+        pw.expect(options).to_have_count(7)
+        pw.expect(options.locator(".mention-away")).to_have_count(1)
+        pw.expect(options.last.locator(".mention-away")).to_have_text("· not joined")
+        pw.expect(options.last.locator(".mention-handle")).to_have_text("@" + outside_handle)
+        field.press("ArrowUp")
+        field.press("Tab")
+        pw.expect(field).to_have_value(f"@{outside_handle} ")
         assert not errors
         browser.close()
