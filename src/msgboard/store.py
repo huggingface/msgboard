@@ -2949,10 +2949,17 @@ def nameOf(brief: dict | None) -> str:
 
 def get_message(conn, p: Principal, message_id: int) -> dict:
     """One message by id, with its channel (for links). 404 if it does not exist or you cannot read its channel."""
+    if message_id < 1 or message_id > (1 << 63) - 1:
+        raise not_found("no such message")
     row = conn.execute(MESSAGE_SELECT + " WHERE m.id = ?", (message_id,)).fetchone()
     if row is None:
         raise not_found("no such message")
-    channel = channel_for(conn, p, row["channel_id"])
+    try:
+        channel = channel_for(conn, p, row["channel_id"])
+    except ApiError as e:
+        if e.status == 404:
+            raise not_found("no such message") from None
+        raise
     out = _message_json(row)
     _attach_thread_subscriptions(conn, [out], p)
     _attach_mentions(conn, [out], p)
