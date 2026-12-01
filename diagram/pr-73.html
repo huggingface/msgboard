@@ -1,0 +1,154 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Msgboard PR 73</title><style>
+  /* ---------- fonts (files in ./fonts, copied from the skill's assets/fonts) ---------- */
+  /* Leroy-template lettering for every drawing label. */
+  @font-face { font-family: "Routed Gothic"; src: url("fonts/routed-gothic.ttf"); unicode-range: U+0000-0030, U+0032-FFFF; }
+  @font-face { font-family: "Routed Gothic Narrow"; src: url("fonts/routed-gothic-narrow.ttf"); unicode-range: U+0000-0030, U+0032-FFFF; }
+  /* Leroy's plain "1" reads as "I" (API V1, T1). Borrow a flagged one. Delete these two
+     rules for a strictly period look on pages without versions or subscripts. */
+  @font-face { font-family: "Routed Gothic"; src: local("Helvetica Neue"), local("HelveticaNeue"), local("Arial"); unicode-range: U+0031; }
+  @font-face { font-family: "Routed Gothic Narrow"; src: local("Helvetica Neue"), local("HelveticaNeue"), local("Arial"); unicode-range: U+0031; }
+  /* IBM Selectric Letter Gothic: crew checklists only. */
+  @font-face { font-family: "Letter Gothic"; src: url("fonts/LetterGothicCode-R.ttf"); font-weight: 400; }
+  @font-face { font-family: "Letter Gothic"; src: url("fonts/LetterGothicCode-B.ttf"); font-weight: 700; }
+
+  @page { size: A4; margin: 0; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #fff; }
+  body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  @media print { html, body { background: none; } }
+
+  :root {
+    --ink: #000000;
+    --paper: #fff;   /* screen only; print is pure white (below) */
+    --type: "Iowan Old Style", "Iowan", Georgia, serif;
+    --leroy: "Routed Gothic Narrow", "Routed Gothic", sans-serif;
+    --selectric: "Letter Gothic", "Courier", monospace;
+  }
+  /* Must come after :root. A printed off-white tint is halftoned into dots. */
+  @media print { :root { --paper: #ffffff; } }
+
+  .page {
+    position: relative;
+    width: 210mm;
+    height: 297mm;
+    margin: 0 auto;
+    padding: 9mm 15mm 0 16mm;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--type);
+    font-size: 8pt;
+    line-height: 1.33;
+    letter-spacing: 0.055em;   /* the Selectric typewriter spacing */
+    overflow: hidden;
+  }
+
+  /* ---------- running head / foot ---------- */
+  .head { text-align: center; line-height: 1.25; }
+  .head .doc { font-weight: 700; font-size: 8.6pt; letter-spacing: 0.06em; }
+  .head .title { font-weight: 700; font-size: 8.6pt; letter-spacing: 0.08em; }
+  .head .part { margin-top: 2.2mm; font-size: 8.2pt; letter-spacing: 0.1em; }
+  .rule { height: 0; border-top: 1.5pt solid var(--ink); margin: 1.4mm -2mm 0; }
+
+  .foot { position: absolute; left: 16mm; right: 15mm; bottom: 8mm; }
+  .foot .rule { margin: 0 -2mm 1.6mm; }
+  .foot .sub { text-align: center; letter-spacing: 0.1em; font-size: 8.2pt; }
+  .foot .line { display: flex; align-items: baseline; justify-content: space-between; margin-top: 2.2mm; font-size: 8.2pt; }
+  .foot .fill { display: inline-block; border-bottom: 0.6pt solid var(--ink); text-align: center; padding: 0 1mm; font-size: 8.8pt; letter-spacing: 0.03em; }
+
+  /* ---------- section opener ---------- */
+  .opener { text-align: center; letter-spacing: 0.12em; margin: 3.4mm 0 2mm; line-height: 1.6; }
+
+  /* ---------- numbered paragraphs ---------- */
+  .para { display: grid; grid-template-columns: 19mm 1fr; position: relative; }
+  .para .num { letter-spacing: 0.08em; }
+  .para h2, .para h3 { margin: 0 0 0.8mm; font: inherit; font-weight: 400; letter-spacing: 0.08em; }
+  .para h3 { text-decoration: underline; text-underline-offset: 1.6pt; text-decoration-thickness: 0.5pt; letter-spacing: 0.06em; }
+  .para p { margin: 0 0 1mm; text-indent: 9mm; text-align: left; }
+  .para p.flush { text-indent: 0; }
+  .changebar { position: absolute; left: -9mm; width: 1.3mm; background: var(--ink); }
+  .nowrap { white-space: nowrap; }
+
+  /* ---------- figures ---------- */
+  figure { margin: 1.6mm 0 0; }
+  figure svg { display: block; width: 100%; height: auto; }
+  figcaption { text-align: center; margin-top: 0.6mm; letter-spacing: 0.07em; }
+  figcaption .n { margin-right: 3mm; }
+
+  /* SVG units are millimetres on paper: a figure 180 units wide fills the 179 mm column. */
+  svg text { font-family: var(--leroy); fill: var(--ink); letter-spacing: 0.04px; }
+  svg .o    { fill: none; stroke: var(--ink); stroke-width: 0.42; stroke-linejoin: round; stroke-linecap: round; } /* object line */
+  svg .of   { fill: var(--paper); stroke: var(--ink); stroke-width: 0.42; stroke-linejoin: round; }               /* object, opaque */
+  svg .t    { fill: none; stroke: var(--ink); stroke-width: 0.17; stroke-linecap: round; }                        /* thin detail */
+  svg .hid  { fill: none; stroke: var(--ink); stroke-width: 0.22; stroke-dasharray: 1.3 0.7; }                     /* hidden */
+  svg .cl   { fill: none; stroke: var(--ink); stroke-width: 0.16; stroke-dasharray: 5 0.8 0.9 0.8; }               /* centerline */
+  svg .cut  { fill: none; stroke: var(--ink); stroke-width: 0.5; stroke-dasharray: 5 1 1 1; }                      /* section cut */
+  svg .ld   { fill: none; stroke: var(--ink); stroke-width: 0.16; marker-end: url(#nh-leader); }                   /* leader */
+  svg .dim  { fill: none; stroke: var(--ink); stroke-width: 0.16; marker-start: url(#nh-dim); }                    /* dimension half */
+  svg .w    { fill: none; stroke: var(--ink); stroke-width: 0.3; stroke-linejoin: round; }                         /* wire */
+  svg .wa   { fill: none; stroke: var(--ink); stroke-width: 0.3; stroke-linejoin: round; marker-end: url(#nh-arrow); } /* wire with arrow */
+  svg .box  { fill: var(--paper); stroke: var(--ink); stroke-width: 0.45; }
+  svg .panel{ fill: none; stroke: var(--ink); stroke-width: 0.3; stroke-dasharray: 2 1; }
+  svg .ev   { fill: none; stroke: var(--ink); stroke-width: 0.18; stroke-dasharray: 1 0.7; }                       /* timeline event */
+  svg .vid  { fill: url(#nh-hatch); stroke: var(--ink); stroke-width: 0.35; }                                      /* hatched bar */
+  svg .aud  { fill: var(--paper); stroke: var(--ink); stroke-width: 0.35; }                                        /* plain bar */
+  svg .gap  { fill: var(--paper); stroke: var(--ink); stroke-width: 0.35; stroke-dasharray: 0.6 0.5; }             /* dotted bar */
+  svg .grain{ fill: url(#nh-dots); stroke: var(--ink); stroke-width: 0.35; }                                       /* granular, powder, fill */
+  svg .dot  { fill: var(--ink); }
+  svg .lbl   { font-size: 2.35px; }                                         /* callouts, box titles */
+  svg .lbl-s { font-size: 2.05px; }                                         /* secondary lines, wire names */
+  svg .lbl-b { font-size: 2.5px; font-family: "Routed Gothic", sans-serif; } /* view titles, big letters */
+  svg .code  { font-size: 2.4px; font-family: "Routed Gothic", sans-serif; } /* figure code, bottom right */
+
+  /* ---------- lower band: data table + notice + checklist ---------- */
+  .lower { display: grid; grid-template-columns: 1fr 64mm; column-gap: 6mm; margin-top: 2.8mm; }
+  .tcap { text-align: center; letter-spacing: 0.07em; margin: 0 0 0.8mm; }
+  table { width: 100%; border-collapse: collapse; font-size: 7.3pt; line-height: 1.2; }
+  th, td { border: 0.6pt solid var(--ink); padding: 0.35mm 1.6mm; text-align: left; vertical-align: top; font-weight: 400; }
+  thead th { text-align: center; letter-spacing: 0.1em; padding: 0.5mm 1.6mm; }
+  td.v { white-space: nowrap; }
+
+  .notice { text-align: left; margin-bottom: 1.8mm; }
+  .notice .tag { display: block; text-align: center; letter-spacing: 0.18em; font-weight: 700; text-decoration: underline; text-underline-offset: 1.6pt; text-decoration-thickness: 0.6pt; margin-bottom: 0.8mm; }
+  .notice p { margin: 0; font-size: 7.4pt; line-height: 1.28; }
+
+  .card { border: 0.8pt solid var(--ink); font-family: var(--selectric); font-size: 7.1pt; line-height: 1.3; letter-spacing: 0; }
+  .card .bar { background: var(--ink); color: var(--paper); font-weight: 700; padding: 0.5mm 1.8mm; display: flex; justify-content: space-between; }
+  .card ol { list-style: none; margin: 0; padding: 0.8mm 1.8mm 1mm; }
+  .card li { display: grid; grid-template-columns: 3.2mm 1fr; white-space: pre; }
+
+  /* black thumb tab, bleeds off the trim edge */
+  .tab { position: absolute; right: 0; top: 112mm; width: 8.5mm; height: 17mm; background: var(--ink); color: var(--paper);
+    font-family: "Routed Gothic", sans-serif; font-size: 8pt; letter-spacing: 0.08em; display: flex; align-items: center; justify-content: center; }
+</style></head><body><!-- Shared drawing defs: every figure on the page uses these ids. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <marker id="nh-leader" viewBox="0 0 6 4" refX="5.6" refY="2" markerWidth="2.1" markerHeight="1.05" markerUnits="userSpaceOnUse" orient="auto" preserveAspectRatio="none"><path d="M0,0 L6,2 L0,4 Z" fill="#000"/></marker>
+    <marker id="nh-arrow" viewBox="0 0 6 4" refX="5.6" refY="2" markerWidth="2.4" markerHeight="1.3" markerUnits="userSpaceOnUse" orient="auto" preserveAspectRatio="none"><path d="M0,0 L6,2 L0,4 Z" fill="#000"/></marker>
+    <marker id="nh-dim" viewBox="0 0 6 4" refX="0" refY="2" markerWidth="2.2" markerHeight="0.95" markerUnits="userSpaceOnUse" orient="auto" preserveAspectRatio="none"><path d="M6,0 L0,2 L6,4 Z" fill="#000"/></marker>
+    <pattern id="nh-hatch" width="1.1" height="1.1" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="1.1" stroke="#000" stroke-width="0.2"/></pattern>
+    <pattern id="nh-bp" width="1.4" height="1.4" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><rect width="0.7" height="1.4" fill="#000"/></pattern>
+    <pattern id="nh-dots" width="1.3" height="1.3" patternUnits="userSpaceOnUse"><circle cx="0.32" cy="0.32" r="0.15" fill="#000"/><circle cx="0.97" cy="0.97" r="0.15" fill="#000"/></pattern>
+  </defs>
+</svg>
+
+<div class="page"><header class="head"><div class="doc">MSGBOARD - PR #73 - <span style="background:#000;color:#fff;padding:1mm 2mm">BUG FIX</span></div><div class="title" style="margin-top:2mm">HIDE REDUNDANT REPLYING-TO LABELS IN THREADS</div><div class="rule"></div></header><div class="tab">RPL</div><div class="opener">THREAD PRESENTATION - DASHBOARD.HTML</div><section class="para"><div class="num">1</div><div><h2>INTRODUCTION.</h2><p>Nested replies repeat their recipient above the message body. This change removes that display line. Messages retain their stored reply relationship and continue to appear in the same thread.</p></div></section>
+<figure><svg viewBox="0 0 180 70" role="img" aria-label="Message data still flows to the browser renderer; only the replying-to label is removed"><rect class="panel" x="1" y="2" width="46" height="52"/><text class="lbl-s" x="4" y="7">SERVER - UNCHANGED</text><rect class="box" x="6" y="20" width="36" height="23" style="stroke-width:.25"/><text class="lbl" x="24" y="26" text-anchor="middle">MESSAGE DATA</text><text class="lbl-s" x="24" y="32" text-anchor="middle">BODY / REPLY_TO</text><text class="lbl-s" x="24" y="37" text-anchor="middle">THREAD_ID</text><rect class="panel" x="53" y="2" width="126" height="52"/><text class="lbl-s" x="56" y="7">BROWSER - DASHBOARD.HTML</text><line class="wa" x1="42" y1="31" x2="60" y2="31"/><rect class="box" x="61" y="20" width="49" height="23" style="stroke-width:.5"/><rect x="61" y="20" width="10" height="5" fill="#000"/><text class="lbl-s" x="66" y="23.5" text-anchor="middle" style="fill:#fff">MOD</text><text class="lbl" x="85" y="30" text-anchor="middle">MESSAGEHTML()</text><text class="lbl-s" x="85" y="36" text-anchor="middle">THREAD DISPLAY</text><line class="wa" x1="110" y1="31" x2="122" y2="31"/><rect class="box" x="123" y="20" width="50" height="23" style="stroke-width:.25"/><text class="lbl" x="148" y="27" text-anchor="middle">MESSAGE BODY</text><text class="lbl-s" x="148" y="33" text-anchor="middle">AUTHOR / ACTIONS</text><text class="lbl-s" x="148" y="38" text-anchor="middle">REPLIES STILL WORK</text><rect class="gap" x="63" y="47" width="108" height="6"/><text class="lbl-s" x="117" y="51" text-anchor="middle">DEP - INREPLY LABEL AND ITS CSS REMOVED</text><text class="lbl-s" x="3" y="60">THIN BOX = EXISTING; HEAVY MOD = CHANGED; DOTTED DEP = HIDDEN</text><text class="lbl-s" x="3" y="65">ARROWS = EXISTING MESSAGE DATA FLOW</text><text class="code" x="178" y="69" text-anchor="end">RPL-501A</text></svg><figcaption><span class="n">Figure 1.</span>Rendering Change and Preserved Data Flow</figcaption></figure>
+<section class="para" style="margin-top:3mm"><div class="num">2</div><div><h2>HOW IT WORKS.</h2><p>The removed block looked up the parent in state.byId and emitted a div.inreply when reply_to differed from the root. The renderer now continues directly to message editing or body rendering.</p><h3 style="margin-top:2mm">Display-only deletion.</h3><p class="flush">The unused .inreply style is also removed. No database, API, reply destination or subscription rule changes.</p></div></section>
+<figure><svg viewBox="0 0 180 46" role="img" aria-label="Before and after message layout"><text class="lbl-b" x="6" y="5">BEFORE</text><text class="lbl-b" x="97" y="5">AFTER</text><rect class="box" x="6" y="9" width="76" height="30" style="stroke-width:.25"/><rect class="box" x="97" y="9" width="76" height="30" style="stroke-width:.5"/><text class="lbl" x="11" y="16">ANA - AUTHOR AND TIME</text><rect class="gap" x="10" y="19" width="68" height="7"/><text class="lbl-s" x="13" y="23.5">REPLYING TO BOB</text><text class="lbl" x="11" y="32">MESSAGE BODY</text><text class="lbl" x="102" y="16">ANA - AUTHOR AND TIME</text><text class="lbl" x="102" y="23">MESSAGE BODY</text><text class="lbl-s" x="102" y="32">SAME STORED REPLY_TO</text><line class="wa" x1="83" y1="24" x2="95" y2="24"/><text class="code" x="178" y="45" text-anchor="end">RPL-502A</text></svg><figcaption><span class="n">Figure 2.</span>Nested Reply Presentation</figcaption></figure>
+<div class="lower" style="margin-top:35mm"><div><section class="para"><div class="num">3</div><div><h2>DATA.</h2></div></section><div class="tcap">Table 1. Change and Validation</div><table><thead><tr><th>Parameter</th><th>Value</th></tr></thead><tbody><tr><td>Source files changed</td><td>1</td></tr><tr><td>Lines added / removed</td><td>0 / 5</td></tr><tr><td>Existing checks</td><td>2 passed</td></tr><tr><td>Before / after label count</td><td>1 / 0</td></tr><tr><td>Browser errors</td><td>0</td></tr><tr><td>Schema / API changes</td><td>0 / 0</td></tr></tbody></table></div><div><div class="notice"><span class="tag">NOTE</span><p>Only the redundant display label is removed. Reply metadata stays stored.</p></div><div class="card"><div class="bar"><span>VERIFY DISPLAY</span><span>REVIEW</span></div><ol><li><span>1</span><span>THREAD - open nested reply</span></li><li><span>2</span><span>LABEL - confirm absent</span></li><li><span>3</span><span>BODY - confirm visible</span></li><li><span>4</span><span>REPLY - send normally</span></li><li><span>5</span><span>REPLY_TO - unchanged</span></li></ol></div></div></div>
+<footer class="foot"><div class="rule"></div><div class="sub">PR #73 - fix/hide-thread-reply-label</div><div class="line" style="font-size:7pt"><span>opened 1 Dec 2026</span><span>last commit 1 Dec 2026</span><span>1 commit, +0 / -5</span></div></footer></div><script>
+  // Fit check: room left between the last content block and the footer.
+  // .page hides overflow, so without this an overfull page fails silently.
+  // render.sh prints the result from <html data-fit>.
+  document.fonts.ready.then(() => {
+    const page = document.querySelector('.page')
+    const foot = page.querySelector('.foot')
+    let bottom = 0
+    for (const el of page.children) {
+      if (el === foot || el.classList.contains('tab')) continue
+      bottom = Math.max(bottom, el.getBoundingClientRect().bottom)
+    }
+    const free = (foot.getBoundingClientRect().top - bottom) * 25.4 / 96
+    document.documentElement.dataset.fit = free >= 0 ? `ok, ${free.toFixed(1)} mm free above the footer` : `OVERFLOW by ${(-free).toFixed(1)} mm`
+  })
+</script></body></html>
