@@ -1,0 +1,6 @@
+{
+  "passed": 296,
+  "failed": 1,
+  "summary": "296 passed, 1 failed, 1 live test excluded in 353.17s",
+  "diagram_summary": "Full offline run: 296 pass, 1 DM geometry failure; one live test excluded. Six core checks pass. Removing each of eight fixes makes its regression fail. Native light/dark captures cover phone and thread long handles."
+}

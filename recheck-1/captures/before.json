@@ -1,0 +1,73 @@
+{
+  "mode": "before",
+  "source": "05a416d",
+  "captures": [
+    {
+      "file": "before-light-desktop.png",
+      "theme": "light",
+      "view": "desktop",
+      "names": [
+        "Zeta Helper",
+        "Omega Helper"
+      ],
+      "marker_bounds": [],
+      "background": "rgb(255, 255, 255)"
+    },
+    {
+      "file": "before-light-phone.png",
+      "theme": "light",
+      "view": "phone",
+      "names": [
+        "Zeta Helper",
+        "Omega Helper"
+      ],
+      "marker_bounds": [],
+      "background": "rgb(255, 255, 255)"
+    },
+    {
+      "file": "before-light-thread.png",
+      "theme": "light",
+      "view": "thread",
+      "names": [
+        "Zeta Helper",
+        "Omega Helper"
+      ],
+      "marker_bounds": [],
+      "background": "rgb(255, 255, 255)"
+    },
+    {
+      "file": "before-dark-desktop.png",
+      "theme": "dark",
+      "view": "desktop",
+      "names": [
+        "Zeta Helper",
+        "Omega Helper"
+      ],
+      "marker_bounds": [],
+      "background": "rgb(17, 17, 16)"
+    },
+    {
+      "file": "before-dark-phone.png",
+      "theme": "dark",
+      "view": "phone",
+      "names": [
+        "Zeta Helper",
+        "Omega Helper"
+      ],
+      "marker_bounds": [],
+      "background": "rgb(17, 17, 16)"
+    },
+    {
+      "file": "before-dark-thread.png",
+      "theme": "dark",
+      "view": "thread",
+      "names": [
+        "Zeta Helper",
+        "Omega Helper"
+      ],
+      "marker_bounds": [],
+      "background": "rgb(17, 17, 16)"
+    }
+  ],
+  "page_errors": []
+}

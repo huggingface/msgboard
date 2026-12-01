@@ -1,0 +1,41 @@
+F                                                                        [100%]
+=================================== FAILURES ===================================
+______ test_candidates_preserve_private_dm_and_guest_directory_boundaries ______
+
+env = <tests.conftest.Env object at 0x7f85b71c9810>
+
+    def test_candidates_preserve_private_dm_and_guest_directory_boundaries(env):
+        _, _, owner = env.human("owner")
+        hidden = owner.create_channel("hidden", private=True)["id"]
+        friend, _, _ = env.human("friend")
+        admin, admin_token, administrator = env.human("another-admin", role="admin")
+        _, outsider_token, outsider = env.human("outsider")
+        env.agent("outside-bot")
+        reader, reader_token, _ = env.agent("reader-bot", owner=administrator, role="reader")
+        guest_id, guest_token, guest = env.agent("guest", role="guest")
+        owner.add_member(hidden, friend["id"])
+        owner.add_member(hidden, guest_id["id"])
+        foreign_owner, _, foreign = env.human("foreign-owner")
+        shared_agent, _, _ = env.agent("shared-agent", owner=foreign)
+        owner.add_member(hidden, shared_agent["id"])
+    
+        got = candidates(owner, hidden)
+        assert {"friend", "guest", "operator", "another-admin", "reader-bot"} <= set(got)
+        assert not ({"outsider", "outside-bot"} & set(got))
+        assert not got["another-admin"]["member"]  # an admin can read private channels
+        # Guests must not gain directory access to people merely because those people are admins.
+        assert "another-admin" not in candidates(guest, hidden)
+        assert "reader-bot" not in candidates(guest, hidden)
+        scoped_owner = candidates(guest, hidden)["shared-agent"]["owner"]
+        assert scoped_owner["id"] == foreign_owner["id"]
+>       assert not ({"disabled", "suspended", "imported"} & set(scoped_owner))
+E       AssertionError: assert not ({'disabled', 'imported', 'suspended'} & {'avatar', 'disabled', 'display_name', 'external_id', 'id', 'identity_type', ...})
+E        +  where {'avatar', 'disabled', 'display_name', 'external_id', 'id', 'identity_type', ...} = set({'id': 9, 'external_id': 'foreign-owner', 'display_name': None, 'identity_type': 'user', ...})
+
+tests/test_channel_participation.py:149: AssertionError
+---------------------------- Captured stdout setup -----------------------------
+Created board in /tmp/pytest-of-node/pytest-69/test_candidates_preserve_priva0/board (schema v34).
+Operator token saved to /tmp/pytest-of-node/pytest-69/test_candidates_preserve_priva0/board/operator.token (mode 0600). Keep it secret; open the dashboard with it to create invite links.
+=========================== short test summary info ============================
+FAILED tests/test_channel_participation.py::test_candidates_preserve_private_dm_and_guest_directory_boundaries
+1 failed in 0.94s

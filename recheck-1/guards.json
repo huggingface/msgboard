@@ -1,0 +1,50 @@
+[
+  {
+    "guard": "owner-eligibility",
+    "returncode": 1,
+    "seconds": 2.0589553406462073,
+    "caught": true
+  },
+  {
+    "guard": "server-member-order",
+    "returncode": 1,
+    "seconds": 2.016041947994381,
+    "caught": true
+  },
+  {
+    "guard": "guest-owner-privacy",
+    "returncode": 1,
+    "seconds": 1.6583354729227722,
+    "caught": true
+  },
+  {
+    "guard": "client-member-order",
+    "returncode": 1,
+    "seconds": 7.6638228027150035,
+    "caught": true
+  },
+  {
+    "guard": "marker-shrink",
+    "returncode": 1,
+    "seconds": 5.031277761794627,
+    "caught": true
+  },
+  {
+    "guard": "bare-outsiders",
+    "returncode": 1,
+    "seconds": 10.277684739325196,
+    "caught": true
+  },
+  {
+    "guard": "ambiguous-name",
+    "returncode": 1,
+    "seconds": 10.58655548421666,
+    "caught": true
+  },
+  {
+    "guard": "exact-outside-slot",
+    "returncode": 1,
+    "seconds": 11.05553123401478,
+    "caught": true
+  }
+]

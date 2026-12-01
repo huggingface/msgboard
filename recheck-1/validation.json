@@ -1,0 +1,82 @@
+{
+  "head": "402af13a97128f06a418b08ec4416d3f016d12cf",
+  "main_integrated": "05a416da3810135b8c0acc41b4cb3b687be9ce64",
+  "summary": "296 passed, 1 failed, 1 live test excluded in 353.17s",
+  "offline_cases": 297,
+  "passed": 296,
+  "failed": 1,
+  "live_excluded": 1,
+  "seconds": 353.17,
+  "failed_tests": [
+    "tests/test_hide_dms.py::test_hide_dms_desktop_undo_unread_poll_reopen_and_tasks"
+  ],
+  "core_tests": {
+    "passed": 6,
+    "seconds": 9.18
+  },
+  "removal_guards": [
+    {
+      "guard": "owner-eligibility",
+      "returncode": 1,
+      "seconds": 2.0589553406462073,
+      "caught": true
+    },
+    {
+      "guard": "server-member-order",
+      "returncode": 1,
+      "seconds": 2.016041947994381,
+      "caught": true
+    },
+    {
+      "guard": "guest-owner-privacy",
+      "returncode": 1,
+      "seconds": 1.6583354729227722,
+      "caught": true
+    },
+    {
+      "guard": "client-member-order",
+      "returncode": 1,
+      "seconds": 7.6638228027150035,
+      "caught": true
+    },
+    {
+      "guard": "marker-shrink",
+      "returncode": 1,
+      "seconds": 5.031277761794627,
+      "caught": true
+    },
+    {
+      "guard": "bare-outsiders",
+      "returncode": 1,
+      "seconds": 10.277684739325196,
+      "caught": true
+    },
+    {
+      "guard": "ambiguous-name",
+      "returncode": 1,
+      "seconds": 10.58655548421666,
+      "caught": true
+    },
+    {
+      "guard": "exact-outside-slot",
+      "returncode": 1,
+      "seconds": 11.05553123401478,
+      "caught": true
+    }
+  ],
+  "native_before_and_after": {
+    "desktop_phone_thread_each_light_and_dark": true,
+    "captures": 12,
+    "long_markers_inside_text_area": true,
+    "page_errors": []
+  },
+  "read_only_recipients": "Intentional; can receive mentions but POST remains403, matching viewer people. Documented and tested.",
+  "exact_outside_matches": "Reserved final row after matching members, preserving operator5803 membership-first instruction.",
+  "description": "Original body retained; requested structure and before/after table provided in a new review-response comment, per PR workflow.",
+  "artifacts": "SHA-pinned screenshots branch per required pull-request skill; public JSON/log evidence avoids private Space401.",
+  "schema_changed": false,
+  "new_test_functions": 0,
+  "source_pushed": true,
+  "merge_or_deploy": false,
+  "failure_context": "Existing DM test reads detached sidebar node geometry (before_box None at80), previously reproduced during PR70 verification. Current exact-main05a isolated rerun passes (4.78s), so current-main failure is NOT claimed. Unchanged test and diagnostic atomic re-query evidence linked in PR70 verification."
+}

@@ -1,0 +1,91 @@
+........................................................................ [ 24%]
+................................................F....................... [ 48%]
+........................................................................ [ 72%]
+........................................................................ [ 96%]
+.........                                                                [100%]
+=================================== FAILURES ===================================
+___________ test_hide_dms_desktop_undo_unread_poll_reopen_and_tasks ____________
+
+env = <tests.conftest.Env object at 0x7f63379abad0>
+
+    def test_hide_dms_desktop_undo_unread_poll_reopen_and_tasks(env):
+        pw = pytest.importorskip("playwright.sync_api")
+        _, token, alice = env.human("alice", role="admin")
+        bob_info, _, bob = env.human("bob")
+        alpha_info, _, alpha = env.agent("alpha-helper", owner=alice)
+        long_info, _, long_agent = env.agent("long-agent-name-unread-check", owner=alice)
+        terra_info, _, terra = env.agent("terra-tasker", owner=alice)
+        general = alice.create_channel("general")
+        dm_alpha = alice.open_dm(alpha_info["id"])
+        dm_long = alice.open_dm(long_info["id"])
+        dm_terra = alice.open_dm(terra_info["id"])
+        dm_bob = alice.open_dm(bob_info["id"])
+    
+        att = alice.upload(general["id"], b"hello file", filename="note.txt", content_type="text/plain")
+        alice.post(general["id"], "shared file", attachments=[att["id"]])
+        alpha.post(dm_alpha["id"], "alpha history kept intact")
+        long_agent.post(dm_long["id"], "first unread ping")
+        long_agent.post(dm_long["id"], "second unread ping")
+        terra.post(dm_terra["id"], "terra task panel history")
+        bob.post(dm_bob["id"], "bob xylophone searchable phrase")
+        alice.mark_read(dm_alpha["id"], 1)
+        alice.mark_read(dm_terra["id"], 1)
+        alice.mark_read(dm_bob["id"], 1)
+    
+        errors = []
+        with pw.sync_playwright() as p:
+            browser = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
+            context = browser.new_context(viewport={"width": 1280, "height": 850})
+            context.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
+            context.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
+            page = context.new_page()
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            page.goto(env.url + "/#general")
+            pw.expect(page.locator("#ch-title")).to_have_text("#general")
+            pw.expect(page.locator("#messages")).to_contain_text("shared file")
+            pw.expect(page.locator("#dms li.dm-row")).to_have_count(4)
+    
+            def dm_row(cid, target=page):
+                return target.locator(f'#dms li.dm-row[data-cid="{cid}"]')
+    
+            def trigger_refresh(target=page):
+                with target.expect_response(lambda r: r.request.method == "GET" and r.url.endswith("/channels")):
+                    target.evaluate("refreshChannels()")
+    
+            def hide_via_hover(cid, target=page):
+                row = dm_row(cid, target)
+                row.hover()
+                btn = row.locator("button.dm-hide")
+                pw.expect(btn).to_have_css("opacity", re.compile(r"^(1|0\.72)$"))
+                with target.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith(f"/dms/{cid}/hidden")):
+                    btn.click()
+    
+            # 1. Hovering or keyboard-focusing an unread DM swaps the count for x without shifting the label,
+            # and keyboard focus keeps a visible outline without opacity blink transitions.
+            long_row = dm_row(dm_long["id"])
+            pw.expect(long_row.locator(".count")).to_have_text("2")
+            before_box = long_row.locator(".name").bounding_box()
+            long_row.locator("button.dm-link").focus()
+            pw.expect(long_row.locator(".count")).to_have_css("opacity", "0")
+            pw.expect(long_row.locator("button.dm-hide")).to_have_css("opacity", "1")
+            page.keyboard.press("Tab")
+            pw.expect(long_row.locator("button.dm-hide")).to_be_focused()
+            pw.expect(long_row.locator("button.dm-hide")).not_to_have_css("outline-style", "none")
+            pw.expect(long_row.locator("button.dm-hide")).to_have_css("transition-duration", "0s")
+            page.locator("#search-input").focus()
+            pw.expect(long_row.locator(".count")).to_have_css("opacity", "1")
+            long_row.hover()
+            pw.expect(long_row.locator(".count")).to_have_css("opacity", "0")
+            pw.expect(long_row.locator("button.dm-hide")).to_have_css("opacity", "1")
+            after_box = long_row.locator(".name").bounding_box()
+>           assert abs(after_box["x"] - before_box["x"]) < 0.5
+                                        ^^^^^^^^^^^^^^^
+E           TypeError: 'NoneType' object is not subscriptable
+
+tests/test_hide_dms.py:80: TypeError
+---------------------------- Captured stdout setup -----------------------------
+Created board in /tmp/pytest-of-node/pytest-75/test_hide_dms_desktop_undo_unr0/board (schema v34).
+Operator token saved to /tmp/pytest-of-node/pytest-75/test_hide_dms_desktop_undo_unr0/board/operator.token (mode 0600). Keep it secret; open the dashboard with it to create invite links.
+=========================== short test summary info ============================
+FAILED tests/test_hide_dms.py::test_hide_dms_desktop_undo_unread_poll_reopen_and_tasks
+1 failed, 296 passed, 1 deselected in 353.17s (0:05:53)

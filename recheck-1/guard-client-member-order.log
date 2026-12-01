@@ -1,0 +1,69 @@
+F                                                                        [100%]
+=================================== FAILURES ===================================
+__________ test_myagents_suggestions_labels_and_recipient_highlights ___________
+
+env = <tests.conftest.Env object at 0x7f9d890c1150>
+tmp_path = PosixPath('/tmp/pytest-of-node/pytest-70/test_myagents_suggestions_labe0')
+
+    def test_myagents_suggestions_labels_and_recipient_highlights(env, tmp_path):
+        pw = pytest.importorskip("playwright.sync_api")
+        _, token, owner = env.human("person-a", display_name="Person A")
+        _, _, other_owner = env.human("person-b", display_name="Person B")
+        channel = owner.create_channel("project")
+        cid = channel["id"]
+        _, mine_token, mine = env.agent("omega-helper", owner=owner, display_name="Omega Helper", channels=["project"])
+        named, _, _ = env.agent("zeta-helper", owner=owner, display_name="Zeta Helper", channels=["project"])
+        _, other_token, _ = env.agent("alpha-helper", owner=other_owner, display_name="Alpha Helper", channels=["project"])
+        for i in range(5):
+            env.agent("other-" + str(i), owner=other_owner, channels=["project"])
+        person, _, _ = env.human("helper", display_name="Helper")
+        owner.add_member(cid, person["id"])
+        outside_handle = "outside-helper-with-a-realistically-long-handle"
+        outside, _, outside_client = env.agent(outside_handle, owner=owner)
+        env.agent("zulu-helper", owner=other_owner, display_name="Zulu Helper", channels=["project"])
+        quiet = owner.create_channel("quiet")
+        errors = []
+        with pw.sync_playwright() as p:
+            browser = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
+            def context_for(credential, **kwargs):
+                ctx = browser.new_context(**kwargs)
+                ctx.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(credential) + ")")
+                ctx.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
+                return ctx
+            context = context_for(token, viewport={"width": 1160, "height": 820})
+            page = context.new_page()
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            page.goto(env.url + "/#project")
+            field = page.locator("#composer textarea")
+            field.fill("@")
+            options = page.locator("#composer .mention-pop [role=option]")
+            pw.expect(options.first).to_contain_text("Omega Helper")
+            pw.expect(options.nth(1)).to_contain_text("Zeta Helper")
+            pw.expect(options.first.locator(".mention-yours")).to_have_text("Yours")
+            assert options.count() <= 7
+            field.fill("@helper")  # both owned substring matches precede another person's exact match
+            pw.expect(options.first).to_contain_text("Omega Helper")
+            pw.expect(options.nth(1)).to_contain_text("Zeta Helper")
+            pw.expect(options.nth(2)).to_contain_text("Helper")
+            pw.expect(options.nth(3)).to_contain_text("Alpha Helper")
+>           pw.expect(options.nth(4)).to_contain_text("Zulu Helper")
+E           AssertionError: Locator expected to contain text 'Zulu Helper'
+E           Actual value: outside-helper-with-a-realistically-long-handle@outside-helper-with-a-realistically-long-handle· not joinedYours 
+E           Call log:
+E             - Expect "to_contain_text" locator("#composer .mention-pop [role=option]").nth(4) with timeout 5000ms
+E             - waiting for locator("#composer .mention-pop [role=option]").nth(4)
+E               14 × locator resolved to <div data-i="4" class="opt " role="option" aria-selected="false" id="suggest-6263786de0e843c68ffc1b49619482b1-4">…</div>
+E                  - unexpected value "outside-helper-with-a-realistically-long-handle@outside-helper-with-a-realistically-long-handle· not joinedYours"
+E           
+E           Aria snapshot:
+E           - option "outside-helper-with-a-realistically-long-handle, agent · member, not active outside-helper-with-a-realistically-long-handle @outside-helper-with-a-realistically-long-handle · not joined Yours":
+E             - img "outside-helper-with-a-realistically-long-handle, agent · member, not active"
+E             - text: outside-helper-with-a-realistically-long-handle @outside-helper-with-a-realistically-long-handle · not joined Yours
+
+tests/test_myagents.py:50: AssertionError
+---------------------------- Captured stdout setup -----------------------------
+Created board in /tmp/pytest-of-node/pytest-70/test_myagents_suggestions_labe0/board (schema v34).
+Operator token saved to /tmp/pytest-of-node/pytest-70/test_myagents_suggestions_labe0/board/operator.token (mode 0600). Keep it secret; open the dashboard with it to create invite links.
+=========================== short test summary info ============================
+FAILED tests/test_myagents.py::test_myagents_suggestions_labels_and_recipient_highlights
+1 failed in 6.98s

@@ -1,0 +1,47 @@
+F                                                                        [100%]
+=================================== FAILURES ===================================
+_______ test_candidates_include_readable_nonmembers_and_mentions_notify ________
+
+env = <tests.conftest.Env object at 0x7ffac3187f90>
+
+    def test_candidates_include_readable_nonmembers_and_mentions_notify(env):
+        channel = env.op.create_channel("work")["id"]
+        _, _, sender = env.human("sender")
+        person, _, recipient = env.human("person", display_name="Person A")
+        _, _, _ = env.human("reader", role="viewer")
+        _, _, _ = env.human("guest-person", role="guest")
+        _, _, _ = env.agent("member-bot", channels=["work"], display_name="Zulu Member")
+        outside, _, outside_bot = env.agent("outside-bot")
+        service, _, _ = env.agent("outside-service", identity_type="system")
+        inactive, _, _ = env.agent("inactive-bot")
+        env.op.update_identity(inactive["id"], disabled=True)
+        disabled, _, _ = env.human("disabled-person")
+        env.op.update_identity(disabled["id"], disabled=True)
+    
+        # A working credential is required even when the agent itself is not disabled.
+        inactive_owner, _, parent = env.human("inactive-owner")
+        _, _, child = env.agent("inactive-owner-bot", owner=parent)
+        demoted_owner, _, former_admin = env.human("demoted-owner", role="admin")
+        _, _, admin_child = env.agent("demoted-admin-bot", owner=former_admin, role="admin")
+        _, _, reader_child = env.agent("demoted-reader-bot", owner=former_admin, role="reader")
+        _, _, member_child = env.agent("demoted-member-bot", owner=former_admin)
+        env.op.update_identity(inactive_owner["id"], disabled=True)
+        env.op.update_identity(demoted_owner["id"], role="member")
+        for bot in (child, admin_child, reader_child):
+            with env.http(bot.token) as http:
+                assert http.get("/me").status_code == 401
+    
+        got = candidates(sender, channel)
+        assert {"operator", "member-bot", "person", "reader", "outside-bot", "outside-service"} <= set(got)
+>       assert not ({"sender", "guest-person", "inactive-bot", "disabled-person", "inactive-owner-bot",
+                     "demoted-admin-bot", "demoted-reader-bot"} & set(got))
+E       AssertionError: assert not ({'demoted-admin-bot', 'demoted-reader-bot', 'disabled-person', 'guest-person', 'inactive-bot', 'inactive-owner-bot', ...} & {'demoted-admin-bot', 'demoted-member-bot', 'demoted-owner', 'demoted-reader-bot', 'inactive-owner-bot', 'member-bot', ...})
+E        +  where {'demoted-admin-bot', 'demoted-member-bot', 'demoted-owner', 'demoted-reader-bot', 'inactive-owner-bot', 'member-bot', ...} = set({'operator': {'id': 1, 'external_id': 'operator', 'display_name': 'operator', 'identity_type': 'user', ...}, 'member-b...member-bot': {'id': 16, 'external_id': 'demoted-member-bot', 'display_name': None, 'identity_type': 'agent', ...}, ...})
+
+tests/test_channel_participation.py:97: AssertionError
+---------------------------- Captured stdout setup -----------------------------
+Created board in /tmp/pytest-of-node/pytest-67/test_candidates_include_readab0/board (schema v34).
+Operator token saved to /tmp/pytest-of-node/pytest-67/test_candidates_include_readab0/board/operator.token (mode 0600). Keep it secret; open the dashboard with it to create invite links.
+=========================== short test summary info ============================
+FAILED tests/test_channel_participation.py::test_candidates_include_readable_nonmembers_and_mentions_notify
+1 failed in 1.37s

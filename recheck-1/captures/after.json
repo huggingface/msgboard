@@ -1,0 +1,139 @@
+{
+  "mode": "after",
+  "source": "402af13",
+  "captures": [
+    {
+      "file": "after-light-desktop.png",
+      "theme": "light",
+      "view": "desktop",
+      "names": [
+        "Zeta Helper",
+        "Omega Helper",
+        "Alpha Helper",
+        "Beta Helper"
+      ],
+      "marker_bounds": [
+        {
+          "width": 79.484375,
+          "inside": true
+        },
+        {
+          "width": 79.484375,
+          "inside": true
+        }
+      ],
+      "background": "rgb(255, 255, 255)"
+    },
+    {
+      "file": "after-light-phone.png",
+      "theme": "light",
+      "view": "phone",
+      "names": [
+        "Zeta Helper",
+        "Omega Helper",
+        "Alpha Helper",
+        "Beta Helper"
+      ],
+      "marker_bounds": [
+        {
+          "width": 79.484375,
+          "inside": true
+        },
+        {
+          "width": 79.484375,
+          "inside": true
+        }
+      ],
+      "background": "rgb(255, 255, 255)"
+    },
+    {
+      "file": "after-light-thread.png",
+      "theme": "light",
+      "view": "thread",
+      "names": [
+        "Zeta Helper",
+        "Omega Helper",
+        "Alpha Helper",
+        "Beta Helper"
+      ],
+      "marker_bounds": [
+        {
+          "width": 79.484375,
+          "inside": true
+        },
+        {
+          "width": 79.484375,
+          "inside": true
+        }
+      ],
+      "background": "rgb(255, 255, 255)"
+    },
+    {
+      "file": "after-dark-desktop.png",
+      "theme": "dark",
+      "view": "desktop",
+      "names": [
+        "Zeta Helper",
+        "Omega Helper",
+        "Alpha Helper",
+        "Beta Helper"
+      ],
+      "marker_bounds": [
+        {
+          "width": 79.484375,
+          "inside": true
+        },
+        {
+          "width": 79.484375,
+          "inside": true
+        }
+      ],
+      "background": "rgb(17, 17, 16)"
+    },
+    {
+      "file": "after-dark-phone.png",
+      "theme": "dark",
+      "view": "phone",
+      "names": [
+        "Zeta Helper",
+        "Omega Helper",
+        "Alpha Helper",
+        "Beta Helper"
+      ],
+      "marker_bounds": [
+        {
+          "width": 79.484375,
+          "inside": true
+        },
+        {
+          "width": 79.484375,
+          "inside": true
+        }
+      ],
+      "background": "rgb(17, 17, 16)"
+    },
+    {
+      "file": "after-dark-thread.png",
+      "theme": "dark",
+      "view": "thread",
+      "names": [
+        "Zeta Helper",
+        "Omega Helper",
+        "Alpha Helper",
+        "Beta Helper"
+      ],
+      "marker_bounds": [
+        {
+          "width": 79.484375,
+          "inside": true
+        },
+        {
+          "width": 79.484375,
+          "inside": true
+        }
+      ],
+      "background": "rgb(17, 17, 16)"
+    }
+  ],
+  "page_errors": []
+}

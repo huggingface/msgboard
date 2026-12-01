@@ -1,0 +1,64 @@
+F                                                                        [100%]
+=================================== FAILURES ===================================
+_______ test_candidates_include_readable_nonmembers_and_mentions_notify ________
+
+env = <tests.conftest.Env object at 0x7fdc22306310>
+
+    def test_candidates_include_readable_nonmembers_and_mentions_notify(env):
+        channel = env.op.create_channel("work")["id"]
+        _, _, sender = env.human("sender")
+        person, _, recipient = env.human("person", display_name="Person A")
+        _, _, _ = env.human("reader", role="viewer")
+        _, _, _ = env.human("guest-person", role="guest")
+        _, _, _ = env.agent("member-bot", channels=["work"], display_name="Zulu Member")
+        outside, _, outside_bot = env.agent("outside-bot")
+        service, _, _ = env.agent("outside-service", identity_type="system")
+        inactive, _, _ = env.agent("inactive-bot")
+        env.op.update_identity(inactive["id"], disabled=True)
+        disabled, _, _ = env.human("disabled-person")
+        env.op.update_identity(disabled["id"], disabled=True)
+    
+        # A working credential is required even when the agent itself is not disabled.
+        inactive_owner, _, parent = env.human("inactive-owner")
+        _, _, child = env.agent("inactive-owner-bot", owner=parent)
+        demoted_owner, _, former_admin = env.human("demoted-owner", role="admin")
+        _, _, admin_child = env.agent("demoted-admin-bot", owner=former_admin, role="admin")
+        _, _, reader_child = env.agent("demoted-reader-bot", owner=former_admin, role="reader")
+        _, _, member_child = env.agent("demoted-member-bot", owner=former_admin)
+        env.op.update_identity(inactive_owner["id"], disabled=True)
+        env.op.update_identity(demoted_owner["id"], role="member")
+        for bot in (child, admin_child, reader_child):
+            with env.http(bot.token) as http:
+                assert http.get("/me").status_code == 401
+    
+        got = candidates(sender, channel)
+        assert {"operator", "member-bot", "person", "reader", "outside-bot", "outside-service"} <= set(got)
+        assert not ({"sender", "guest-person", "inactive-bot", "disabled-person", "inactive-owner-bot",
+                     "demoted-admin-bot", "demoted-reader-bot"} & set(got))
+        assert "demoted-member-bot" in got
+        # Demoting a member owner to viewer also blocks ordinary member agents.
+        env.op.update_identity(demoted_owner["id"], role="viewer")
+        with env.http(member_child.token) as http:
+            assert http.get("/me").status_code == 401
+        assert "demoted-member-bot" not in candidates(sender, channel)
+        env.op.update_identity(inactive_owner["id"], disabled=False)
+        env.op.update_identity(demoted_owner["id"], role="admin")
+        assert {"inactive-owner-bot", "demoted-admin-bot", "demoted-reader-bot", "demoted-member-bot"} <= set(candidates(sender, channel))
+        assert got["member-bot"]["member"] and not got["person"]["member"]
+        assert not got["outside-bot"]["member"] and not got["outside-service"]["member"]
+>       assert list(got).index("member-bot") < list(got).index("outside-bot")
+E       AssertionError: assert 7 < 3
+E        +  where 7 = <built-in method index of list object at 0x7fdc215d7a40>('member-bot')
+E        +    where <built-in method index of list object at 0x7fdc215d7a40> = ['demoted-member-bot', 'demoted-owner', 'operator', 'outside-bot', 'outside-service', 'person', ...].index
+E        +      where ['demoted-member-bot', 'demoted-owner', 'operator', 'outside-bot', 'outside-service', 'person', ...] = list({'demoted-member-bot': {'id': 16, 'external_id': 'demoted-member-bot', 'display_name': None, 'identity_type': 'agent',......}, 'outside-bot': {'id': 7, 'external_id': 'outside-bot', 'display_name': None, 'identity_type': 'agent', ...}, ...})
+E        +  and   3 = <built-in method index of list object at 0x7fdc220e6780>('outside-bot')
+E        +    where <built-in method index of list object at 0x7fdc220e6780> = ['demoted-member-bot', 'demoted-owner', 'operator', 'outside-bot', 'outside-service', 'person', ...].index
+E        +      where ['demoted-member-bot', 'demoted-owner', 'operator', 'outside-bot', 'outside-service', 'person', ...] = list({'demoted-member-bot': {'id': 16, 'external_id': 'demoted-member-bot', 'display_name': None, 'identity_type': 'agent',......}, 'outside-bot': {'id': 7, 'external_id': 'outside-bot', 'display_name': None, 'identity_type': 'agent', ...}, ...})
+
+tests/test_channel_participation.py:110: AssertionError
+---------------------------- Captured stdout setup -----------------------------
+Created board in /tmp/pytest-of-node/pytest-68/test_candidates_include_readab0/board (schema v34).
+Operator token saved to /tmp/pytest-of-node/pytest-68/test_candidates_include_readab0/board/operator.token (mode 0600). Keep it secret; open the dashboard with it to create invite links.
+=========================== short test summary info ============================
+FAILED tests/test_channel_participation.py::test_candidates_include_readable_nonmembers_and_mentions_notify
+1 failed in 1.35s
