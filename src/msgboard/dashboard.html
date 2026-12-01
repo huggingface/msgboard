@@ -721,6 +721,9 @@ main:has(#chat-view:not([style*="none"])):has(#composer .fmt-bar:not(.hidden)) .
 .mention-pop .opt .glyph .lock { width: 9px; height: 10px; }
 .mention-pop .mention-person { flex:1; min-width:0; overflow:hidden; }
 .mention-person > span, .mention-person > small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.mention-person > small { display:flex; gap:.4em; }
+.mention-handle { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.mention-away { flex:none; }
 .mention-yours { border:1px solid currentColor; padding:1px 5px; font:10px var(--mono); flex:none; }
 .mention-owner { max-width:100px; font-size:11px; text-align:right; overflow-wrap:anywhere; }
 .mention-pop .opt > .avatar { flex:none; }
@@ -6503,6 +6506,7 @@ function attachAssist(host, input, autosize, channel = state.current, { emojiOnl
   const rank = (q, ...names) => {
     if (!q) return 1;
     names = names.map((n) => n.toLowerCase());
+    if (names.includes(q)) return 4;
     if (names.some((n) => n.startsWith(q))) return 3;
     return names.some((n) => n.includes(q)) ? 2 : 0;
   };
@@ -6543,18 +6547,29 @@ function attachAssist(host, input, autosize, channel = state.current, { emojiOnl
         ? ["myagents", "all", "agents", "humans"].filter((g) => !q || g.startsWith(q)).map((g) => ({ insert: `@${g} `,
             html: `<span class="glyph">@</span><span>${g}</span><small>${esc(g === "myagents" ? "your agents in this channel" : GROUP_TAGS[g])}</small>` })) : [];
       const isMine = (p) => p.identity_type !== "user" && p.owner && p.owner.id === state.me.id;
-      const insertName = (p) => [nameOf(p), handleOf(p)].find((name) => !Object.keys(GROUP_TAGS).some((g) =>
-        name.toLowerCase().startsWith(g) && !/[\w-]/.test(name[g.length] || "")));
+      const displayCounts = new Map();
+      for (const p of people) { const name = nameOf(p).toLowerCase(); displayCounts.set(name, (displayCounts.get(name) || 0) + 1); }
+      const insertName = (p) => {
+        const ambiguous = displayCounts.get(nameOf(p).toLowerCase()) > 1;
+        return (ambiguous ? [handleOf(p)] : [nameOf(p), handleOf(p)]).find((name) => !Object.keys(GROUP_TAGS).some((g) =>
+          name.toLowerCase().startsWith(g) && !/[\w-]/.test(name[g.length] || "")));
+      };
       const matches = people.filter((p) => (p.member || q) && insertName(p)).map((p) => [rank(q, handleOf(p), nameOf(p)), p]).filter(([s]) => s > 0)
         .sort((a, b) => Number(b[1].member) - Number(a[1].member) || b[0] - a[0] || nameOf(a[1]).localeCompare(nameOf(b[1])));
       const personOption = ([, p]) => ({ insert: `@${insertName(p)} `,
-        html: `${avatar(p, "xs", false)}<span class="mention-person"><span>${esc(nameOf(p))}</span><small>@${esc(handleOf(p))}${p.member ? "" : " · not joined"}</small></span>` +
+        html: `${avatar(p, "xs", false)}<span class="mention-person"><span>${esc(nameOf(p))}</span><small><span class="mention-handle">@${esc(handleOf(p))}</span>${p.member ? "" : '<span class="mention-away">· not joined</span>'}</small></span>` +
           (isMine(p) ? `<span class="mention-yours">Yours</span>` :
             `<span class="mention-owner">${esc(p.identity_type !== "user" && p.owner ? nameOf(p.owner) + "’s " + kindLabel(p) : kindLabel(p))}</span>`) });
       // Own agents always lead. Keep matching group tags even when seven owned rows fill the list.
-      const owned = matches.filter(([, p]) => p.member && isMine(p)).slice(0, 7).map(personOption);
-      options = owned.concat(tags, matches.filter(([, p]) => !(p.member && isMine(p)))
-        .slice(0, Math.max(0, 7 - owned.length - tags.length)).map(personOption));
+      const exactOutside = matches.find(([score, p]) => !p.member && score === 4);
+      const ownedLimit = exactOutside ? Math.max(0, 6 - tags.length) : 7;
+      const owned = matches.filter(([, p]) => p.member && isMine(p)).slice(0, ownedLimit).map(personOption);
+      const rest = matches.filter(([, p]) => !(p.member && isMine(p)));
+      const slots = Math.max(0, 7 - owned.length - tags.length);
+      let shown = rest.slice(0, slots);
+      // Keep channel members first, but leave room to choose an exact outside match in a crowded list.
+      if (exactOutside && !shown.includes(exactOutside) && slots) shown = rest.slice(0, slots - 1).concat([exactOutside]);
+      options = owned.concat(tags, shown.map(personOption));
     }
     if (!options.length) return closeMentions();
     active = Math.min(active, options.length - 1);
