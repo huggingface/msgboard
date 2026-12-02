@@ -1,6 +1,6 @@
 {
-  "source_head": "f83db0f66a20e3bd43793704f9291dc85726d454",
-  "base_main": "c1ba9e0",
+  "source_head": "61b27f9decea9a73c952f194fbe230ff436d0ef9",
+  "base_main": "65bc8db",
   "schema": "34 -> 35",
   "new_behavior_tests": 4,
   "full_suite": {
@@ -8,7 +8,7 @@
     "deselected_live": 1,
     "seconds": 390.89,
     "wall_seconds": 391.84,
-    "scope": "Integrated implementation including current main themes; before the final CSS-label, unchanged-refresh and optional-nit follow-ups, whose affected checks were rerun separately."
+    "scope": "Initial #77 implementation with main c1ba9e0 (#74); before the CSS-label, refresh, review nits and current #78/overview-unpin follow-ups. Affected follow-up checks are reported separately."
   },
   "integration_checks": "13 passed in 18.11 s",
   "final_ui_follow_up": "2 browser tests passed in 6.60 s; light/dark label check fails before the CSS fix (2.38 s).",
@@ -31,15 +31,23 @@
     "Delayed subscription and saved-list responses",
     "External root deletion and mobile collection/pane return"
   ],
-  "review": "No blockers or open findings; Orange approves the final head for merge.",
+  "review": "Orange approves final head 61b27f9; no open findings.",
   "merge": "Not merged.",
   "deployment": "Not deployed.",
   "review_follow_up": "Unchanged refresh preserves menu and keyboard focus. Existing browser test fails before fix (7.83 s); 4 affected browser tests pass after fix (11.25 s).",
   "final_review_nits": "4 Threads tests passed in 8.13 s. Unread-badge visibility guard fails with private unread count 2 instead of 1 when removed (0.84 s); explicit null channel fallback added. No new test case.",
-  "independent_review": {
+  "overview_follow_up": "14 affected checks passed in 26.24 s. Existing tests extended for dividers, keyboard and phone unpin, preserving the open pane/draft/bell, cross-channel destinations, and focus. No new test case.",
+  "prior_independent_review": {
     "url": "https://github.com/huggingface/msgboard/pull/77#issuecomment-7345051258",
     "source_head": "f83db0f66a20e3bd43793704f9291dc85726d454",
     "summary": "No blockers or open findings; Orange approves the final head for merge.",
     "validation": "Orange: 304 passed and one known baseline phone-swipe failure on the initial review head; final-head 4 Threads tests passed in 8.31 s. Real refresh checks passed, and removing the unread badge visibility guard fails the existing test. Full suite was not repeated for the small final follow-ups."
+  },
+  "overview_stale_pin_guard": "Both browser tests passed in 7.11 s; replacing forced Unpin with a toggle fails the existing race test (7.15 s). Tests-only final commit.",
+  "independent_review": {
+    "url": "https://github.com/huggingface/msgboard/pull/77#issuecomment-7345051258",
+    "source_head": "61b27f9decea9a73c952f194fbe230ff436d0ef9",
+    "summary": "Orange approves final head 61b27f9; no open findings.",
+    "validation": "Orange: 5 pin/theme checks passed on b868b6a; final tests-only 61b27f9 passed both browser tests in 7.73 s; the toggle mutation now fails. No full-suite repeat for this UI follow-up."
   }
 }
