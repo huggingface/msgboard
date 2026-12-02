@@ -1,0 +1,37 @@
+{
+  "source_head": "29421ecf84e51bd40638485de64b92b8cdcb2a72",
+  "base_main": "c1ba9e0",
+  "schema": "34 -> 35",
+  "new_behavior_tests": 4,
+  "full_suite": {
+    "passed": 305,
+    "deselected_live": 1,
+    "seconds": 390.89,
+    "wall_seconds": 391.84,
+    "scope": "Integrated implementation including current main themes; before the final CSS-only sort-label follow-up."
+  },
+  "integration_checks": "13 passed in 18.11 s",
+  "final_ui_follow_up": "2 browser tests passed in 6.60 s; light/dark label check fails before the CSS fix (2.38 s).",
+  "lint": {
+    "head_findings": 15,
+    "unchanged_main_findings": 15,
+    "new_findings": 0,
+    "baseline": "c1ba9e0",
+    "new_test_files": "pass"
+  },
+  "source_and_test_checks": [
+    "Personal visibility and isolation",
+    "Read-only access and archived-readable pin semantics",
+    "Stable bounded pages and lightweight badge summary",
+    "Pin/subscription independence and unread thread positions",
+    "Real v34 -> v35 migration and restart persistence",
+    "Original Markdown posts, Channel/Last reply sorting, equal pin/bell widths",
+    "Normal side pane, draft retention and correct reply destination",
+    "Actions on another saved channel",
+    "Delayed subscription and saved-list responses",
+    "External root deletion and mobile collection/pane return"
+  ],
+  "review": "Orange requested by operator; pending.",
+  "merge": "Not merged.",
+  "deployment": "Not deployed."
+}
