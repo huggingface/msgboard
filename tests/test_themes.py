@@ -58,8 +58,31 @@ def test_themes_restyle_the_board_and_follow_the_account(env):
         assert http.get("/me").json()["prefs"] == {"theme": "swiss"}
         open_thread()
         pw.expect(page.locator("#messages .msg .body").first).to_have_css("font-size", "14.5px")
-        assert box("#messages .msg .body")["width"] < 700            # no longer the full width of the channel
+        full = box("#messages .msg .body")["width"]                  # by default the text uses the full width
         pw.expect(page.locator("#messages .msg .body a").first).to_have_css("color", "rgb(20, 20, 19)")
+
+        # "Limit line length" caps the text column, and the hover bar sits at the end of that column
+        page.goto(env.url + "/#settings")
+        with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/me/prefs")):
+            page.locator("#line-limit").check()
+        pw.expect(html).to_have_attribute("data-line-limit", "")
+        assert http.get("/me").json()["prefs"] == {"theme": "swiss", "line_limit": True}
+        page.goto(env.url + "/#theme-checks")
+        row = page.locator("#messages .msg").first
+        pw.expect(row).to_be_visible()
+        page.set_viewport_size({"width": 1800, "height": 900})                 # room to spare beside the column
+        text = row.locator("> .content").bounding_box()
+        assert text["width"] < full and text["width"] < 900, text
+        row.hover()
+        bar = row.locator("> .actions")
+        pw.expect(bar).to_have_css("opacity", "1")
+        assert abs(bar.bounding_box()["x"] + bar.bounding_box()["width"] - (text["x"] + text["width"])) < 2
+        page.set_viewport_size({"width": 1440, "height": 900})
+        page.goto(env.url + "/#settings")
+        with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/me/prefs")):
+            page.locator("#line-limit").uncheck()
+        assert html.get_attribute("data-line-limit") is None
+        assert http.get("/me").json()["prefs"] == {"theme": "swiss"}
 
         # a colour is kept per theme; picking a theme's default colour clears it again
         page.goto(env.url + "/#settings")
