@@ -49,6 +49,8 @@ def test_saved_threads_original_messages_side_pane_and_cross_channel_actions(env
         pw.expect(page).to_have_url(env.url + "/#threads/")
         roots = page.locator("#messages .msg")
         pw.expect(roots).to_have_count(3)
+        pw.expect(page.locator("#messages .threads-unpin")).to_have_count(3)
+        assert page.locator(".threads-item").evaluate_all("items=>items.every(e=>getComputedStyle(e).borderBottomWidth==='1px')")
         pw.expect(page.locator(f'#messages [data-mid="{a["id"]}"] strong')).to_have_text("First original post")
         assert [int(i) for i in roots.evaluate_all("rows=>rows.map(r=>r.dataset.mid)")] == [z["id"], a["id"], own["id"]]
         active_sort = page.locator('[data-threads-sort="recent"]')
@@ -111,6 +113,30 @@ def test_saved_threads_original_messages_side_pane_and_cross_channel_actions(env
         pw.expect(first_own).to_contain_text("Edited in the other channel")
         assert ana.read(alpha["id"])["messages"][1]["body"] == "Edited in the other channel"
         page.screenshot(path=str(tmp_path / "threads-selected.png"))
+        # The overview removes its own selected item without closing the conversation or touching the bell/draft.
+        open_thread(a)
+        field.fill("Keep this draft while unpinning")
+        subscribed = bell.get_attribute("aria-pressed")
+        overview_unpin = page.locator(f'.threads-unpin[data-personal-thread-pin="{a["id"]}"]')
+        overview_unpin.focus()
+        overview_unpin.press("Enter")
+        pw.expect(roots).to_have_count(2)
+        pw.expect(page.locator(f'#panel-scroll .msg[data-mid="{a["id"]}"]')).to_be_visible()
+        pw.expect(field).to_have_value("Keep this draft while unpinning")
+        pw.expect(pin).to_have_attribute("aria-pressed", "false")
+        pw.expect(bell).to_have_attribute("aria-pressed", subscribed)
+        pw.expect(page.locator(".threads-unpin").first).to_be_focused()
+        assert not ana.thread_subscription(alpha["id"], a["id"])["pinned"]
+        pin.click()
+        pw.expect(roots).to_have_count(3)
+        # Unpinning the other channel must use that item's channel, and keep this pane and its draft.
+        page.locator(f'.threads-unpin[data-personal-thread-pin="{z["id"]}"]').click()
+        pw.expect(roots).to_have_count(2)
+        pw.expect(field).to_have_value("Keep this draft while unpinning")
+        assert not ana.thread_subscription(zulu["id"], z["id"])["pinned"]
+        ana.pin_thread(zulu["id"], z["id"])
+        page.evaluate("window.dispatchEvent(new Event('focus'))")
+        pw.expect(roots).to_have_count(3)
         page.locator("#panel-close").click()
         # Another device's unpin is reflected on focus, without changing subscriptions.
         ana.pin_thread(alpha["id"], own["id"], False)
@@ -134,6 +160,13 @@ def test_saved_threads_original_messages_side_pane_and_cross_channel_actions(env
         _serve_pinned_cdn(mobile)
         mobile.on("pageerror", lambda e: errors.append(str(e)))
         mobile.goto(env.url + "/#threads/")
+        pw.expect(mobile.locator("#messages .msg")).to_have_count(2)
+        mobile.screenshot(path=str(tmp_path / "threads-phone-overview.png"))
+        mobile.locator(f'.threads-unpin[data-personal-thread-pin="{z["id"]}"]').tap()
+        pw.expect(mobile.locator("#messages .msg")).to_have_count(1)
+        assert not ana.thread_subscription(zulu["id"], z["id"])["pinned"]
+        ana.pin_thread(zulu["id"], z["id"])
+        mobile.evaluate("window.dispatchEvent(new Event('focus'))")
         pw.expect(mobile.locator("#messages .msg")).to_have_count(2)
         mobile.locator(f'#messages .replies[data-thread="{a["id"]}"]').tap()
         pw.expect(mobile.locator("#panel")).to_be_visible()

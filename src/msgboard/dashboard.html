@@ -1174,6 +1174,12 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 .threads-group { padding: 16px 24px 6px; }
 .threads-channel { color: var(--ink-3); font: 10px var(--mono); margin-left: 8px; }
 .threads-footer { padding: 16px 24px; text-align: right; }
+.threads-item { display: grid; grid-template-columns: minmax(0, 1fr) 27px; gap: 8px; padding: 0 24px 12px 0; border-bottom: 1px solid var(--rule); }
+.threads-item > .msg { padding-right: 0; }
+.threads-unpin { align-self: start; width: 27px; height: 27px; padding: 5px; margin-top: 10px; border: 1px solid var(--rule-2); background: var(--ink); color: var(--bg); display: grid; place-items: center; }
+.threads-unpin svg { width: 16px; height: 16px; fill: currentColor; stroke: currentColor; stroke-width: 1.2; }
+.threads-unpin:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+@media (max-width: 720px) { .threads-item { padding-right: 16px; } }
 .subscription-toggle { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .subscription-toggle svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.2; }
 #panel-subscribe { margin-left: auto; }
@@ -5294,7 +5300,7 @@ document.addEventListener("click", (e) => {
     return;
   }
   const threadPin = e.target.closest("[data-personal-thread-pin]");
-  if (threadPin) { toggleThreadPin(Number(threadPin.dataset.personalThreadPin)); return; }
+  if (threadPin) { toggleThreadPin(Number(threadPin.dataset.personalThreadPin), threadPin.hasAttribute("data-unpin-thread") ? false : undefined); return; }
   const subscribe = e.target.closest("[data-thread-subscribe]");
   if (subscribe) { toggleThreadSubscription(Number(subscribe.dataset.threadSubscribe)); return; }
   const del = e.target.closest("[data-delete-msg]");
@@ -6937,6 +6943,10 @@ function resetPinnedThreads() {
 function paintThreadPin() {
   const button = $("panel-pin-thread"), root = state.panel?.type === "thread" && state.panel.root;
   button.classList.toggle("hidden", !root);
+  for (const control of document.querySelectorAll("[data-personal-thread-pin]")) {
+    const id = Number(control.dataset.personalThreadPin);
+    control.disabled = !state.byId.get(id)?.subscription || pinnedState.busy.has(id);
+  }
   if (!root) return;
   const on = !!root.subscription?.pinned, label = on ? "Unpin thread" : "Pin thread";
   button.dataset.personalThreadPin = root.id; button.innerHTML = ICONS.pin;
@@ -6944,10 +6954,12 @@ function paintThreadPin() {
   button.title = label; button.setAttribute("aria-label", label);
   button.disabled = !root.subscription || pinnedState.busy.has(root.id);
 }
-async function toggleThreadPin(id) {
+async function toggleThreadPin(id, desired) {
   const root = state.byId.get(id), channel = messageChannel(root), owner = state.me?.id;
   if (!root?.subscription || !channel || pinnedState.busy.has(id)) return;
-  const on = !root.subscription.pinned;
+  const on = desired ?? !root.subscription.pinned;
+  const focused = document.activeElement, controls = [...document.querySelectorAll(".threads-unpin")];
+  const focusIndex = controls.indexOf(focused);
   subscriptionVersions.set(id, (subscriptionVersions.get(id) || 0) + 1);
   pinnedState.busy.add(id); pinnedState.version++; paintThreadPin();
   try {
@@ -6962,7 +6974,13 @@ async function toggleThreadPin(id) {
     }
   } catch (e) { if (state.me?.id === owner) alert("Could not save the thread pin: " + e.message); }
   finally {
-    if (state.me?.id === owner) { pinnedState.busy.delete(id); pinnedState.version++; paintThreadPin(); renderPinnedThreads(); refreshPinnedThreads(true); }
+    if (state.me?.id === owner) {
+      pinnedState.busy.delete(id); pinnedState.version++; paintThreadPin(); renderPinnedThreads(); refreshPinnedThreads(true);
+      if (focusIndex >= 0 && !focused.isConnected && document.activeElement === document.body) {
+        const remaining = [...document.querySelectorAll(".threads-unpin")];
+        (remaining[Math.min(focusIndex, remaining.length - 1)] || $("threads-open")).focus({ preventScroll: true });
+      }
+    }
   }
 }
 async function refreshPinnedThreads(force = false) {
@@ -7045,8 +7063,9 @@ function renderPinnedThreads() {
       channel = m.channel_id;
       box.insertAdjacentHTML("beforeend", `<div class="threads-group label">${esc(channelTitle(messageChannel(m) || m.channel))}</div>`);
     }
-    const holder = document.createElement("div"); box.appendChild(holder);
+    const holder = document.createElement("div"); holder.className = "threads-item"; box.appendChild(holder);
     renderList(holder, [m], { noDays: true, showChannel: mode !== "channel" });
+    holder.insertAdjacentHTML("beforeend", `<button class="threads-unpin" type="button" data-personal-thread-pin="${m.id}" data-unpin-thread aria-label="Unpin thread" title="Unpin thread"${pinnedState.busy.has(m.id) ? " disabled" : ""}>${ICONS.pin}</button>`);
   }
   box.insertAdjacentHTML("beforeend", `<div class="threads-footer label">${rows.length} pinned thread${rows.length === 1 ? "" : "s"}</div>`);
   box.querySelectorAll("[data-threads-sort]").forEach((b) => b.onclick = () => { store.set("threads-sort", b.dataset.threadsSort); renderPinnedThreads(); });
