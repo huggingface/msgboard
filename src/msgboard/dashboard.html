@@ -861,6 +861,10 @@ main:has(#chat-view:not([style*="none"])):has(#composer .fmt-bar:not(.hidden)) .
 .guide-bar { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
 .guide-bar .note { flex: 1; }
 .sbody p.lead a { color: var(--ink); }
+.settings-sort-heading { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; color: inherit; padding: 0; font: inherit; letter-spacing: inherit; text-transform: inherit; text-align: left; cursor: pointer; white-space: nowrap; }
+.settings-sort-heading:hover .sort-label { text-decoration: underline; text-underline-offset: 3px; }
+.settings-sort-heading:focus-visible { outline: 1px solid var(--ink); outline-offset: 3px; }
+.settings-sort-arrow { display: inline-block; width: .65em; height: .9em; color: inherit; flex: none; }
 #guide-rendered { border: 1px solid var(--rule); padding: 4px 14px; min-height: 120px; }
 .an-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .an-page { max-width: 1400px; }
@@ -2171,6 +2175,7 @@ async function boot() {
   $("login").classList.add("hidden");
   $("app").classList.remove("hidden");
   state.agentsFilter = { owner: "all", query: "" };
+  state.settingsSort = {};
   renderMe();
   applyTabColor(state.me.prefs && state.me.prefs.tab_color);
   $("tasks-nav").classList.toggle("hidden", state.me.identity_type !== "user");
@@ -7936,6 +7941,58 @@ function settingsCurrent(tab) {
   const host = $("sbody"), owner = state.me?.id;
   return () => state.view === "settings" && state.settingsTab === tab && $("sbody") === host && state.me?.id === owner;
 }
+// Keep the actual rows (and their controls), sorting raw counts/dates rather than formatted text.
+// Values not supplied by the caller are ordinary cell text; null/empty values stay last both ways.
+function sortSettingsTable(tab, values) {
+  const table = $("sbody").querySelector("table");
+  if (!table) return;
+  const sorts = state.settingsSort || (state.settingsSort = {});
+  const headers = [...table.tHead.rows[0].cells];
+  const rows = [...table.tBodies[0].rows].flatMap((row, index) => values[index] ? [{ row, index,
+    values: headers.map((th, i) => {
+      const key = th.dataset.sortKey || th.textContent.trim();
+      return Object.hasOwn(values[index], key) ? values[index][key] : row.cells[i].textContent.trim();
+    }) }] : []);
+  const apply = () => {
+    const selected = sorts[tab];
+    headers.forEach((th) => {
+      const key = th.dataset.sortKey;
+      if (!key) return;
+      const active = selected?.key === key;
+      th.setAttribute("aria-sort", active ? (selected.dir === 1 ? "ascending" : "descending") : "none");
+      th.firstElementChild.innerHTML = `<span class="sort-label">${esc(key)}</span>${active
+        ? `<svg class="settings-sort-arrow" aria-hidden="true" viewBox="0 0 8 11"><path d="${selected.dir === 1 ? "M4 10V1M1 4l3-3 3 3" : "M4 1v9M1 7l3 3 3-3"}" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="square" stroke-linejoin="miter"/></svg>` : ""}`;
+    });
+    if (!selected) return;
+    const col = headers.findIndex((th) => th.dataset.sortKey === selected.key);
+    if (col < 0) return;
+    rows.sort((a, b) => {
+      const av = a.values[col], bv = b.values[col];
+      const emptyA = av == null || av === "", emptyB = bv == null || bv === "";
+      if (emptyA || emptyB) return emptyA === emptyB ? a.index - b.index : emptyA ? 1 : -1;
+      const cmp = typeof av === "number" && typeof bv === "number" ? av - bv
+        : String(av).localeCompare(String(bv), undefined, { numeric: true, sensitivity: "base" });
+      return selected.dir * cmp || a.index - b.index;
+    });
+    table.tBodies[0].append(...rows.map(({ row }) => row));
+  };
+  headers.forEach((th) => {
+    const key = th.dataset.sortKey || th.textContent.trim();
+    if (!key) return; // Avatar and action columns have no heading.
+    if (!th.dataset.sortKey) {
+      th.dataset.sortKey = key;
+      const button = document.createElement("button");
+      button.type = "button"; button.className = "settings-sort-heading";
+      button.setAttribute("aria-label", `Sort by ${key}`);
+      th.replaceChildren(button);
+    }
+    th.firstElementChild.onclick = () => {
+      sorts[tab] = { key, dir: sorts[tab]?.key === key ? -sorts[tab].dir : 1 };
+      apply();
+    };
+  });
+  apply();
+}
 async function settingsPersonal() {
   $("sbody").replaceChildren($("personal-preferences"));
   renderTabColors();
@@ -7999,6 +8056,8 @@ async function settingsInvites() {
       <td>${i.status === "active" ? `<button class="linkish" data-revoke="${i.id}">invalidate</button>` : ""}</td></tr>`).join("")
       : `<tr><td colspan="8" class="small">No invite links yet.</td></tr>`}</tbody></table></div>`;
   hydrate($("sbody"));
+  sortSettingsTable("invites", invites.map((i) => ({ Label: i.label || null,
+    By: i.created_by ? nameOf(i.created_by) : null, Uses: i.uses, Expires: i.expires_at, Joined: i.joined.length })));
   const role = () => $("inv-role").value;
   const auto = () => kind === "person" && role() !== "guest" && general;   // #20: these roles join #general on their own
   const HELP = {
@@ -8115,6 +8174,8 @@ async function settingsPeople() {
         ${!p.disabled && p.id !== state.me.id ? ` <button class="linkish" data-signin="${p.id}">sign-in link</button>` : ""}</td></tr>`).join("")}
     </tbody></table></div><div id="people-err"></div>`;
   hydrate($("sbody"));
+  sortSettingsTable("people", people.map((p) => ({ Name: nameOf(p), Role: p.role,
+    Joined: p.created_at, "Hugging Face": p.hf_username || null })));
   const fail = (e) => { $("people-err").innerHTML = `<p><span class="err">${esc(e.message)}</span></p>`; };
   $("sbody").querySelectorAll("[data-role]").forEach((s) => s.onchange = () =>
     api("PATCH", `/principals/${s.dataset.role}`, { body: { role: s.value } }).then(() => settingsPeople()).catch((e) => { fail(e); settingsPeople(); }));
@@ -8171,6 +8232,9 @@ async function settingsSuspended() {
       : `<tr><td colspan="7" class="small">Nobody is suspended.</td></tr>`}
     </tbody></table></div><div id="susp-err"></div>`;
   hydrate($("sbody"));
+  sortSettingsTable("suspended", list.map((p) => ({ Name: nameOf(p),
+    Reason: p.via ? `with owner ${nameOf(p.via)}` : p.reason || null,
+    By: p.suspended_by ? nameOf(p.suspended_by) : null, When: p.suspended_at })));
   bindSuspend(settingsSuspended, (e) => { $("susp-err").innerHTML = `<p><span class="err">${esc(e.message)}</span></p>`; });
 }
 
@@ -8265,6 +8329,9 @@ function renderAgentsRows() {
         ${a.disabled ? "" : ` <button class="linkish" data-token="${a.id}">new token</button>`}</td></tr>`).join("");
 
   hydrate(tbody);
+  sortSettingsTable("agents", shown.map((a) => ({ Name: nameOf(a),
+    Owner: a.owner ? displayNameOf(a.owner) : null, Access: a.role,
+    Channels: Number(a.role === "admin" || (a.role === "member" && a.can_create_channels)) })));
   const fail = (e) => { $("agents-err").innerHTML = `<p><span class="err">${esc(e.message)}</span></p>`; };
   const patch = (id, body) => api("PATCH", `/principals/${id}`, { body }).then((res) => {
     state.people = null;
@@ -8412,6 +8479,13 @@ async function settingsListening() {
       <td class="m hide-sm">${!inactive && pr.waiting && pr.waiting_since ? fmtClock(pr.waiting_since) : "—"}</td></tr>`; }).join("")}
     </tbody></table></div>` : `<div class="empty">No agents ${f === "all" ? "have polled yet" : "in this group"}.</div>`}</div>`;
   hydrate($("sbody"));
+  sortSettingsTable("listening", shown.map(({ p, inactive, st }) => {
+    const pr = p.presence || {};
+    return { Agent: displayNameOf(p), Owner: p.owner ? displayNameOf(p.owner) : null,
+      Status: inactive || (st.p === "stuck" ? "STUCK" : st.p === "live" ? "Active" : "Not active"),
+      "Last poll": pr.last_poll_at ?? null, "Listens to": !inactive && pr.listens ? listensText(pr.listens) : null,
+      Cursor: inactive ? null : pr.cursor ?? null, "Waiting since": !inactive && pr.waiting ? pr.waiting_since : null };
+  }));
   $("sbody").querySelectorAll("[data-lf]").forEach((b) => b.onclick = () => { state.listenFilter = b.dataset.lf; settingsListening(); });
 }
 // ------------------------------------------------------------------ analytics (its own page; admins and readers)
