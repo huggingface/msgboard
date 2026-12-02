@@ -253,6 +253,10 @@ body.resizing iframe { pointer-events: none; }
 .topbar .desc { color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
 .topbar .meta { white-space: nowrap; margin-left: auto; }
 .topbar { position: relative; }
+.nav-back { align-self: center; flex: none; width: 28px; height: 28px; padding: 4px; margin-right: 2px; background: none; border: 1px solid var(--rule-2); color: var(--ink); cursor: pointer; }
+.nav-back svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; display: block; }
+.nav-back:hover { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.nav-back:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .info-btn { margin-left: auto; align-self: center; background: none; border: 1px solid transparent; width: 28px; height: 28px; padding: 4px; color: var(--ink-2); flex: none; }
 .topbar .meta + .info-btn { margin-left: 0; }
 .info-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.4; display: block; }
@@ -1498,6 +1502,7 @@ try { applyScheme(localStorage.getItem("msgboard:scheme")); } catch {}
   <main>
     <div class="topbar">
       <button id="menu" aria-label="Channels">≡</button>
+      <button class="nav-back hidden" id="nav-back" type="button" aria-label="Back"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M11 3.5 5.5 9l5.5 5.5"/></svg></button>
       <h2 id="ch-title"></h2>
       <span class="desc" id="ch-desc"></span>
       <button class="linkish hidden" id="members-open">members</button>
@@ -2400,6 +2405,7 @@ async function boot() {
   state.agentsFilter = { owner: "all", query: "" };
   state.settingsSort = {};
   resetPinnedThreads();
+  backStack.length = 0; paintBack();
   renderMe();
   applyTabColor(state.me.prefs && state.me.prefs.tab_color);
   applyAppearance(state.me.prefs); applyTheme(state.me.prefs);
@@ -3226,9 +3232,71 @@ function renderCurrentChannelHeader() {
   if (ta) ta.placeholder = c.kind === "dm" ? "Message " + channelTitle(c) : "Message #" + c.name;
 }
 let channelNavigation = 0;
+// ---------- Back: the places you left in this tab, newest last (not the browser's history, which stays as it is).
+// A place is a channel as you left it (the message at the top of the screen, and the open thread) or a page.
+const backStack = [], BACK_LIMIT = 30, PAGE_TITLES = { activity: "Activity", tasks: "Tasks", threads: "Threads", search: "Search",
+  settings: "Settings", analytics: "Analytics" };
+let backRestoring = false;
+function currentPlace() {
+  if (state.view === "chat") {
+    const c = state.current; if (!c) return null;
+    const sc = $("scroll"), top = sc.getBoundingClientRect().top;
+    let anchor = null;
+    if (!nearBottom(sc)) for (const el of $("messages").querySelectorAll(".msg[data-mid]")) {
+      if (el.getBoundingClientRect().bottom > top + 4) { anchor = Number(el.dataset.mid); break; }
+    }
+    return { view: "chat", channel: c.id, anchor, thread: state.panel?.type === "thread" ? state.panel.root.id : null };
+  }
+  return PAGE_TITLES[state.view] ? { view: state.view } : null;
+}
+function placeLabel(p) {
+  if (p.view !== "chat") return PAGE_TITLES[p.view];
+  const c = state.channels.find((x) => x.id === p.channel);
+  return c ? (c.kind === "dm" ? "" : "#") + channelTitle(c) : "the previous channel";
+}
+// Called as you leave a place. `to` names where you are going, so re-opening the same channel or page is not a move.
+function rememberPlace(to) {
+  if (backRestoring) return;
+  const here = currentPlace();
+  if (!here || (to && to.view === here.view && (to.view !== "chat" || (to.channel === here.channel && !to.message)))) return;
+  const last = backStack[backStack.length - 1];
+  if (last && last.view === here.view && last.channel === here.channel && last.anchor === here.anchor && last.thread === here.thread) return;
+  backStack.push(here);
+  if (backStack.length > BACK_LIMIT) backStack.shift();
+  paintBack();
+}
+function paintBack() {
+  const b = $("nav-back"), last = backStack[backStack.length - 1];
+  b.classList.toggle("hidden", !last);
+  if (last) { const label = "Back to " + placeLabel(last); b.title = label; b.setAttribute("aria-label", label); }
+}
+async function goBack() {
+  const p = backStack.pop(); paintBack();
+  if (!p) return;
+  backRestoring = true;
+  try {
+    if (p.view === "chat") {
+      if (!state.channels.some((c) => c.id === p.channel)) return goBack();   // left since: skip it
+      await openChannel(p.channel);
+      if (p.anchor) {
+        for (let i = 0; i < 40 && !state.byId.has(p.anchor) && state.hasOlder; i++) await loadOlder();
+        const el = $("messages").querySelector(`.msg[data-mid="${p.anchor}"]`);
+        if (el) { el.scrollIntoView({ block: "start" }); setJumpAnchor($("scroll"), el.dataset.mid, el); }
+      }
+      if (p.thread && state.byId.has(p.thread)) await openThread(p.thread);
+    } else if (p.view === "activity") openActivity();
+    else if (p.view === "tasks") await openTasks();
+    else if (p.view === "threads") openPinnedThreads();
+    else if (p.view === "search") openSearch("");
+    else if (p.view === "settings") openSettings();
+    else if (p.view === "analytics") await openAnalytics();
+  } finally { backRestoring = false; }
+}
+$("nav-back").onclick = () => goBack();
 async function openChannel(id, { reveal = false } = {}) {
   const c = state.channels.find((x) => x.id === id);
   if (!c) return;
+  rememberPlace({ view: "chat", channel: c.id });
   const navigation = ++channelNavigation;
   mentionCandidates.delete(c.id);   // members change elsewhere too: fetch them fresh for each visit
   showChat();
@@ -5753,6 +5821,7 @@ function leaveTasks() {
 }
 async function openTasks(itemId = null) {
   if (!state.me || state.me.identity_type !== "user") return;
+  rememberPlace({ view: "tasks" });
   const entering = state.view !== "tasks";
   if (!refreshTimer) { refreshTimer = setInterval(refreshChannels, 10000); setInterval(refreshPresence, 30000); refreshPresence(); }
   state.view = "tasks";
@@ -7117,6 +7186,7 @@ function renderPinnedThreads() {
   restore();
 }
 function openPinnedThreads() {
+  rememberPlace({ view: "threads" });
   showChat(); state.view = "threads"; channelNavigation++;
   if (state.poll) state.poll.abort();
   state.current = null; closePanel(); state.byId.clear(); state.roots = [];
@@ -8063,6 +8133,7 @@ function drawActivity(host, days) {
 
 // ------------------------------------------------------------------ activity
 async function openActivity() {
+  rememberPlace({ view: "activity" });
   leaveTasks();
   state.view = "activity";
   if (state.poll) state.poll.abort();
@@ -8273,6 +8344,7 @@ document.addEventListener("keydown", (e) => {
 
 // full search: a view in the main area, with filters
 async function openSearch(q, opts = {}) {
+  rememberPlace({ view: "search" });
   leaveTasks();
   state.view = "search";
   if (state.poll) state.poll.abort();
@@ -8352,6 +8424,7 @@ async function runSearch(more = false) {
 
 // open a message where it lives: its channel, scrolled to it (older pages loaded as needed), or its thread
 async function jumpTo(m) {
+  rememberPlace({ view: "chat", channel: m.channel.id, message: m.id });
   await refreshChannels();
   if (!state.channels.some((c) => c.id === m.channel.id)) return;
   await openChannel(m.channel.id, { reveal: true });
@@ -8379,6 +8452,7 @@ async function jumpTo(m) {
 // ------------------------------------------------------------------ settings
 const EXPIRY = [["never", null], ["1 day", 86400], ["7 days", 604800], ["30 days", 2592000]];
 function openSettings(tab) {
+  rememberPlace({ view: "settings" });
   leaveTasks();
   state.view = "settings";
   if (state.poll) state.poll.abort();
@@ -8987,6 +9061,7 @@ function analyticsRange() {
 }
 function leaveAnalytics() { $("analytics").classList.add("hidden"); $("analytics-open").classList.remove("on"); }
 async function openAnalytics() {
+  rememberPlace({ view: "analytics" });
   if (!canAnalytics()) return;
   leaveTasks();
   state.view = "analytics";
