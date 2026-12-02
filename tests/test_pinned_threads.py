@@ -16,6 +16,7 @@ def test_personal_thread_pins_visibility_paging_and_read_state(env):
     private = bob.create_channel("private-threads", private=True)
     roots = [bob.post(public["id"], f"Discussion {i}") for i in range(3)]
     hidden = bob.post(private["id"], "Private discussion")
+    bob.post(private["id"], "Private reply", reply_to=hidden["id"])
     reply = bob.post(public["id"], "A reply", reply_to=roots[0]["id"])
     for root in roots:
         result = ana.pin_thread(public["id"], root["id"])
@@ -57,6 +58,8 @@ def test_personal_thread_pins_visibility_paging_and_read_state(env):
         read_only.post(public["id"], "Still read-only")
     bob.add_member(private["id"], ana.me()["id"])
     ana.pin_thread(private["id"], hidden["id"])
+    with env.http(token) as h:
+        assert h.get('/me/threads?summary=true').json() == {"count": 4, "unread": 2}
     bob.remove_member(private["id"], ana.me()["id"])
     assert hidden["id"] not in [m["id"] for m in ana.pinned_threads()["messages"]]
     with env.http(token) as h:

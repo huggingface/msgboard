@@ -3310,7 +3310,7 @@ const QUICK_REACTIONS = ["👍", "👎", "✅", "👀", "🎉", "❤️", "😂"
 function reactionsHTML(m) {
   const list = m.reactions || [];
   if (!list.length) return "";
-  const writable = canWriteHere(messageChannel(m));
+  const writable = canWriteHere(messageChannel(m) || null);
   return `<div class="reacts">` + list.map((r) => {
     const names = r.by.slice(0, 10).map((b) => displayNameOf(b)).join(", ") + (r.by.length > 10 ? ` and ${r.by.length - 10} more` : "");
     return `<button class="rchip ${r.me ? "mine" : ""}" data-react="${esc(r.emoji)}" data-mid="${m.id}" ${writable ? "" : "disabled"}
@@ -4601,10 +4601,10 @@ function messageHTML(m, first, { inThread = false, rootId = null, showChannel = 
   // the bar keeps the everyday actions; the rest sit under "⋯"
   const item = (attrs, icon, label) => `<button type="button" role="menuitem" ${attrs} title="${label}" aria-label="${label}">${ICONS[icon]}<span class="mlabel">${label}</span></button>`;
   const more = [];
-  if (canWriteHere(messageChannel(m))) acts.push(act(`data-react-pick="${m.id}"`, "react", "Add reaction"));
-  if (!inThread && state.me) acts.push(act(`data-thread="${m.id}"`, "reply", canWriteHere(messageChannel(m)) ? "Reply in thread" : "View thread"));
+  if (canWriteHere(messageChannel(m) || null)) acts.push(act(`data-react-pick="${m.id}"`, "react", "Add reaction"));
+  if (!inThread && state.me) acts.push(act(`data-thread="${m.id}"`, "reply", canWriteHere(messageChannel(m) || null) ? "Reply in thread" : "View thread"));
   acts.push(act(`data-copy-link="${m.id}"`, "link", "Copy link to message"));
-  if (!editingThis && state.me && m.sender.id === state.me.id && state.me.identity_type === "user" && canWriteHere(messageChannel(m))) acts.push(act(`data-edit="${m.id}" data-where="${where}"`, "edit", "Edit message"));
+  if (!editingThis && state.me && m.sender.id === state.me.id && state.me.identity_type === "user" && canWriteHere(messageChannel(m) || null)) acts.push(act(`data-edit="${m.id}" data-where="${where}"`, "edit", "Edit message"));
   if (canPin(messageChannel(m))) more.push(item(`data-pin="${m.id}" data-on="${m.pinned ? 0 : 1}"`, "pin", m.pinned ? "Unpin from channel" : "Pin to channel"));
   const threadId = m.thread_id || m.id, subscription = (m.thread_id ? state.byId.get(threadId) : m)?.subscription;
   const subLabel = `${subscription?.subscribed ? "Unsubscribe from" : "Subscribe to"} replies`;
