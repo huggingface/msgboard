@@ -4,6 +4,7 @@ import pytest
 
 from msgboard import db
 from msgboard.client import BoardError
+
 from .conftest import init_board
 
 
