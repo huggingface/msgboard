@@ -111,6 +111,22 @@ def test_themes_restyle_the_board_and_follow_the_account(env):
                 else:
                     assert abs(bubble["x"] + bubble["width"] - (bar["x"] + bar["width"]) - 10) < 2, (scope, kind)
 
+        # on a touch screen the rounded bar sits under the bubble and half overlaps its foot, without covering text
+        phone = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, color_scheme="light")
+        phone.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
+        tap = phone.new_page()
+        tap.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
+        tap.goto(env.url + "/#theme-checks")
+        for kind in (".mine", ".k-agent"):
+            row = tap.locator(f"#messages .msg{kind}").last
+            pw.expect(row.locator("> .actions")).to_have_css("border-radius", "999px")
+            bar, bubble = row.locator("> .actions").bounding_box(), row.locator("> .content").bounding_box()
+            foot = bubble["y"] + bubble["height"]
+            assert abs(bar["y"] + bar["height"] / 2 - foot) < 2, kind                 # its middle on the bubble's edge
+            body = row.locator("> .content .body").bounding_box()
+            assert body["y"] + body["height"] <= bar["y"], kind
+        phone.close()
+
         # the theme follows the account, and a reload paints it before the board has loaded
         assert http.get("/me").json()["prefs"] == {"theme": "messenger", "theme_colors": {"swiss": "rust"}}
         page.route("**/v1/me", lambda route: route.abort())

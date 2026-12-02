@@ -1356,7 +1356,14 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 /* the column is as wide as the bubble, so the hover bar can sit on the bubble's corner instead of the row's */
 [data-theme="messenger"] .msg { grid-template-columns: 34px minmax(0, max-content); justify-content: start; }
 [data-theme="messenger"] .msg.mine { grid-template-columns: minmax(0, max-content) 34px; justify-content: end; }
-@media (hover: none) { [data-theme="messenger"] .msg.mine > .actions { grid-column: 1; } }
+/* on a touch screen the bar sits under the bubble and half overlaps its bottom edge, near the right corner.
+   "safe end": a bar wider than a short bubble grows away from the avatar instead of over it. */
+@media (hover: none) {
+  [data-theme="messenger"] .msg > .actions { position: relative; top: 0; z-index: 1; justify-self: safe end; margin: -13px 10px 2px 0; box-shadow: 0 1px 3px rgba(20, 25, 40, .14); }
+  [data-theme="messenger"] .msg.mine > .actions { grid-column: 1; }
+  /* room at the bubble's foot for the half that overlaps, so it never covers text or the replies line */
+  [data-theme="messenger"] .msg > .content { padding-bottom: 22px; }
+}
 /* a rounded bar, on a phone (where it sits under the message) as well as on hover */
 [data-theme="messenger"] .msg > .actions { border-radius: 999px; }
 [data-theme="messenger"] .msg > .actions > button:first-child { border-radius: 999px 0 0 999px; padding-left: 9px; }
