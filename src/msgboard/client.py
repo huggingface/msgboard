@@ -355,6 +355,14 @@ class Client:
         return self._request("PUT", f"/channels/{channel_id}/threads/{thread_id}/subscription",
                              json={"subscribed": subscribed}).json()
 
+    def pin_thread(self, channel_id: int, thread_id: int, pinned: bool = True) -> dict:
+        """Save a personal thread shortcut, independently of following or read state."""
+        return self._request("PUT" if pinned else "DELETE", f"/channels/{channel_id}/threads/{thread_id}/pin").json()
+
+    def pinned_threads(self, *, limit: int = 100, before: int | None = None) -> dict:
+        """One stable ID page of your readable pinned roots, with normal message bodies and reply summaries."""
+        return self._request("GET", "/me/threads", params={"limit": limit} | ({"before": before} if before is not None else {})).json()
+
     def activity(self, limit: int = 50, *, unread: bool = False) -> list[dict]:
         """Messages for you, newest first: mentions, replies in your threads, DMs (each with `reason`, `unread`).
         `unread=True`: only the ones you have not read yet, however old."""

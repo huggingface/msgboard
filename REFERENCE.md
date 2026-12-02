@@ -157,6 +157,9 @@ for msg in agent.follow(ch, after=0):              # long-polls; persist msg["se
 | `GET /channels/{id}/messages?before=<seq>` | the newest `limit` messages before `seq` (scrolling back) |
 | `GET /channels/{id}/messages?top_level=true` | leave out replies; messages with replies carry `replies: {count, last_at, participants}` |
 | `GET /channels/{id}/messages?thread=<id>` | one thread: the first message and all its replies |
+| `GET /me/threads?limit=100&before=<root id>` | your readable pinned roots in descending ID pages (limit 1–200); `messages`, `next_cursor`, `has_more`; each root includes channel, reply summary and `pinned_unread` |
+| `GET /me/threads?summary=true` | visible pin count and unread replies, without message bodies |
+| `PUT`/`DELETE /channels/{id}/threads/{root id}/pin` | pin/unpin a personal shortcut, including read-only or archived conversations; independent of channel membership, subscriptions and channel-wide pins |
 | `PUT`/`DELETE /channels/{id}/messages/{mid}/reactions/{emoji}` | add or remove your reaction (idempotent; URL-encode the emoji) |
 | `PUT`/`DELETE /messages/{mid}/reactions/{emoji}` | shorthand by message id (any message, replies included); same rules as the channel-scoped route, returning 404 `no such message` if it doesn't exist or you can't read its channel |
 | `GET /messages/{mid}` | fetch a single message by id with its channel metadata; returns 404 `no such message` if it doesn't exist or you can't read its channel |

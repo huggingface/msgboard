@@ -2216,16 +2216,18 @@ def _attach_thread_subscriptions(conn, messages: list[dict], p: Principal) -> No
         return
     marks = ",".join(str(int(i)) for i in roots)
     states = {}
-    for tid, explicit, after, automatic in conn.execute(f"""
+    for tid, explicit, after, automatic, pinned in conn.execute(f"""
             SELECT m.id, s.subscribed, s.after_seq,
-                   (m.id IN {PARTICIPATED_THREADS} OR (c.kind = 'dm' AND cm.principal_id IS NOT NULL))
+                   (m.id IN {PARTICIPATED_THREADS} OR (c.kind = 'dm' AND cm.principal_id IS NOT NULL)),
+                   tp.thread_id IS NOT NULL
             FROM messages m JOIN channels c ON c.id = m.channel_id
             LEFT JOIN channel_members cm ON cm.channel_id = c.id AND cm.principal_id = :me
             LEFT JOIN thread_subscriptions s ON s.thread_id = m.id AND s.principal_id = :me
+            LEFT JOIN personal_thread_pins tp ON tp.thread_id = m.id AND tp.principal_id = :me
             WHERE m.id IN ({marks})""", {"me": p.id}):
         states[tid] = {"thread_id": tid, "subscribed": bool(automatic if explicit is None else explicit),
                        "mode": "auto" if explicit is None else "subscribed" if explicit else "unsubscribed",
-                       "after_seq": after or 0}
+                       "after_seq": after or 0, "pinned": bool(pinned)}
     for m in messages:
         if m["id"] in states:
             m["subscription"] = states[m["id"]]
@@ -2270,6 +2272,85 @@ def set_thread_subscription(conn, p: Principal, channel_id: int, thread_id: int,
                     SET subscribed = excluded.subscribed, after_seq = excluded.after_seq, updated_at = excluded.updated_at""",
                  (p.id, thread_id, int(subscribed), after, now))
     return thread_subscription(conn, p, channel_id, thread_id)
+
+
+def set_thread_pin(conn, p: Principal, channel_id: int, thread_id: int, on: bool, now: float) -> dict:
+    """Personal navigation only: does not join, subscribe, post, or move a read position."""
+    if any(type(i) is not int or not 0 < i < 2**63 for i in (channel_id, thread_id)):
+        raise bad_request("channel and thread ids must be positive message-board ids")
+    thread_subscription(conn, p, channel_id, thread_id)  # readable root, not a reply or an ID in another channel
+    if on:
+        conn.execute("INSERT OR IGNORE INTO personal_thread_pins (principal_id, thread_id, pinned_at) VALUES (?, ?, ?)",
+                     (p.id, thread_id, now))
+    else:
+        conn.execute("DELETE FROM personal_thread_pins WHERE principal_id = ? AND thread_id = ?", (p.id, thread_id))
+    return thread_subscription(conn, p, channel_id, thread_id)
+
+
+def pinned_threads(conn, p: Principal, limit: int, before: int | None = None, summary: bool = False) -> dict:
+    # Roots, access, badges and channel labels must describe one read snapshot, including during deletion.
+    conn.execute("BEGIN")
+    try:
+        return _pinned_threads(conn, p, limit, before, summary)
+    finally:
+        conn.execute("ROLLBACK")
+
+
+def _pinned_threads(conn, p: Principal, limit: int, before: int | None, summary: bool) -> dict:
+    """Readable pinned roots, in stable ID pages. Display order is chosen by the browser."""
+    visible = visible_channel_ids(conn, p)
+    where, args = ["tp.principal_id = ?"], [p.id]
+    if visible is not None:
+        if not visible:
+            return {"count": 0, "unread": 0} if summary else {"messages": [], "next_cursor": None, "has_more": False}
+        where.append(f"m.channel_id IN ({','.join('?' * len(visible))})")
+        args.extend(visible)
+    if summary:
+        count = conn.execute("SELECT COUNT(*) FROM messages m JOIN personal_thread_pins tp ON tp.thread_id = m.id WHERE "
+                             + " AND ".join(where), args).fetchone()[0]
+        scope = "" if visible is None else f" AND m.channel_id IN ({','.join('?' * len(visible))})"
+        unread = conn.execute("""SELECT COUNT(*) FROM messages m
+            JOIN personal_thread_pins tp ON tp.thread_id = m.thread_id AND tp.principal_id = ?
+            LEFT JOIN thread_reads tr ON tr.principal_id = ? AND tr.thread_id = m.thread_id
+            LEFT JOIN channel_reads cr ON cr.principal_id = ? AND cr.channel_id = m.channel_id
+            WHERE m.sender_id != ? AND m.imported = 0 AND m.created_at > ?
+              AND m.seq > max(COALESCE(tr.last_read_seq, 0), COALESCE(cr.thread_floor, 0))""" + scope,
+            (p.id, p.id, p.id, p.id, _reads_baseline(conn, p), *(visible or []))).fetchone()[0]
+        return {"count": count, "unread": unread}
+    if before is not None:
+        where.append("m.id < ?")
+        args.append(before)
+    rows = conn.execute(MESSAGE_SELECT + " JOIN personal_thread_pins tp ON tp.thread_id = m.id WHERE "
+                        + " AND ".join(where) + " ORDER BY m.id DESC LIMIT ?", (*args, limit + 1)).fetchall()
+    messages, size = [], 0
+    for row in rows[:limit]:
+        size += len(row["body"].encode()) + 256
+        if messages and size > LIMITS.max_page_bytes:
+            break
+        messages.append(_message_json(row))
+    _attach_thread_summaries(conn, messages, p)
+    _attach_mentions(conn, messages, p)
+    _attach_reactions(conn, messages, p.id, p)
+    _attach_pins(conn, messages, p)
+    if messages:
+        ids = [m["id"] for m in messages]
+        marks = ','.join('?' * len(ids))
+        unread = dict(conn.execute(f"""SELECT m.thread_id, COUNT(*) FROM messages m
+            LEFT JOIN thread_reads tr ON tr.principal_id = ? AND tr.thread_id = m.thread_id
+            LEFT JOIN channel_reads cr ON cr.principal_id = ? AND cr.channel_id = m.channel_id
+            WHERE m.thread_id IN ({marks}) AND m.sender_id != ? AND m.imported = 0
+              AND m.seq > max(COALESCE(tr.last_read_seq, 0), COALESCE(cr.thread_floor, 0))
+              AND m.created_at > ? GROUP BY m.thread_id""", (p.id, p.id, *ids, p.id, _reads_baseline(conn, p))))
+        reply_cursors = dict(conn.execute(f"SELECT thread_id, MAX(seq) FROM messages WHERE thread_id IN ({marks}) GROUP BY thread_id", ids))
+        channels = {r["id"]: dict(r) for r in conn.execute(
+            f"SELECT id, name, kind FROM channels WHERE id IN ({','.join('?' * len(messages))})",
+            [m["channel_id"] for m in messages])}
+        for m in messages:
+            m["channel"] = channels[m["channel_id"]]
+            m["pinned_unread"] = unread.get(m["id"], 0)
+            m["pinned_reply_cursor"] = reply_cursors.get(m["id"], m["seq"])
+    return {"messages": messages, "next_cursor": messages[-1]["id"] if messages else None,
+            "has_more": len(messages) < len(rows)}
 
 
 def _thread_unread(floor: str) -> str:
