@@ -1262,6 +1262,8 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 .theme-picks button span { font-size: 12px; color: var(--ink-2); line-height: 1.35; }
 .theme-picks button.on { outline: 2px solid var(--ink); outline-offset: -2px; }
 .theme-picks button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+:root[data-scheme="light"] { color-scheme: light; }
+:root[data-scheme="dark"] { color-scheme: dark; }
 .scheme-picks { display: inline-flex; margin: 4px 0 6px; border: 1px solid var(--rule-2); }
 .scheme-picks button { padding: 6px 14px; border: 0; background: var(--bg); color: var(--ink-2); cursor: pointer; font: inherit; font-size: 13px; }
 .scheme-picks button + button { border-left: 1px solid var(--rule-2); }
@@ -1425,7 +1427,8 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 <script>
 // Appearance (a personal preference): "light" or "dark" pin the colour scheme, anything else follows the device.
 // The stylesheet keeps its usual (prefers-color-scheme) blocks; this rewrites their conditions in place, so the
-// cascade order never changes: "all, (…)" always applies, "print and (…)" never does on screen.
+// cascade order never changes: "all, (…)" always applies, and "(scripting: none) and (…)" never does while this
+// script runs, on screen or in print. Native controls follow through the [data-scheme] rules in the stylesheet.
 function applyScheme(mode) {
   const want = mode === "light" || mode === "dark" ? mode : "";
   for (const sheet of document.styleSheets) {
@@ -1434,11 +1437,10 @@ function applyScheme(mode) {
       const media = rule.media, scheme = media && (/prefers-color-scheme:\s*(dark|light)/.exec(media.mediaText) || [])[1];
       if (!scheme) continue;
       const cond = `(prefers-color-scheme: ${scheme})`;
-      media.mediaText = !want ? cond : want === scheme ? `all, ${cond}` : `print and ${cond}`;
+      media.mediaText = !want ? cond : want === scheme ? `all, ${cond}` : `(scripting: none) and ${cond}`;
     }
   }
   document.documentElement.dataset.scheme = want;
-  document.documentElement.style.colorScheme = want;
 }
 const schemeIsDark = () => document.documentElement.dataset.scheme ? document.documentElement.dataset.scheme === "dark"
   : matchMedia("(prefers-color-scheme: dark)").matches;
