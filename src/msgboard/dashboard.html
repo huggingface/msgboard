@@ -12,7 +12,8 @@
 <script>document.documentElement.dataset.look = "a2";
 // your theme, remembered per browser so the page does not flash the standard look first
 try { const t = localStorage.getItem("msgboard:theme"), c = localStorage.getItem("msgboard:theme-color");
-  if (t) { document.documentElement.dataset.theme = t; if (c) document.documentElement.dataset.accent = c; } } catch {}</script>
+  if (t) { document.documentElement.dataset.theme = t; if (c) document.documentElement.dataset.accent = c;
+    if (localStorage.getItem("msgboard:line-limit")) document.documentElement.dataset.lineLimit = ""; } } catch {}</script>
 <style>
 :root {
   --bg: #fafaf8; --panel: #f1f1ee; --ink: #111; --ink-2: #555; --ink-3: #8a8a86; --ink-deact: #6e6e69;
@@ -1274,8 +1275,7 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 :root[data-theme] { --accent: var(--ac-l, #141413); --on-accent: #fff; }
 @media (prefers-color-scheme: dark) { :root[data-theme] { --accent: var(--ac-d, #e8ebe6); --on-accent: #111110; } }
 
-/* shared by every theme: a readable line, room between blocks, and the primary colour on what you can follow */
-[data-theme] .msg .body { max-width: 70ch; }
+/* shared by every theme: room between blocks, and the primary colour on what you can follow */
 [data-theme] .body.md p + p, [data-theme] .body.md p + ul, [data-theme] .body.md p + ol,
 [data-theme] .body.md ul + p, [data-theme] .body.md ol + p { margin-top: 8px; }
 [data-theme] .body.md li + li { margin-top: 4px; }
@@ -1292,7 +1292,7 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 }
 @media (prefers-color-scheme: dark) { :root[data-theme="swiss"] { --ink-3: #7f7f79; } }
 [data-theme="swiss"] aside { background: var(--panel); }
-[data-theme="swiss"] .msg .body { font-size: 14.5px; line-height: 1.56; max-width: 68ch; }
+[data-theme="swiss"] .msg .body { font-size: 14.5px; line-height: 1.56; }
 [data-theme="swiss"] .msg.first { padding-top: 12px; }
 [data-theme="swiss"] .msg .head .label { color: var(--ink-3); }
 [data-theme="swiss"] .msg .head-meta { color: var(--ink-3); font-variant-numeric: tabular-nums; }
@@ -1302,7 +1302,7 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   :root[data-theme="ledger"] { --bg: #ffffff; --panel: #f5f5f4; --ink: #121212; --ink-2: #55554f; --ink-3: #8a8a84; --hover: #fafaf9; --rule: #e6e6e2; --rule-2: #cacac4; }
 }
 [data-theme="ledger"] aside { background: var(--panel); }
-[data-theme="ledger"] .msg .body { font-size: 15px; line-height: 1.6; max-width: 68ch; }
+[data-theme="ledger"] .msg .body { font-size: 15px; line-height: 1.6; }
 [data-theme="ledger"] .msg.k-person .body { font-weight: 500; }
 [data-theme="ledger"] .msg.first { border-top: 1px solid var(--rule); padding-top: 10px; }
 [data-theme="ledger"] .msg { padding-bottom: 8px; }
@@ -1335,7 +1335,7 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme="terminal"] .msg .head .name::after { content: " ›"; color: var(--ink-3); font-weight: 400; }
 [data-theme="terminal"] .msg.k-agent .head .name, [data-theme="terminal"] .msg.k-service .head .name { color: #e6c36a; }
 [data-theme="terminal"] .msg .head .name.inactive-name { color: var(--ink-deact); }
-[data-theme="terminal"] .msg .body { font-size: 13.5px; line-height: 1.65; max-width: 84ch; }
+[data-theme="terminal"] .msg .body { font-size: 13.5px; line-height: 1.65; }
 [data-theme="terminal"] .msg.k-person .body, [data-theme="terminal"] .body strong { color: #fff; }
 [data-theme="terminal"] .body a:not([data-board-file]) { text-decoration: none; border-bottom: 1px dotted var(--accent); }
 [data-theme="terminal"] .body .mention { color: var(--on-accent); background: var(--accent); }
@@ -1395,6 +1395,27 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme="messenger"] .msg.mine > .content .head .label, [data-theme="messenger"] .msg.mine > .content .head-meta,
 [data-theme="messenger"] .msg.mine > .content .body .edited { color: color-mix(in srgb, var(--on-accent) 72%, transparent); }
 [data-theme="messenger"] .msg.mine > .content .body code, [data-theme="messenger"] .msg.mine > .content .replies { color: var(--ink); }
+
+/* ---- "Limit line length" (a personal option, off by default). The message column, not only the text, stops at
+   a reading width, so the hover bar sits at the end of the text instead of the far edge of the screen. */
+:root[data-theme] { --measure: 72ch; }
+:root[data-theme="terminal"] { --measure: 88ch; }
+:root[data-line-limit][data-theme="swiss"] .msg, :root[data-line-limit][data-theme="ledger"] .msg { grid-template-columns: 36px minmax(0, var(--measure)); }
+:root[data-line-limit][data-theme="terminal"] .msg { grid-template-columns: minmax(0, var(--measure)); }
+:root[data-line-limit][data-theme="messenger"] .msg { grid-template-columns: 34px fit-content(var(--measure)); }
+:root[data-line-limit][data-theme="messenger"] .msg.mine { grid-template-columns: fit-content(var(--measure)) 34px; }
+@media (min-width: 901px) { :root[data-line-limit][data-theme="ledger"] main .msg { grid-template-columns: 26px 150px minmax(0, var(--measure)); } }
+@media (hover: hover) {
+  /* the last column is the text's, in every theme; Messenger already puts the bar on the bubble */
+  :root[data-line-limit][data-theme]:not([data-theme="messenger"]) .msg > .actions { grid-column: -2 / -1; grid-row: 1; right: 0; top: -13px; }
+  /* placed against the column, the bar loses the row's top padding: add it back, so it straddles the row's
+     top edge as before instead of covering the first line (Ledger's text starts at the top of its row) */
+  :root[data-line-limit][data-theme="swiss"] .msg.first > .actions { top: -22px; }
+  :root[data-line-limit][data-theme="ledger"] .msg > .actions { top: -17px; }
+  :root[data-line-limit][data-theme="ledger"] .msg.first > .actions { top: -24px; }
+  :root[data-line-limit][data-theme="terminal"] .msg > .actions { top: -12px; }
+  :root[data-line-limit][data-theme="terminal"] .msg.first > .actions { top: -24px; }
+}
 </style>
 <style id="avatar-styles"></style>
 </head>
@@ -1536,7 +1557,9 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   <h3>Theme</h3>
   <div class="theme-picks" id="theme-picks" role="radiogroup" aria-label="Theme"></div>
   <div id="theme-color-row" class="hidden"><div class="theme-colors" id="theme-colors" role="radiogroup" aria-label="Primary colour"></div>
-  <p class="small">The primary colour for links, mentions and highlights in this theme. Each theme remembers its own.</p></div>
+  <p class="small">The primary colour for links, mentions and highlights in this theme. Each theme remembers its own.</p>
+  <label class="show-private"><input type="checkbox" id="line-limit"> Limit line length</label>
+  <p class="small">Stop message text at a comfortable reading width. Off, the text uses the full width of the channel.</p></div>
   <p class="small">How the board looks for you. Only you see it, and it follows your account across browsers.</p>
   <h3>Tab icon</h3>
   <div class="tab-colors" id="tab-colors" role="radiogroup" aria-label="Tab icon colour"></div>
@@ -2589,6 +2612,8 @@ function applyTheme(prefs) {
   const theme = themeOf(prefs), color = themeColorOf(prefs, theme), root = document.documentElement;
   if (theme.id) { root.dataset.theme = theme.id; root.dataset.accent = color; store.set("theme", theme.id); store.set("theme-color", color); }
   else { delete root.dataset.theme; delete root.dataset.accent; store.del("theme"); store.del("theme-color"); }
+  if (theme.id && prefs && prefs.line_limit) { root.dataset.lineLimit = ""; store.set("line-limit", "1"); }
+  else { delete root.dataset.lineLimit; store.del("line-limit"); }
 }
 function renderThemePrefs() {
   const prefs = state.me.prefs, theme = themeOf(prefs), color = themeColorOf(prefs, theme);
@@ -2598,6 +2623,7 @@ function renderThemePrefs() {
   const dark = theme.id === "terminal" || matchMedia("(prefers-color-scheme: dark)").matches;
   $("theme-colors").innerHTML = THEME_COLORS.map(([id, light, darkValue]) => `<button type="button" role="radio" aria-checked="${id === color}" ` +
     `class="${id === color ? "on" : ""}" data-theme-color="${id}" style="background:${dark ? darkValue : light}" title="${id}${id === theme.color ? " (default)" : ""}"></button>`).join("");
+  $("line-limit").checked = !!(prefs && prefs.line_limit);
 }
 const afterThemeSave = () => { if ($("theme-picks").isConnected) renderThemePrefs(); applyTheme(state.me.prefs); };
 $("theme-picks").addEventListener("click", (e) => {
@@ -2611,6 +2637,10 @@ $("theme-colors").addEventListener("click", (e) => {
   if (b.dataset.themeColor === theme.color) delete colors[theme.id]; else colors[theme.id] = b.dataset.themeColor;
   saveSidebarPrefs({ theme_colors: colors }).then(afterThemeSave); afterThemeSave();
 });
+$("line-limit").addEventListener("change", (e) => {
+  // shown at once; if the save fails the preference goes back to the saved value
+  saveSidebarPrefs({ line_limit: e.target.checked }).then(afterThemeSave); afterThemeSave();
+});
 
 // Personal sidebar layout uses the existing account preferences endpoint.
 const channelGroups = () => (state.me.prefs && state.me.prefs.channel_groups) || [];
@@ -2622,7 +2652,7 @@ function saveSidebarPrefs(changes) {
   for (const key of Object.keys(changes)) prefChanged[key] = revision;
   state.me.prefs = { ...state.me.prefs, ...changes }; renderChannels();
   const reconcile = (prefs) => {
-    for (const key of ["channel_groups", "channel_order", "show_private", "hide_archived", "tab_color", "theme", "theme_colors"]) {
+    for (const key of ["channel_groups", "channel_order", "show_private", "hide_archived", "tab_color", "theme", "theme_colors", "line_limit"]) {
       if ((prefChanged[key] || 0) > revision) continue;
       if (key in prefs) state.me.prefs[key] = prefs[key]; else delete state.me.prefs[key];
     }
@@ -2635,7 +2665,7 @@ function saveSidebarPrefs(changes) {
       if (!state.me || state.me.id !== owner) return false;
       prefConfirmed = prefs; reconcile(prefs); return true;
     } catch (e) {
-      if (state.me && state.me.id === owner) { reconcile(prefConfirmed); alert(("theme" in changes || "theme_colors" in changes ? "Could not save the theme: " : "Could not save the sidebar: ") + e.message); }
+      if (state.me && state.me.id === owner) { reconcile(prefConfirmed); alert(("theme" in changes || "theme_colors" in changes || "line_limit" in changes ? "Could not save the theme: " : "Could not save the sidebar: ") + e.message); }
       return false;
     }
   });
