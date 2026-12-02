@@ -96,13 +96,14 @@ def test_themes_restyle_the_board_and_follow_the_account(env):
         assert len({colour("#panel .msg.mine > .content"), colour("#panel .msg.k-person:not(.mine) > .content"),
                     colour("#panel .msg.k-agent > .content")}) == 3
         assert box("#messages .msg.mine > .avatar")["x"] > box("#messages .msg.mine > .content")["x"]   # right in the channel too
-        # the hover bar is attached to the bubble: its top-right corner for others, its top-left for your own
+        # the hover bar is rounded and sits on the bubble's top-right corner, for your own messages as well
         for scope in ("#messages", "#panel"):
-            for kind, side in ((".mine", "left"), (".k-agent", "right")):
+            for kind, side in ((".mine", "right"), (".k-agent", "right")):
                 row = page.locator(f"{scope} .msg{kind}").last
                 row.hover()
                 bar, bubble = row.locator("> .actions"), row.locator("> .content").bounding_box()
                 pw.expect(bar).to_have_css("opacity", "1")
+                pw.expect(bar).to_have_css("border-radius", "999px")
                 bar = bar.bounding_box()
                 assert bar["y"] < bubble["y"] < bar["y"] + bar["height"], (scope, kind)
                 if side == "left":
