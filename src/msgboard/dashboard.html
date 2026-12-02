@@ -3233,20 +3233,25 @@ function renderCurrentChannelHeader() {
 }
 let channelNavigation = 0;
 // ---------- Back: the places you left in this tab, newest last (not the browser's history, which stays as it is).
-// A place is a channel as you left it (the message at the top of the screen, and the open thread) or a page.
+// A place is a channel as you left it (the message at the top of the screen and how far into it you had read, and
+// the open thread) or a page with its own state (Search's query and filters, the thread open on Threads).
 const backStack = [], BACK_LIMIT = 30, PAGE_TITLES = { activity: "Activity", tasks: "Tasks", threads: "Threads", search: "Search",
   settings: "Settings", analytics: "Analytics" };
-let backRestoring = false;
+let backQuiet = false, backRestore = 0;
+function openThreadId() { return state.panel?.type === "thread" ? state.panel.root.id : null; }
 function currentPlace() {
   if (state.view === "chat") {
     const c = state.current; if (!c) return null;
     const sc = $("scroll"), top = sc.getBoundingClientRect().top;
-    let anchor = null;
+    let anchor = null, offset = 0;
     if (!nearBottom(sc)) for (const el of $("messages").querySelectorAll(".msg[data-mid]")) {
-      if (el.getBoundingClientRect().bottom > top + 4) { anchor = Number(el.dataset.mid); break; }
+      const r = el.getBoundingClientRect();
+      if (r.bottom > top + 4) { anchor = Number(el.dataset.mid); offset = Math.max(0, Math.round(top - r.top)); break; }
     }
-    return { view: "chat", channel: c.id, anchor, thread: state.panel?.type === "thread" ? state.panel.root.id : null };
+    return { view: "chat", channel: c.id, anchor, offset, thread: openThreadId() };
   }
+  if (state.view === "search") return { view: "search", q: $("search-q")?.value || "", filters: { ...(state.searchFilters || {}) } };
+  if (state.view === "threads") return { view: "threads", thread: openThreadId() };
   return PAGE_TITLES[state.view] ? { view: state.view } : null;
 }
 function placeLabel(p) {
@@ -3254,13 +3259,16 @@ function placeLabel(p) {
   const c = state.channels.find((x) => x.id === p.channel);
   return c ? (c.kind === "dm" ? "" : "#") + channelTitle(c) : "the previous channel";
 }
+const samePlace = (a, b) => a && b && ["view", "channel", "anchor", "offset", "thread", "q"].every((k) => a[k] === b[k]) &&
+  JSON.stringify(a.filters || null) === JSON.stringify(b.filters || null);
 // Called as you leave a place. `to` names where you are going, so re-opening the same channel or page is not a move.
+// Any navigation you make also cancels a Back that is still loading.
 function rememberPlace(to) {
-  if (backRestoring) return;
+  if (backQuiet) return;
+  backRestore++;
   const here = currentPlace();
   if (!here || (to && to.view === here.view && (to.view !== "chat" || (to.channel === here.channel && !to.message)))) return;
-  const last = backStack[backStack.length - 1];
-  if (last && last.view === here.view && last.channel === here.channel && last.anchor === here.anchor && last.thread === here.thread) return;
+  if (samePlace(backStack[backStack.length - 1], here)) return;
   backStack.push(here);
   if (backStack.length > BACK_LIMIT) backStack.shift();
   paintBack();
@@ -3270,27 +3278,46 @@ function paintBack() {
   b.classList.toggle("hidden", !last);
   if (last) { const label = "Back to " + placeLabel(last); b.title = label; b.setAttribute("aria-label", label); }
 }
+// Only the restore's own first step is kept out of the stack; whatever you do while it loads is recorded as usual.
+function quietly(fn) { backQuiet = true; try { return fn(); } finally { backQuiet = false; } }
+async function reopenThread(id, stillMine) {
+  if (!id) return;
+  if (!state.byId.has(id)) {   // an old root outside the loaded feed: fetch it on its own
+    try { const root = await api("GET", `/messages/${id}`); if (!stillMine()) return; remember(root); } catch { return; }
+  }
+  if (stillMine() && state.byId.has(id)) await openThread(id);
+}
 async function goBack() {
   const p = backStack.pop(); paintBack();
   if (!p) return;
-  backRestoring = true;
-  try {
-    if (p.view === "chat") {
-      if (!state.channels.some((c) => c.id === p.channel)) return goBack();   // left since: skip it
-      await openChannel(p.channel);
-      if (p.anchor) {
-        for (let i = 0; i < 40 && !state.byId.has(p.anchor) && state.hasOlder; i++) await loadOlder();
-        const el = $("messages").querySelector(`.msg[data-mid="${p.anchor}"]`);
-        if (el) { el.scrollIntoView({ block: "start" }); setJumpAnchor($("scroll"), el.dataset.mid, el); }
-      }
-      if (p.thread && state.byId.has(p.thread)) await openThread(p.thread);
-    } else if (p.view === "activity") openActivity();
-    else if (p.view === "tasks") await openTasks();
-    else if (p.view === "threads") openPinnedThreads();
-    else if (p.view === "search") openSearch("");
-    else if (p.view === "settings") openSettings();
-    else if (p.view === "analytics") await openAnalytics();
-  } finally { backRestoring = false; }
+  const mine = ++backRestore, stillMine = () => backRestore === mine;
+  if (p.view === "chat") {
+    if (!state.channels.some((c) => c.id === p.channel)) return goBack();   // left since: skip it
+    await quietly(() => openChannel(p.channel));
+    if (!stillMine() || state.current?.id !== p.channel) return;
+    let el = null;
+    if (p.anchor) {
+      for (let i = 0; i < 40 && !state.byId.has(p.anchor) && state.hasOlder && stillMine(); i++) await loadOlder();
+      if (!stillMine()) return;
+      el = $("messages").querySelector(`.msg[data-mid="${p.anchor}"]`);
+    }
+    const place = () => {   // the same message, as far into it as you had read
+      if (!el || !el.isConnected) return;
+      const sc = $("scroll");
+      sc.scrollTop += el.getBoundingClientRect().top - sc.getBoundingClientRect().top + (p.offset || 0);
+      setJumpAnchor(sc, el.dataset.mid, el);
+    };
+    place();
+    await reopenThread(p.thread, stillMine);
+    if (stillMine()) place();   // the thread pane narrows the feed: line up again
+  } else if (p.view === "search") quietly(() => openSearch(p.q, { filters: p.filters }));
+  else if (p.view === "threads") {
+    quietly(() => openPinnedThreads());
+    await reopenThread(p.thread, stillMine);
+  } else if (p.view === "activity") quietly(() => openActivity());
+  else if (p.view === "tasks") await quietly(() => openTasks());
+  else if (p.view === "settings") quietly(() => openSettings());
+  else if (p.view === "analytics") await quietly(() => openAnalytics());
 }
 $("nav-back").onclick = () => goBack();
 async function openChannel(id, { reveal = false } = {}) {
@@ -5455,7 +5482,11 @@ document.addEventListener("click", (e) => {
     return;
   }
   const ch = e.target.closest("[data-channel]");
-  if (ch) { const c = state.channels.find((x) => x.id === Number(ch.dataset.channel)); if (c) { closePanel(); openChannel(c.id, { reveal: true }); } }
+  if (ch) {
+    const c = state.channels.find((x) => x.id === Number(ch.dataset.channel));
+    // record where you were (with its open thread) before the thread closes, and only once
+    if (c) { rememberPlace({ view: "chat", channel: c.id }); quietly(() => { closePanel(); openChannel(c.id, { reveal: true }); }); }
+  }
 });
 
 // ------------------------------------------------------------------ composer
@@ -7403,7 +7434,7 @@ async function routeHash(h) {
   if (h === "analytics") { openAnalytics(); return true; }
   if (h === "search") { openSearch(""); return true; }
   const c = state.chanIndex.get(h.toLowerCase()) || state.channels.find((x) => x.name === h);
-  if (c) { closePanel(); openChannel(c.id); return true; }
+  if (c) { rememberPlace({ view: "chat", channel: c.id }); quietly(() => { closePanel(); openChannel(c.id); }); return true; }
   return false;
 }
 window.addEventListener("hashchange", () => routeHash(location.hash));
