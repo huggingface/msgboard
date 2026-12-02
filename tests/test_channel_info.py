@@ -133,6 +133,10 @@ def test_member_flag_and_show_private_preference(env):
     for bad in ({"line_limit": "yes"}, {"line_limit": 1}, {"line_limit": None}):                # true or false only
         assert http.put("/me/prefs", json=bad).status_code == 400
     assert http.put("/me/prefs", json={"line_limit": False}).json() == {}
+    assert http.put("/me/prefs", json={"appearance": "dark"}).json() == {"appearance": "dark"}
+    for bad in ({"appearance": "system"}, {"appearance": "Dark"}, {"appearance": True}):  # light, dark or null only
+        assert http.put("/me/prefs", json=bad).status_code == 400
+    assert http.put("/me/prefs", json={"appearance": None}).json() == {}
     assert pub["id"] in seen
 
 
