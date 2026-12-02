@@ -205,3 +205,42 @@ def test_navigating_while_back_loads_is_still_recorded(env):
         pw.expect(title).to_contain_text("gamma")                       # the late answer does not pull you back
         context.close()
         browser.close()
+
+
+def test_picking_a_thread_while_back_loads_an_old_one_wins(env):
+    _, token, alex = env.human("alex")
+    infra = alex.create_channel("infra")
+    old_root = alex.post(infra["id"], "an old thread")
+    alex.post(infra["id"], "old reply", reply_to=old_root["id"])
+    for i in range(205):
+        alex.post(infra["id"], f"filler {i}")
+    new_root = alex.post(infra["id"], "a newer thread")
+    alex.post(infra["id"], "newer reply", reply_to=new_root["id"])
+    alex.create_channel("design")
+    with pw.sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
+        context, page = _page(browser, env, token)
+        back, title, first = page.locator("#nav-back"), page.locator("#ch-title"), page.locator("#panel .msg").first
+        page.goto(env.url + f"/#msg/{old_root['id']}")
+        pw.expect(title).to_contain_text("infra")
+        page.locator(f'#messages .msg[data-mid="{old_root["id"]}"] .replies').click()
+        pw.expect(first).to_contain_text("an old thread")
+        page.evaluate("() => { const sc = document.getElementById('scroll'); sc.scrollTop = sc.scrollHeight; }")
+        page.wait_for_timeout(300)
+        page.locator("#channels").get_by_text("design", exact=True).click()
+        pw.expect(title).to_contain_text("design")
+        held = []
+        page.route(f"**/v1/messages/{old_root['id']}", lambda route: held.append(route))
+        back.click()                                                    # the old root is fetched and held
+        pw.expect(title).to_contain_text("infra")
+        page.wait_for_function("() => true")
+        page.locator(f'#messages .msg[data-mid="{new_root["id"]}"] .replies').click()
+        pw.expect(first).to_contain_text("a newer thread")
+        page.unroute(f"**/v1/messages/{old_root['id']}")
+        assert held
+        for route in held:
+            route.continue_()
+        page.wait_for_timeout(800)
+        pw.expect(first).to_contain_text("a newer thread")              # your pick stays
+        context.close()
+        browser.close()
