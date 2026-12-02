@@ -126,18 +126,18 @@ def test_subscription_buttons_share_state_on_desktop_and_touch(env, tmp_path):
         page.locator(f'#messages [data-mid="{tid}"]').hover()
         page.locator(f'#messages [data-thread="{tid}"]').click()
         header = page.locator("#panel-subscribe")
-        pw.expect(header).to_have_text("Unsubscribe")
+        pw.expect(header).to_have_attribute("aria-label", "Unsubscribe from replies")
         pw.expect(header).to_have_attribute("aria-pressed", "true")
         page.screenshot(path=str(tmp_path / "subscriptions-desktop.png"))
         header.click()
-        pw.expect(header).to_have_text("Subscribe")
+        pw.expect(header).to_have_attribute("aria-label", "Subscribe to replies")
         pw.expect(post).to_have_attribute("aria-pressed", "false")
         # Replying after an explicit opt-out does not silently subscribe again.
         field = page.locator("#panel-composer textarea")
         field.fill("I’m participating, but keeping reply alerts off.")
         field.press("Enter")
         pw.expect(field).to_have_value("")
-        pw.expect(header).to_have_text("Subscribe")
+        pw.expect(header).to_have_attribute("aria-label", "Subscribe to replies")
         assert not reader.thread_subscription(cid, tid)["subscribed"]
         page.locator("#panel-close").click()
         # A different device changes this closed thread; focus must reconcile its bell.
@@ -181,9 +181,9 @@ def test_subscription_buttons_share_state_on_desktop_and_touch(env, tmp_path):
         pw.expect(mobile_post).to_have_attribute("aria-pressed", "true")
         mobile.locator(f'#messages .replies[data-thread="{tid}"]').tap()
         toggle = mobile.locator("#panel-subscribe")
-        pw.expect(toggle).to_have_text("Unsubscribe")
+        pw.expect(toggle).to_have_attribute("aria-label", "Unsubscribe from replies")
         toggle.tap()
-        pw.expect(toggle).to_have_text("Subscribe")
+        pw.expect(toggle).to_have_attribute("aria-label", "Subscribe to replies")
         assert not reader.thread_subscription(cid, tid)["subscribed"]
         assert mobile.evaluate("document.documentElement.scrollWidth <= innerWidth")
         mobile.screenshot(path=str(tmp_path / "subscriptions-phone.png"))

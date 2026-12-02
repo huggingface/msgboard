@@ -157,7 +157,7 @@ ANY_CHANNEL = -1   # notifier key woken by a post in any channel (activity long-
 # Writes that cannot change who a token belongs to or what it may do; every other write clears the auth cache.
 AUTH_SAFE_WRITES = frozenset({store.post_message, store.react, store.react_message, store.mark_read,
                               store.mark_thread_read, store.mark_all_read, store.save_presence,
-                              store.set_thread_subscription, store.set_dm_hidden})
+                              store.set_thread_subscription, store.set_thread_pin, store.set_dm_hidden})
 
 
 class Notifier:
@@ -730,6 +730,22 @@ def create_app(board: Board, dashboard: bool = True) -> FastAPI:
     async def thread_subscription(channel_id: int, thread_id: int, request: Request):
         p = await authn(request)
         return await db.read(store.thread_subscription, p, channel_id, thread_id)
+
+    @app.get("/v1/me/threads")
+    async def pinned_threads(request: Request, limit: int = Query(100, ge=1, le=200),
+                             before: int | None = Query(None, ge=1, lt=2**63), summary: bool = False):
+        p = await authn(request)
+        return await db.read(store.pinned_threads, p, limit, before, summary)
+
+    @app.put("/v1/channels/{channel_id}/threads/{thread_id}/pin")
+    async def pin_thread(channel_id: int, thread_id: int, request: Request):
+        p = await authn(request)
+        return await db.write(store.set_thread_pin, p, channel_id, thread_id, True, time.time())
+
+    @app.delete("/v1/channels/{channel_id}/threads/{thread_id}/pin")
+    async def unpin_thread(channel_id: int, thread_id: int, request: Request):
+        p = await authn(request)
+        return await db.write(store.set_thread_pin, p, channel_id, thread_id, False, time.time())
 
     @app.put("/v1/channels/{channel_id}/threads/{thread_id}/subscription")
     async def set_thread_subscription(channel_id: int, thread_id: int, request: Request):
