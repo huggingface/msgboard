@@ -124,7 +124,7 @@ def test_back_keeps_page_state_reading_offset_and_old_threads(env):
         # a channel link clicked inside an open thread: Back brings the thread back
         page.locator(f'#messages .msg[data-mid="{root["id"]}"] .replies').click()
         pw.expect(panel).to_be_visible()
-        page.locator(f'#messages .msg[data-mid="{root["id"]}"] .chan-link[data-channel="{infra['id']}"]').click()
+        page.locator(f'#messages .msg[data-mid="{root["id"]}"] .chan-link[data-channel="{infra["id"]}"]').click()
         pw.expect(title).to_contain_text("infra")
         back.click()
         pw.expect(title).to_contain_text("design")
