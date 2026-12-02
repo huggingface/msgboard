@@ -129,6 +129,10 @@ def test_member_flag_and_show_private_preference(env):
         assert http.put("/me/prefs", json=bad).status_code == 400
         assert http.get("/me").json()["prefs"] == {"theme": "ledger", "theme_colors": {"ledger": "rust"}}
     assert http.put("/me/prefs", json={"theme": None, "theme_colors": None}).json() == {}
+    assert http.put("/me/prefs", json={"line_limit": True}).json() == {"line_limit": True}
+    for bad in ({"line_limit": "yes"}, {"line_limit": 1}, {"line_limit": None}):                # true or false only
+        assert http.put("/me/prefs", json=bad).status_code == 400
+    assert http.put("/me/prefs", json={"line_limit": False}).json() == {}
     assert pub["id"] in seen
 
 

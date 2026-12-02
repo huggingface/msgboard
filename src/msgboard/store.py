@@ -355,12 +355,13 @@ def update_prefs(conn, p: Principal, changes, now: float) -> dict:
     """Your own preferences. `channel_order`: channel ids in the order you want them in the sidebar;
     `hidden_dms`: DM channel ids hidden from your sidebar; `show_private`: admins list private channels
     and DMs they are not part of; `tab_color`: the colour of this board's icon in your browser tabs;
-    `theme`: how the board looks for you; `theme_colors`: your primary colour for each theme."""
+    `theme`: how the board looks for you; `theme_colors`: your primary colour for each theme;
+    `line_limit`: cap a theme's message text at a reading width (off: the text uses the full width)."""
     supported = {"channel_order", "channel_groups", "show_private", "hide_archived", "hidden_dms", "tab_color",
-                 "theme", "theme_colors"}
+                 "theme", "theme_colors", "line_limit"}
     if not isinstance(changes, dict) or set(changes) - supported:
         raise bad_request("supported preferences: channel_order, channel_groups, show_private, hide_archived, hidden_dms, "
-                          "tab_color, theme, theme_colors")
+                          "tab_color, theme, theme_colors, line_limit")
     prefs = get_prefs(conn, p.id)
     if "tab_color" in changes:
         color = changes["tab_color"]
@@ -378,6 +379,13 @@ def update_prefs(conn, p: Principal, changes, now: float) -> dict:
             prefs["theme"] = theme
         else:
             prefs.pop("theme", None)
+    if "line_limit" in changes:
+        if not isinstance(changes["line_limit"], bool):
+            raise bad_request("line_limit must be true or false")
+        if changes["line_limit"]:
+            prefs["line_limit"] = True
+        else:
+            prefs.pop("line_limit", None)
     if "theme_colors" in changes:
         colors = changes["theme_colors"]
         if colors is None:
