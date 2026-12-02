@@ -18,6 +18,7 @@ def test_themes_restyle_the_board_and_follow_the_account(env):
     _, _, bea = env.human("bea")
     alex.add_member(channel["id"], bea.me()["id"])
     bea.post(channel["id"], "same question here", reply_to=root["id"])
+    helper.post(channel["id"], "Daily summary: nothing else is open.")
     http = env.http(token)
 
     with pw.sync_playwright() as p:
@@ -95,6 +96,19 @@ def test_themes_restyle_the_board_and_follow_the_account(env):
         assert len({colour("#panel .msg.mine > .content"), colour("#panel .msg.k-person:not(.mine) > .content"),
                     colour("#panel .msg.k-agent > .content")}) == 3
         assert box("#messages .msg.mine > .avatar")["x"] > box("#messages .msg.mine > .content")["x"]   # right in the channel too
+        # the hover bar is attached to the bubble: its top-right corner for others, its top-left for your own
+        for scope in ("#messages", "#panel"):
+            for kind, side in ((".mine", "left"), (".k-agent", "right")):
+                row = page.locator(f"{scope} .msg{kind}").last
+                row.hover()
+                bar, bubble = row.locator("> .actions"), row.locator("> .content").bounding_box()
+                pw.expect(bar).to_have_css("opacity", "1")
+                bar = bar.bounding_box()
+                assert bar["y"] < bubble["y"] < bar["y"] + bar["height"], (scope, kind)
+                if side == "left":
+                    assert abs(bar["x"] - bubble["x"] - 10) < 2, (scope, kind)
+                else:
+                    assert abs(bubble["x"] + bubble["width"] - (bar["x"] + bar["width"]) - 10) < 2, (scope, kind)
 
         # the theme follows the account, and a reload paints it before the board has loaded
         assert http.get("/me").json()["prefs"] == {"theme": "messenger", "theme_colors": {"swiss": "rust"}}

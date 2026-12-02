@@ -1353,7 +1353,20 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme="messenger"] .day::before, [data-theme="messenger"] .day::after { border: 0; }
 [data-theme="messenger"] .day { justify-content: center; }
 [data-theme="messenger"] .cbox, [data-theme="messenger"] .search-box input { border-radius: 14px; }
-[data-theme="messenger"] .msg.mine { grid-template-columns: minmax(0, 1fr) 34px; }
+/* the column is as wide as the bubble, so the hover bar can sit on the bubble's corner instead of the row's */
+[data-theme="messenger"] .msg { grid-template-columns: 34px minmax(0, max-content); justify-content: start; }
+[data-theme="messenger"] .msg.mine { grid-template-columns: minmax(0, max-content) 34px; justify-content: end; }
+@media (hover: none) { [data-theme="messenger"] .msg.mine > .actions { grid-column: 1; } }
+@media (hover: hover) {
+  /* both column lines are named: an open end would run to the edge of the row, not of the bubble */
+  [data-theme="messenger"] .msg > .actions { grid-column: 2 / 3; grid-row: 1; top: -15px; right: min(10px, calc(100% - 132px)); left: auto; border-radius: 999px; box-shadow: 0 1px 3px rgba(20, 25, 40, .14); }
+  [data-theme="messenger"] .msg.mine > .actions { grid-column: 1 / 2; right: auto; left: min(10px, calc(100% - 164px)); }
+  [data-theme="messenger"] .msg > .actions > button:first-child { border-radius: 999px 0 0 999px; padding-left: 9px; }
+  [data-theme="messenger"] .msg > .actions > :last-child, [data-theme="messenger"] .msg > .actions > .more-wrap:last-child > [data-more] { border-radius: 0 999px 999px 0; }
+  [data-theme="messenger"] .msg > .actions > .more-wrap:last-child > [data-more] { padding-right: 9px; }
+  [data-theme="messenger"] .msg > .actions .more-menu { border-radius: 12px; overflow: hidden; }
+  [data-theme="messenger"] .msg.mine > .actions .more-menu { right: auto; left: -1px; }
+}
 [data-theme="messenger"] .msg.mine > .avatar, [data-theme="messenger"] .msg.mine > .gutter { grid-column: 2; grid-row: 1; }
 [data-theme="messenger"] .msg.mine > .content { grid-column: 1; grid-row: 1; justify-self: end; background: var(--accent); color: var(--on-accent); border-radius: 18px 4px 18px 18px; }
 [data-theme="messenger"] .msg.mine:not(.first) > .content { border-radius: 18px; }
