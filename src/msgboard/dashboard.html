@@ -1333,18 +1333,19 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme="terminal"] .replies { border: 1px dashed var(--rule-2); }
 [data-theme="terminal"] .replies .avatar { display: none; }
 
-/* ---- Messenger: a chat. Rounded bubbles; in a thread, people sit on the right in the primary colour. */
+/* ---- Messenger: a chat. Rounded bubbles, the same in a channel and in a thread: your own messages sit on the
+   right in the primary colour, other people on the left in a tint of it, agents and services on the left in grey. */
 @media (prefers-color-scheme: light) {
-  :root[data-theme="messenger"] { --bg: #f6f7f9; --panel: #eceef2; --ink: #17181b; --ink-2: #5a5d66; --ink-3: #8e919b; --rule: #e0e3e9; --rule-2: #c6cad3; --bubble: #ffffff; }
+  :root[data-theme="messenger"] { --bg: #f6f7f9; --panel: #eceef2; --ink: #17181b; --ink-2: #5a5d66; --ink-3: #8e919b; --rule: #e0e3e9; --rule-2: #c6cad3; --bubble: #e9ebf0; --bubble-person: #ffffff; }
   [data-theme="messenger"] aside { background: #fff; }
 }
-:root[data-theme="messenger"] { --bubble: var(--panel); }
+@media (prefers-color-scheme: dark) { :root[data-theme="messenger"] { --bubble: #232322; --bubble-person: #1a1a19; } }
 [data-theme="messenger"] body, [data-theme="messenger"] button, [data-theme="messenger"] input, [data-theme="messenger"] textarea { font-family: ui-rounded, "SF Pro Rounded", "Nunito", var(--sans); }
 [data-theme="messenger"] .msg, [data-theme="messenger"] .msg:hover { background: transparent; }
 [data-theme="messenger"] .msg { padding-top: 3px; padding-bottom: 3px; }
-[data-theme="messenger"] .msg > .content { background: var(--bubble); border-radius: 4px 18px 18px 18px; padding: 9px 14px 10px; box-shadow: 0 1px 1.5px rgba(20, 25, 40, .08); justify-self: start; max-width: 100%; }
+[data-theme="messenger"] .msg > .content { background: var(--bubble); border-radius: 4px 18px 18px 18px; padding: 9px 14px 10px; justify-self: start; max-width: 100%; }
 [data-theme="messenger"] .msg:not(.first) > .content { border-radius: 18px; }
-[data-theme="messenger"] .msg.k-person > .content { background: color-mix(in srgb, var(--accent) 11%, var(--bubble)); }
+[data-theme="messenger"] .msg.k-person > .content { background: color-mix(in srgb, var(--accent) 13%, var(--bubble-person)); }
 [data-theme="messenger"] .msg > .avatar, [data-theme="messenger"] .msg > .avatar > img, [data-theme="messenger"] .msg > .avatar > .pat { border-radius: 50%; }
 [data-theme="messenger"] .msg .head .label, [data-theme="messenger"] .msg .head-meta { font-family: inherit; letter-spacing: 0; text-transform: none; font-size: 11.5px; }
 [data-theme="messenger"] .msg .body { font-size: 15px; line-height: 1.55; }
@@ -1352,16 +1353,16 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme="messenger"] .day::before, [data-theme="messenger"] .day::after { border: 0; }
 [data-theme="messenger"] .day { justify-content: center; }
 [data-theme="messenger"] .cbox, [data-theme="messenger"] .search-box input { border-radius: 14px; }
-[data-theme="messenger"] #panel .msg.k-person { grid-template-columns: minmax(0, 1fr) 34px; }
-[data-theme="messenger"] #panel .msg.k-person > .avatar, [data-theme="messenger"] #panel .msg.k-person > .gutter { grid-column: 2; grid-row: 1; }
-[data-theme="messenger"] #panel .msg.k-person > .content { grid-column: 1; grid-row: 1; justify-self: end; background: var(--accent); color: var(--on-accent); border-radius: 18px 4px 18px 18px; }
-[data-theme="messenger"] #panel .msg.k-person:not(.first) > .content { border-radius: 18px; }
-[data-theme="messenger"] #panel .msg.k-person > .content .head .name, [data-theme="messenger"] #panel .msg.k-person > .content .body a:not([data-board-file]),
-[data-theme="messenger"] #panel .msg.k-person > .content .body .mention { color: var(--on-accent); }
-[data-theme="messenger"] #panel .msg.k-person > .content .body .mention { background: color-mix(in srgb, var(--on-accent) 18%, transparent); }
-[data-theme="messenger"] #panel .msg.k-person > .content .head .label, [data-theme="messenger"] #panel .msg.k-person > .content .head-meta,
-[data-theme="messenger"] #panel .msg.k-person > .content .body .edited { color: color-mix(in srgb, var(--on-accent) 72%, transparent); }
-[data-theme="messenger"] #panel .msg.k-person > .content .body code { color: var(--ink); }
+[data-theme="messenger"] .msg.mine { grid-template-columns: minmax(0, 1fr) 34px; }
+[data-theme="messenger"] .msg.mine > .avatar, [data-theme="messenger"] .msg.mine > .gutter { grid-column: 2; grid-row: 1; }
+[data-theme="messenger"] .msg.mine > .content { grid-column: 1; grid-row: 1; justify-self: end; background: var(--accent); color: var(--on-accent); border-radius: 18px 4px 18px 18px; }
+[data-theme="messenger"] .msg.mine:not(.first) > .content { border-radius: 18px; }
+[data-theme="messenger"] .msg.mine > .content .head .name, [data-theme="messenger"] .msg.mine > .content .body a:not([data-board-file]),
+[data-theme="messenger"] .msg.mine > .content .body .mention { color: var(--on-accent); }
+[data-theme="messenger"] .msg.mine > .content .body .mention { background: color-mix(in srgb, var(--on-accent) 18%, transparent); }
+[data-theme="messenger"] .msg.mine > .content .head .label, [data-theme="messenger"] .msg.mine > .content .head-meta,
+[data-theme="messenger"] .msg.mine > .content .body .edited { color: color-mix(in srgb, var(--on-accent) 72%, transparent); }
+[data-theme="messenger"] .msg.mine > .content .body code, [data-theme="messenger"] .msg.mine > .content .replies { color: var(--ink); }
 </style>
 <style id="avatar-styles"></style>
 </head>
@@ -2545,7 +2546,7 @@ const THEMES = [
   { id: "swiss", name: "Swiss", hint: "Larger text, shorter lines, a quiet grey sidebar", color: "ink" },
   { id: "ledger", name: "Ledger", hint: "Who and when in a left margin, the text in its own column", color: "ink" },
   { id: "terminal", name: "Terminal", hint: "Dark and monospaced, names as prompts, no pictures", color: "green" },
-  { id: "messenger", name: "Messenger", hint: "Rounded bubbles; in threads, people sit on the right", color: "green" },
+  { id: "messenger", name: "Messenger", hint: "Rounded bubbles; your own messages sit on the right", color: "green" },
 ];
 const THEME_COLORS = [["ink", "#141413", "#e8ebe6"], ["green", "#17694f", "#7ee0a1"], ["blue", "#1b4fd8", "#8ab4ff"],
   ["rust", "#b4441a", "#f0a070"], ["violet", "#5b3fd0", "#b8a6ff"], ["amber", "#8a6400", "#e6c36a"]];
@@ -4561,7 +4562,7 @@ function renderList(container, list, opts = {}) {
     if (!opts.noDays && (!prev || fmtDay(prev.created_at) !== day)) { container.insertAdjacentHTML("beforeend", `<div class="day label">${esc(day)}</div>`); prev = null; }
     const grouped = prev && prev.sender.id === m.sender.id && m.created_at - prev.created_at < 300 && !(prev.replies && prev.replies.count && !opts.inThread);
     const el = document.createElement("div");
-    el.className = "msg k-" + kindLabel(m.sender) + (grouped ? "" : " first") + (m.pinned ? " pinned" : "") + (state.panel && state.panel.type === "thread" && state.panel.root.id === m.id && !opts.inThread ? " open-thread" : "") +
+    el.className = "msg k-" + kindLabel(m.sender) + (m.sender.id === state.me.id ? " mine" : "") + (grouped ? "" : " first") + (m.pinned ? " pinned" : "") + (state.panel && state.panel.type === "thread" && state.panel.root.id === m.id && !opts.inThread ? " open-thread" : "") +
       ((m.mentions || []).some((x) => x.id === state.me.id) ? " for-me" : "");
     el.dataset.mid = m.id;
     el.innerHTML = messageHTML(m, !grouped, opts);

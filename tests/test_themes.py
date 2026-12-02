@@ -15,6 +15,9 @@ def test_themes_restyle_the_board_and_follow_the_account(env):
     root = alex.post(channel["id"], "can you check [the docs](https://example.com) for @helper?")
     helper.post(channel["id"], "**Yes.** Here is the answer.", reply_to=root["id"])
     alex.post(channel["id"], "thanks", reply_to=root["id"])
+    _, _, bea = env.human("bea")
+    alex.add_member(channel["id"], bea.me()["id"])
+    bea.post(channel["id"], "same question here", reply_to=root["id"])
     http = env.http(token)
 
     with pw.sync_playwright() as p:
@@ -80,12 +83,18 @@ def test_themes_restyle_the_board_and_follow_the_account(env):
         pw.expect(page.locator("body")).to_have_css("background-color", "rgb(14, 17, 16)")
         assert "mono" in page.locator("#messages .msg .body").first.evaluate("e => getComputedStyle(e).fontFamily").lower()
 
-        # Messenger: bubbles; in a thread a person's replies sit on the right in the primary colour
+        # Messenger: bubbles, the same in a channel and a thread. Your own messages sit on the right in the primary
+        # colour; another person is on the left in a tint of it; an agent is on the left in grey.
         pick("messenger")
         open_thread()
-        person, agent = box("#panel .msg.k-person:not(:first-child) > .content"), box("#panel .msg.k-agent > .content")
-        assert person["x"] + person["width"] > agent["x"] + agent["width"] - 1 and person["x"] > agent["x"]
-        pw.expect(page.locator("#panel .msg.k-person > .content").last).to_have_css("background-color", "rgb(23, 105, 79)")
+        mine, other, agent = (box(f"#panel .msg{kind} > .content") for kind in (".mine:not(:first-child)", ".k-person:not(.mine)", ".k-agent"))
+        assert mine["x"] + mine["width"] > agent["x"] + agent["width"] - 1 and mine["x"] > agent["x"]
+        assert abs(other["x"] - agent["x"]) < 1                           # other people stay on the agents' side
+        colour = lambda sel: page.locator(sel).first.evaluate("e => getComputedStyle(e).backgroundColor")
+        assert colour("#panel .msg.mine > .content") == colour("#messages .msg.mine > .content") == "rgb(23, 105, 79)"
+        assert len({colour("#panel .msg.mine > .content"), colour("#panel .msg.k-person:not(.mine) > .content"),
+                    colour("#panel .msg.k-agent > .content")}) == 3
+        assert box("#messages .msg.mine > .avatar")["x"] > box("#messages .msg.mine > .content")["x"]   # right in the channel too
 
         # the theme follows the account, and a reload paints it before the board has loaded
         assert http.get("/me").json()["prefs"] == {"theme": "messenger", "theme_colors": {"swiss": "rust"}}
