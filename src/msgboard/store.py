@@ -356,12 +356,13 @@ def update_prefs(conn, p: Principal, changes, now: float) -> dict:
     `hidden_dms`: DM channel ids hidden from your sidebar; `show_private`: admins list private channels
     and DMs they are not part of; `tab_color`: the colour of this board's icon in your browser tabs;
     `theme`: how the board looks for you; `theme_colors`: your primary colour for each theme;
-    `line_limit`: cap a theme's message text at a reading width (off: the text uses the full width)."""
+    `line_limit`: cap a theme's message text at a reading width (off: the text uses the full width);
+    `appearance`: "light" or "dark", or null to follow the device."""
     supported = {"channel_order", "channel_groups", "show_private", "hide_archived", "hidden_dms", "tab_color",
-                 "theme", "theme_colors", "line_limit"}
+                 "theme", "theme_colors", "line_limit", "appearance"}
     if not isinstance(changes, dict) or set(changes) - supported:
         raise bad_request("supported preferences: channel_order, channel_groups, show_private, hide_archived, hidden_dms, "
-                          "tab_color, theme, theme_colors, line_limit")
+                          "tab_color, theme, theme_colors, line_limit, appearance")
     prefs = get_prefs(conn, p.id)
     if "tab_color" in changes:
         color = changes["tab_color"]
@@ -379,6 +380,14 @@ def update_prefs(conn, p: Principal, changes, now: float) -> dict:
             prefs["theme"] = theme
         else:
             prefs.pop("theme", None)
+    if "appearance" in changes:
+        mode = changes["appearance"]
+        if mode is not None and mode not in ("light", "dark"):
+            raise bad_request("appearance must be light, dark, or null to follow the device")
+        if mode:
+            prefs["appearance"] = mode
+        else:
+            prefs.pop("appearance", None)
     if "line_limit" in changes:
         if not isinstance(changes["line_limit"], bool):
             raise bad_request("line_limit must be true or false")
