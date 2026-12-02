@@ -51,6 +51,11 @@ def test_saved_threads_original_messages_side_pane_and_cross_channel_actions(env
         pw.expect(roots).to_have_count(3)
         pw.expect(page.locator(f'#messages [data-mid="{a["id"]}"] strong')).to_have_text("First original post")
         assert [int(i) for i in roots.evaluate_all("rows=>rows.map(r=>r.dataset.mid)")] == [z["id"], a["id"], own["id"]]
+        active_sort = page.locator('[data-threads-sort="recent"]')
+        for scheme in ["light", "dark"]:
+            page.emulate_media(color_scheme=scheme)
+            assert active_sort.evaluate("e=>getComputedStyle(e).color!==getComputedStyle(e).backgroundColor"), "Active sort label must remain readable"
+        page.emulate_media(color_scheme="light")
         page.locator('[data-threads-sort="channel"]').click()
         assert page.locator(".threads-group").all_text_contents() == ["alpha", "zulu"]
         page.screenshot(path=str(tmp_path / "threads-channel.png"))
