@@ -9,7 +9,10 @@
 <link rel="apple-touch-icon" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAALQAAAC0CAIAAACyr5FlAAAEuElEQVR42u3dO07jQACA4cwjUhxiUBAdEgWCIoIaiZqOO4BERUMFN0A5AVyBh0RDjTgBouQUKBERcpTEj/FsYS270qbY3fFuJvH/HwAF+7NnHDyDaLfbNaJpSQ4BgYPAQeAgcBA4CBwEDgIHgYPAQQQOAgeBg8BB4CBwEDgIHAQOAgcROAgcBA4CB4GDwEHgIHAQOKgyafcfIYSQEmR+Za3N83zGOIQQcRzHccz58Oui17rZbFprZ4ZDCJGm6fb29sbGhrVWCMFZ8aR+v//29lav1118OOFQSn18fBwdHZ2fn3M+vOrp6enw8HB1ddUYM8s5R5IkeZ5nWaa15qzMPGOMUmoymbjfyEubkBZxbnyYikopSxniOZ0EDgIHgYPAQeAgcBA4CBwEDgIHETgIHAQOAgeBg8BBc5IvL/a5v0e/UJesH+/UaQ4HeYqjWNAwHA5PT08/Pz+11o5LLeY9IUSWZVdXV5ubmzNf7eHFnSNN0+fn516v57jOYjFwpGna7Xa/rpyq4xBCrKyspGkKDiFEkiRKKYaVHxljjDFSSnAYYzw5CEwDCRwEDgIHgYPAQeAgcNCi5MuXYPp7fAmW57knG2h5gcNa2+/3B4MBF2tRlmXgqBWXSBAEl5eXo9GIP9zXajVjzPr6+tfBqfqdo9FonJ2dwWLqlcOcw5cbqScppXyYdng0IcUEj7IEDgIHgYPAQcSj7N9fTFXaxZtHWfIbRxzHd3d34/HY54tSSjkejw8ODnZ3d/M8r8L9w4sVb6PR6OLiYjAYCCG8/aus1jrLsuvra3D814QQa2trtVrN50VNWuterxcEAcPKDCakWZb5fOcoPmSldgPgUZbAQeAgcBA4CBwEDgIHLUoe7SZY5O2XYFJKT977rRYOa+1wOIyiyPOvz40xSZKA438f9/39fc+3mlRKDQYDT5YbVQJHcZTDMHx8fJyjo+bJbn9VmXPM0frp6kw7NEeceJQlcBA4CBwEDgIHgYPAQeAgcBCBg8BB4CBwEDgIHAQOmvNKeBPMWlv8y2D3t7mEEP9uxxxjTBXOaPFrlrKPSAk4Go2GUsrzd27zPK/IW8HFr7m0tOT+Wq5ot9suF3qSJJ1OZ2trq9jd6++HNynH43Gn0+l2u44/6teyLNNaPzw83N/ft1qtxb6FFEfv/f399fXVcR2QE47Cx2QyiePYde4jZZqme3t7Ly8v5eIoZNze3p6cnJQy9s3HdEFr95uHdncaBEGz2XTHEUXR8vJyucfoZxmtVqs6/0POWus+7ShhzlHK3OdrVvvvZEgp+Zc/PMpOl1GpjQDBgQxwIAMcpZSmKTLAMf2eUa/XkQEORhNwMJqAg9EEHIwm4GA0AQejCTgYTcDBaELzjoPRBByMJuBABjiQAQ5kgAMZ4OCpFRw8tdK84WA0AQejCTgYTcDhXp7nyADHdBlSypubG2T4kAqCwIfPUSzI3tnZ0VofHx+HYYiM2Z8Ux1X25d42wjAcDofWWq01MhhWfvooUkZRJIRQSiHDh7RXn6bYlaYiuySA48+CBcMKgYPAQeAgcBCBg8BB4CBwEDgIHAQOAgeBg8BBBA4CB4GDwEHgIHAQOAgcBA4CB4GDCBz0+30DzCSPkLlRZgYAAAAASUVORK5CYII=">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.css"
   integrity="sha384-nB0miv6/jRmo5UMMR1wu3Gz6NLsoTkbqJghGIsx//Rlm+ZU03BU6SQNC66uf4l5+" crossorigin="anonymous">
-<script>document.documentElement.dataset.look = "a2";</script>
+<script>document.documentElement.dataset.look = "a2";
+// your theme, remembered per browser so the page does not flash the standard look first
+try { const t = localStorage.getItem("msgboard:theme"), c = localStorage.getItem("msgboard:theme-color");
+  if (t) { document.documentElement.dataset.theme = t; if (c) document.documentElement.dataset.accent = c; } } catch {}</script>
 <style>
 :root {
   --bg: #fafaf8; --panel: #f1f1ee; --ink: #111; --ink-2: #555; --ink-3: #8a8a86; --ink-deact: #6e6e69;
@@ -1248,6 +1251,150 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   flex: none; font: 9.5px/1 var(--mono); letter-spacing: .05em; text-transform: uppercase;
   border: 1px solid var(--rule-2); padding: 2px 5px; color: var(--ink-2);
 }
+
+/* ---------- Reading themes: a personal preference (Settings → Personal). Each theme restyles type, density
+   and the shape of a message, and has one primary colour (--accent) the reader can change. The settings
+   set data-theme and data-accent on <html>; with neither, the board keeps the standard look. */
+.theme-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; margin: 4px 0 10px; max-width: 720px; }
+.theme-picks button { display: flex; flex-direction: column; gap: 3px; text-align: left; padding: 9px 11px; border: 1px solid var(--rule-2); background: var(--bg); cursor: pointer; }
+.theme-picks button b { font-size: 13.5px; }
+.theme-picks button span { font-size: 12px; color: var(--ink-2); line-height: 1.35; }
+.theme-picks button.on { outline: 2px solid var(--ink); outline-offset: -2px; }
+.theme-picks button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.theme-colors { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 6px; }
+.theme-colors button { width: 24px; height: 24px; padding: 0; border: 1px solid var(--rule-2); border-radius: 50%; cursor: pointer; }
+.theme-colors button.on, .theme-colors button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+:root[data-accent="ink"] { --ac-l: #141413; --ac-d: #e8ebe6; }
+:root[data-accent="green"] { --ac-l: #17694f; --ac-d: #7ee0a1; }
+:root[data-accent="blue"] { --ac-l: #1b4fd8; --ac-d: #8ab4ff; }
+:root[data-accent="rust"] { --ac-l: #b4441a; --ac-d: #f0a070; }
+:root[data-accent="violet"] { --ac-l: #5b3fd0; --ac-d: #b8a6ff; }
+:root[data-accent="amber"] { --ac-l: #8a6400; --ac-d: #e6c36a; }
+:root[data-theme] { --accent: var(--ac-l, #141413); --on-accent: #fff; }
+@media (prefers-color-scheme: dark) { :root[data-theme] { --accent: var(--ac-d, #e8ebe6); --on-accent: #111110; } }
+
+/* shared by every theme: a readable line, room between blocks, and the primary colour on what you can follow */
+[data-theme] .msg .body { max-width: 70ch; }
+[data-theme] .body.md p + p, [data-theme] .body.md p + ul, [data-theme] .body.md p + ol,
+[data-theme] .body.md ul + p, [data-theme] .body.md ol + p { margin-top: 8px; }
+[data-theme] .body.md li + li { margin-top: 4px; }
+[data-theme] .body.md table, [data-theme] .body pre, [data-theme] .msg .files { max-width: none; }
+[data-theme] .body a:not([data-board-file]) { color: var(--accent); text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent); text-underline-offset: 2.5px; }
+[data-theme] .body .mention { color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); text-decoration: none; padding: 0 3px; white-space: nowrap; }
+[data-theme] .body .mention.mine { background: var(--accent); color: var(--on-accent); }
+[data-theme] .body .mention.inactive { color: var(--ink-deact); background: none; }
+[data-theme] .msg.for-me, [data-theme] .msg.open-thread, [data-theme] .msg.pinned { box-shadow: inset 2px 0 0 var(--accent); }
+
+/* ---- Swiss: the standard look, set for reading. Larger text, a stepped grey scale, a grey sidebar. */
+@media (prefers-color-scheme: light) {
+  :root[data-theme="swiss"] { --bg: #fcfcfd; --panel: #f3f3f5; --ink: #161614; --ink-2: #4e4e49; --ink-3: #85847d; --hover: #f5f5f6; --rule: #e3e3e6; --rule-2: #c8c8cc; }
+}
+@media (prefers-color-scheme: dark) { :root[data-theme="swiss"] { --ink-3: #7f7f79; } }
+[data-theme="swiss"] aside { background: var(--panel); }
+[data-theme="swiss"] .msg .body { font-size: 14.5px; line-height: 1.56; max-width: 68ch; }
+[data-theme="swiss"] .msg.first { padding-top: 12px; }
+[data-theme="swiss"] .msg .head .label { color: var(--ink-3); }
+[data-theme="swiss"] .msg .head-meta { color: var(--ink-3); font-variant-numeric: tabular-nums; }
+
+/* ---- Ledger: a record. Who and when sit in a fixed left margin; the text has its own column. */
+@media (prefers-color-scheme: light) {
+  :root[data-theme="ledger"] { --bg: #ffffff; --panel: #f5f5f4; --ink: #121212; --ink-2: #55554f; --ink-3: #8a8a84; --hover: #fafaf9; --rule: #e6e6e2; --rule-2: #cacac4; }
+}
+[data-theme="ledger"] aside { background: var(--panel); }
+[data-theme="ledger"] .msg .body { font-size: 15px; line-height: 1.6; max-width: 68ch; }
+[data-theme="ledger"] .msg.k-person .body { font-weight: 500; }
+[data-theme="ledger"] .msg.first { border-top: 1px solid var(--rule); padding-top: 10px; }
+[data-theme="ledger"] .msg { padding-bottom: 8px; }
+[data-theme="ledger"] .msg .head .label { font: 500 10.5px/1 var(--sans); letter-spacing: .06em; padding: 3px 5px; border: 1px solid var(--rule-2); color: var(--ink-2); }
+[data-theme="ledger"] .msg.k-person .head .label { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+[data-theme="ledger"] .msg .head-meta { font-family: var(--sans); font-size: 11.5px; letter-spacing: 0; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+[data-theme="ledger"] .day { margin: 0; padding: 7px 20px; background: var(--panel); justify-content: flex-start; font-weight: 600; }
+[data-theme="ledger"] .day::before, [data-theme="ledger"] .day::after { display: none; }
+[data-theme="ledger"] .body .mention { color: var(--ink); background: color-mix(in srgb, var(--ink) 8%, transparent); font-weight: 600; }
+/* the margin needs room: the channel column on a wide screen. The thread panel keeps the name above the text. */
+@media (min-width: 901px) {
+  [data-theme="ledger"] main .msg { grid-template-columns: 26px 150px minmax(0, 1fr); column-gap: 12px; align-items: start; }
+  [data-theme="ledger"] main .msg > .avatar { width: 26px; height: 26px; }
+  [data-theme="ledger"] main .msg > .gutter { grid-column: 1 / span 2; text-align: left; padding-left: 38px; }
+  [data-theme="ledger"] main .msg > .content { display: contents; }
+  [data-theme="ledger"] main .msg > .content > * { grid-column: 3; }
+  [data-theme="ledger"] main .msg > .content > .head { grid-column: 2; grid-row: 1 / span 40; flex-direction: column; align-items: flex-start; gap: 4px; flex-wrap: nowrap; }
+}
+
+/* ---- Terminal: a log. Always dark, monospaced, no pictures; names read as prompts. */
+:root[data-theme="terminal"] { --bg: #0e1110; --panel: #151a18; --ink: #d7e0da; --ink-2: #8a9a90; --ink-3: #6b7b72; --ink-deact: #6b7b72; --hover: #151a18;
+  --rule: #222a26; --rule-2: #33403a; --rule-bar: #4a5a52; --select: var(--accent); --select-ink: #0e1110; --x-hover: #1c2320;
+  --accent: var(--ac-d, #7ee0a1); --on-accent: #0e1110; color-scheme: dark; }
+[data-theme="terminal"] body, [data-theme="terminal"] button, [data-theme="terminal"] input, [data-theme="terminal"] textarea, [data-theme="terminal"] select { font-family: var(--mono); }
+[data-theme="terminal"] body { font-size: 13px; }
+[data-theme="terminal"] .msg { grid-template-columns: minmax(0, 1fr); column-gap: 0; padding: 2px 22px; }
+[data-theme="terminal"] .msg > .avatar, [data-theme="terminal"] .msg > .gutter { display: none; }
+[data-theme="terminal"] .msg.first { padding-top: 14px; }
+[data-theme="terminal"] .msg .head .name { color: var(--accent); font-weight: 700; }
+[data-theme="terminal"] .msg .head .name::after { content: " ›"; color: var(--ink-3); font-weight: 400; }
+[data-theme="terminal"] .msg.k-agent .head .name, [data-theme="terminal"] .msg.k-service .head .name { color: #e6c36a; }
+[data-theme="terminal"] .msg .head .name.inactive-name { color: var(--ink-deact); }
+[data-theme="terminal"] .msg .body { font-size: 13.5px; line-height: 1.65; max-width: 84ch; }
+[data-theme="terminal"] .msg.k-person .body, [data-theme="terminal"] .body strong { color: #fff; }
+[data-theme="terminal"] .body a:not([data-board-file]) { text-decoration: none; border-bottom: 1px dotted var(--accent); }
+[data-theme="terminal"] .body .mention { color: var(--on-accent); background: var(--accent); }
+[data-theme="terminal"] .day::before, [data-theme="terminal"] .day::after { border-top-style: dashed; }
+[data-theme="terminal"] .replies { border: 1px dashed var(--rule-2); }
+[data-theme="terminal"] .replies .avatar { display: none; }
+
+/* ---- Messenger: a chat. Rounded bubbles, the same in a channel and in a thread: your own messages sit on the
+   right in the primary colour, other people on the left in a tint of it, agents and services on the left in grey. */
+@media (prefers-color-scheme: light) {
+  :root[data-theme="messenger"] { --bg: #f6f7f9; --panel: #eceef2; --ink: #17181b; --ink-2: #5a5d66; --ink-3: #8e919b; --rule: #e0e3e9; --rule-2: #c6cad3; --bubble: #e9ebf0; --bubble-person: #ffffff; }
+  [data-theme="messenger"] aside { background: #fff; }
+}
+@media (prefers-color-scheme: dark) { :root[data-theme="messenger"] { --bubble: #232322; --bubble-person: #1a1a19; } }
+[data-theme="messenger"] body, [data-theme="messenger"] button, [data-theme="messenger"] input, [data-theme="messenger"] textarea { font-family: ui-rounded, "SF Pro Rounded", "Nunito", var(--sans); }
+[data-theme="messenger"] .msg, [data-theme="messenger"] .msg:hover { background: transparent; }
+[data-theme="messenger"] .msg { padding-top: 3px; padding-bottom: 3px; }
+[data-theme="messenger"] .msg > .content { background: var(--bubble); border-radius: 4px 18px 18px 18px; padding: 9px 14px 10px; justify-self: start; max-width: 100%; }
+[data-theme="messenger"] .msg:not(.first) > .content { border-radius: 18px; }
+[data-theme="messenger"] .msg.k-person > .content { background: color-mix(in srgb, var(--accent) 13%, var(--bubble-person)); }
+[data-theme="messenger"] .msg > .avatar, [data-theme="messenger"] .msg > .avatar > img, [data-theme="messenger"] .msg > .avatar > .pat { border-radius: 50%; }
+[data-theme="messenger"] .msg .head .label, [data-theme="messenger"] .msg .head-meta { font-family: inherit; letter-spacing: 0; text-transform: none; font-size: 11.5px; }
+[data-theme="messenger"] .msg .body { font-size: 15px; line-height: 1.55; }
+[data-theme="messenger"] .replies { background: var(--bg); border-radius: 999px; padding: 4px 12px 4px 5px; }
+[data-theme="messenger"] .day::before, [data-theme="messenger"] .day::after { border: 0; }
+[data-theme="messenger"] .day { justify-content: center; }
+[data-theme="messenger"] .cbox, [data-theme="messenger"] .search-box input { border-radius: 14px; }
+/* the column is as wide as the bubble, so the hover bar can sit on the bubble's corner instead of the row's */
+[data-theme="messenger"] .msg { grid-template-columns: 34px minmax(0, max-content); justify-content: start; }
+[data-theme="messenger"] .msg.mine { grid-template-columns: minmax(0, max-content) 34px; justify-content: end; }
+/* on a touch screen the bar sits under the bubble and half overlaps its bottom edge, near the right corner.
+   "safe end": a bar wider than a short bubble grows away from the avatar instead of over it. */
+@media (hover: none) {
+  [data-theme="messenger"] .msg > .actions { position: relative; top: 0; z-index: 1; justify-self: safe end; margin: -13px 10px 2px 0; box-shadow: 0 1px 3px rgba(20, 25, 40, .14); }
+  [data-theme="messenger"] .msg.mine > .actions { grid-column: 1; }
+  /* room at the bubble's foot for the half that overlaps, so it never covers text or the replies line */
+  [data-theme="messenger"] .msg > .content { padding-bottom: 22px; }
+}
+/* a rounded bar, on a phone (where it sits under the message) as well as on hover */
+[data-theme="messenger"] .msg > .actions { border-radius: 999px; }
+[data-theme="messenger"] .msg > .actions > button:first-child { border-radius: 999px 0 0 999px; padding-left: 9px; }
+[data-theme="messenger"] .msg > .actions > :last-child, [data-theme="messenger"] .msg > .actions > .more-wrap:last-child > [data-more] { border-radius: 0 999px 999px 0; }
+[data-theme="messenger"] .msg > .actions > .more-wrap:last-child > [data-more] { padding-right: 9px; }
+[data-theme="messenger"] .msg > .actions .more-menu { border-radius: 12px; overflow: hidden; }
+@media (hover: hover) {
+  /* always on the bubble's top-right corner. Both column lines are named: an open end would run to the edge of
+     the row, not of the bubble. On a bubble narrower than the bar it grows away from the avatar. */
+  [data-theme="messenger"] .msg > .actions { grid-column: 2 / 3; grid-row: 1; top: -15px; right: min(10px, calc(100% - 132px)); left: auto; box-shadow: 0 1px 3px rgba(20, 25, 40, .14); }
+  [data-theme="messenger"] .msg.mine > .actions { grid-column: 1 / 2; right: 10px; }
+}
+[data-theme="messenger"] .msg.mine > .avatar, [data-theme="messenger"] .msg.mine > .gutter { grid-column: 2; grid-row: 1; }
+[data-theme="messenger"] .msg.mine > .content { grid-column: 1; grid-row: 1; justify-self: end; background: var(--accent); color: var(--on-accent); border-radius: 18px 4px 18px 18px; }
+[data-theme="messenger"] .msg.mine:not(.first) > .content { border-radius: 18px; }
+[data-theme="messenger"] .msg.mine > .content .head .name, [data-theme="messenger"] .msg.mine > .content .body a:not([data-board-file]),
+[data-theme="messenger"] .msg.mine > .content .body .mention { color: var(--on-accent); }
+[data-theme="messenger"] .msg.mine > .content .body .mention { background: color-mix(in srgb, var(--on-accent) 18%, transparent); }
+[data-theme="messenger"] .msg.mine > .content .head .label, [data-theme="messenger"] .msg.mine > .content .head-meta,
+[data-theme="messenger"] .msg.mine > .content .body .edited { color: color-mix(in srgb, var(--on-accent) 72%, transparent); }
+[data-theme="messenger"] .msg.mine > .content .body code, [data-theme="messenger"] .msg.mine > .content .replies { color: var(--ink); }
 </style>
 <style id="avatar-styles"></style>
 </head>
@@ -1386,6 +1533,11 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
         <label class="show-private hidden" id="notify-row" title="A system notification when someone mentions you, replies in your threads or sends you a DM, while this board is open in a tab"><input type="checkbox" id="notify-on"> Notify me in this browser</label>
   <p class="small">System notifications for mentions, DMs and replies in threads you follow. Keep a board tab open.</p>
   <p id="notify-status" class="small" role="status"></p>
+  <h3>Theme</h3>
+  <div class="theme-picks" id="theme-picks" role="radiogroup" aria-label="Theme"></div>
+  <div id="theme-color-row" class="hidden"><div class="theme-colors" id="theme-colors" role="radiogroup" aria-label="Primary colour"></div>
+  <p class="small">The primary colour for links, mentions and highlights in this theme. Each theme remembers its own.</p></div>
+  <p class="small">How the board looks for you. Only you see it, and it follows your account across browsers.</p>
   <h3>Tab icon</h3>
   <div class="tab-colors" id="tab-colors" role="radiogroup" aria-label="Tab icon colour"></div>
   <p class="small">The colour of this board's icon in your browser tabs, so you can tell boards apart. Only you see it.</p>
@@ -2178,6 +2330,7 @@ async function boot() {
   state.settingsSort = {};
   renderMe();
   applyTabColor(state.me.prefs && state.me.prefs.tab_color);
+  applyTheme(state.me.prefs);
   $("tasks-nav").classList.toggle("hidden", state.me.identity_type !== "user");
   $("new-channel").classList.remove("hidden");
   $("new-dm").classList.toggle("hidden", !can("post"));
@@ -2419,6 +2572,46 @@ $("tab-colors").addEventListener("click", (e) => {
   saveSidebarPrefs({ tab_color: c }).then(() => { if ($("tab-colors").isConnected) renderTabColors(); applyTabColor(state.me.prefs && state.me.prefs.tab_color); });
 });
 
+// Reading themes (a personal preference). A theme restyles the whole board, not only its colours; each has
+// a primary colour you can change. Kept in step with THEMES and THEME_COLORS in store.py.
+const THEMES = [
+  { id: "", name: "Standard", hint: "The board as it is" },
+  { id: "swiss", name: "Swiss", hint: "Larger text, shorter lines, a quiet grey sidebar", color: "ink" },
+  { id: "ledger", name: "Ledger", hint: "Who and when in a left margin, the text in its own column", color: "ink" },
+  { id: "terminal", name: "Terminal", hint: "Dark and monospaced, names as prompts, no pictures", color: "green" },
+  { id: "messenger", name: "Messenger", hint: "Rounded bubbles; your own messages sit on the right", color: "green" },
+];
+const THEME_COLORS = [["ink", "#141413", "#e8ebe6"], ["green", "#17694f", "#7ee0a1"], ["blue", "#1b4fd8", "#8ab4ff"],
+  ["rust", "#b4441a", "#f0a070"], ["violet", "#5b3fd0", "#b8a6ff"], ["amber", "#8a6400", "#e6c36a"]];
+const themeOf = (prefs) => THEMES.find((t) => t.id && t.id === (prefs && prefs.theme)) || THEMES[0];
+const themeColorOf = (prefs, theme) => (theme.id && ((prefs && prefs.theme_colors && prefs.theme_colors[theme.id]) || theme.color)) || "";
+function applyTheme(prefs) {
+  const theme = themeOf(prefs), color = themeColorOf(prefs, theme), root = document.documentElement;
+  if (theme.id) { root.dataset.theme = theme.id; root.dataset.accent = color; store.set("theme", theme.id); store.set("theme-color", color); }
+  else { delete root.dataset.theme; delete root.dataset.accent; store.del("theme"); store.del("theme-color"); }
+}
+function renderThemePrefs() {
+  const prefs = state.me.prefs, theme = themeOf(prefs), color = themeColorOf(prefs, theme);
+  $("theme-picks").innerHTML = THEMES.map((t) => `<button type="button" role="radio" aria-checked="${t === theme}" class="${t === theme ? "on" : ""}" ` +
+    `data-theme-pick="${t.id}"><b>${esc(t.name)}</b><span>${esc(t.hint)}</span></button>`).join("");
+  $("theme-color-row").classList.toggle("hidden", !theme.id);
+  const dark = theme.id === "terminal" || matchMedia("(prefers-color-scheme: dark)").matches;
+  $("theme-colors").innerHTML = THEME_COLORS.map(([id, light, darkValue]) => `<button type="button" role="radio" aria-checked="${id === color}" ` +
+    `class="${id === color ? "on" : ""}" data-theme-color="${id}" style="background:${dark ? darkValue : light}" title="${id}${id === theme.color ? " (default)" : ""}"></button>`).join("");
+}
+const afterThemeSave = () => { if ($("theme-picks").isConnected) renderThemePrefs(); applyTheme(state.me.prefs); };
+$("theme-picks").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-theme-pick]"); if (!b) return;
+  // shown at once; if the save fails the preference goes back to the saved theme
+  saveSidebarPrefs({ theme: b.dataset.themePick || null }).then(afterThemeSave); afterThemeSave();
+});
+$("theme-colors").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-theme-color]"), theme = themeOf(state.me.prefs); if (!b || !theme.id) return;
+  const colors = { ...((state.me.prefs && state.me.prefs.theme_colors) || {}) };
+  if (b.dataset.themeColor === theme.color) delete colors[theme.id]; else colors[theme.id] = b.dataset.themeColor;
+  saveSidebarPrefs({ theme_colors: colors }).then(afterThemeSave); afterThemeSave();
+});
+
 // Personal sidebar layout uses the existing account preferences endpoint.
 const channelGroups = () => (state.me.prefs && state.me.prefs.channel_groups) || [];
 let prefQueue = Promise.resolve(), prefRevision = 0, prefChanged = {}, prefConfirmed = null, prefOwner = null;
@@ -2429,7 +2622,7 @@ function saveSidebarPrefs(changes) {
   for (const key of Object.keys(changes)) prefChanged[key] = revision;
   state.me.prefs = { ...state.me.prefs, ...changes }; renderChannels();
   const reconcile = (prefs) => {
-    for (const key of ["channel_groups", "channel_order", "show_private", "hide_archived", "tab_color"]) {
+    for (const key of ["channel_groups", "channel_order", "show_private", "hide_archived", "tab_color", "theme", "theme_colors"]) {
       if ((prefChanged[key] || 0) > revision) continue;
       if (key in prefs) state.me.prefs[key] = prefs[key]; else delete state.me.prefs[key];
     }
@@ -2442,7 +2635,7 @@ function saveSidebarPrefs(changes) {
       if (!state.me || state.me.id !== owner) return false;
       prefConfirmed = prefs; reconcile(prefs); return true;
     } catch (e) {
-      if (state.me && state.me.id === owner) { reconcile(prefConfirmed); alert("Could not save the sidebar: " + e.message); }
+      if (state.me && state.me.id === owner) { reconcile(prefConfirmed); alert(("theme" in changes || "theme_colors" in changes ? "Could not save the theme: " : "Could not save the sidebar: ") + e.message); }
       return false;
     }
   });
@@ -4402,7 +4595,7 @@ function renderList(container, list, opts = {}) {
     if (!opts.noDays && (!prev || fmtDay(prev.created_at) !== day)) { container.insertAdjacentHTML("beforeend", `<div class="day label">${esc(day)}</div>`); prev = null; }
     const grouped = prev && prev.sender.id === m.sender.id && m.created_at - prev.created_at < 300 && !(prev.replies && prev.replies.count && !opts.inThread);
     const el = document.createElement("div");
-    el.className = "msg" + (grouped ? "" : " first") + (m.pinned ? " pinned" : "") + (state.panel && state.panel.type === "thread" && state.panel.root.id === m.id && !opts.inThread ? " open-thread" : "") +
+    el.className = "msg k-" + kindLabel(m.sender) + (m.sender.id === state.me.id ? " mine" : "") + (grouped ? "" : " first") + (m.pinned ? " pinned" : "") + (state.panel && state.panel.type === "thread" && state.panel.root.id === m.id && !opts.inThread ? " open-thread" : "") +
       ((m.mentions || []).some((x) => x.id === state.me.id) ? " for-me" : "");
     el.dataset.mid = m.id;
     el.innerHTML = messageHTML(m, !grouped, opts);
@@ -7996,6 +8189,7 @@ function sortSettingsTable(tab, values) {
 async function settingsPersonal() {
   $("sbody").replaceChildren($("personal-preferences"));
   renderTabColors();
+  renderThemePrefs();
   syncNotify();
 }
 
