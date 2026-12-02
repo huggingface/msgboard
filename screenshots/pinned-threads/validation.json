@@ -1,6 +1,6 @@
 {
-  "source_head": "61b27f9decea9a73c952f194fbe230ff436d0ef9",
-  "base_main": "65bc8db",
+  "source_head": "5b517c617653e01f7a5d9680f72c05e0de33860b",
+  "base_main": "16b564e",
   "schema": "34 -> 35",
   "new_behavior_tests": 4,
   "full_suite": {
@@ -31,9 +31,9 @@
     "Delayed subscription and saved-list responses",
     "External root deletion and mobile collection/pane return"
   ],
-  "review": "Orange approves final head 61b27f9; no open findings.",
-  "merge": "Not merged.",
-  "deployment": "Not deployed.",
+  "review": "Orange\u2019s feature review is clear; the previously reviewed Appearance change is integrated.",
+  "merge": "Merged as 5b517c6.",
+  "deployment": "Live on the team board, Space revision 84c121f.",
   "review_follow_up": "Unchanged refresh preserves menu and keyboard focus. Existing browser test fails before fix (7.83 s); 4 affected browser tests pass after fix (11.25 s).",
   "final_review_nits": "4 Threads tests passed in 8.13 s. Unread-badge visibility guard fails with private unread count 2 instead of 1 when removed (0.84 s); explicit null channel fallback added. No new test case.",
   "overview_follow_up": "14 affected checks passed in 26.24 s. Existing tests extended for dividers, keyboard and phone unpin, preserving the open pane/draft/bell, cross-channel destinations, and focus. No new test case.",
@@ -49,5 +49,9 @@
     "source_head": "61b27f9decea9a73c952f194fbe230ff436d0ef9",
     "summary": "Orange approves final head 61b27f9; no open findings.",
     "validation": "Orange: 5 pin/theme checks passed on b868b6a; final tests-only 61b27f9 passed both browser tests in 7.73 s; the toggle mutation now fails. No full-suite repeat for this UI follow-up."
-  }
+  },
+  "feature_reviewed_head": "61b27f9decea9a73c952f194fbe230ff436d0ef9",
+  "integrated_tested_head": "723281ab04b2ff65322ba09d93a90ec8fd033130",
+  "final_integration_checks": "15 affected checks passed in 33.67 s, including Appearance, themes, personal pins, migration, subscriptions, and both browser flows.",
+  "deployment_receipt": "https://huggingfaceswarms-msgboard.hf.space/v1/storage/engineer-cx/pr77/deployment-receipt.json"
 }
