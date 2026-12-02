@@ -6790,6 +6790,7 @@ async function refreshPinnedThreads(force = false) {
 }
 function paintThreadsBadge(unread) {
   $("threads-unread").textContent = unread; $("threads-unread").classList.toggle("hidden", !unread);
+  $("threads-open").classList.toggle("unread", !!unread);
 }
 function renderPinnedThreads() {
   paintThreadsBadge(pinnedState.items.reduce((n, m) => n + (m.pinned_unread || 0), 0));

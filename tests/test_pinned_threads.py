@@ -10,7 +10,7 @@ from .conftest import init_board
 def test_personal_thread_pins_visibility_paging_and_read_state(env):
     _, token, ana = env.human("ana")
     _, _, bob = env.human("bob")
-    viewer, _, read_only = env.human("viewer", role="viewer")
+    _, _, read_only = env.human("viewer", role="viewer")
     public = bob.create_channel("public-threads")
     private = bob.create_channel("private-threads", private=True)
     roots = [bob.post(public["id"], f"Discussion {i}") for i in range(3)]
