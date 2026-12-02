@@ -6898,6 +6898,11 @@ const pinnedState = { items: [], request: 0, version: 0, loaded: false, busy: ne
 function resetPinnedThreads() {
   pinnedState.items = []; pinnedState.loaded = false; pinnedState.request++; pinnedState.version++;
   pinnedState.busy.clear();
+  if (state.view === "threads") {
+    if (state.poll) state.poll.abort();
+    channelNavigation++; state.current = null; state.byId.clear(); state.roots = [];
+    $("messages").replaceChildren(); closePanel();
+  }
 }
 function paintThreadPin() {
   const button = $("panel-pin-thread"), root = state.panel?.type === "thread" && state.panel.root;
