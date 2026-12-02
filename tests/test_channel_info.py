@@ -122,6 +122,13 @@ def test_member_flag_and_show_private_preference(env):
     assert http.put("/me/prefs", json={"tab_color": "blue"}).status_code == 400
     assert http.put("/me/prefs", json={"tab_color": "#123456"}).status_code == 400   # only the offered colours
     assert http.put("/me/prefs", json={"tab_color": None}).json() == {}
+    assert http.put("/me/prefs", json={"theme": "ledger", "theme_colors": {"ledger": "rust"}}).json() == {
+        "theme": "ledger", "theme_colors": {"ledger": "rust"}}
+    for bad in ({"theme": "neon"}, {"theme": 3}, {"theme_colors": {"neon": "rust"}}, {"theme_colors": {"ledger": "#b4441a"}},
+                {"theme_colors": ["rust"]}):                                         # only the offered themes and colours
+        assert http.put("/me/prefs", json=bad).status_code == 400
+        assert http.get("/me").json()["prefs"] == {"theme": "ledger", "theme_colors": {"ledger": "rust"}}
+    assert http.put("/me/prefs", json={"theme": None, "theme_colors": None}).json() == {}
     assert pub["id"] in seen
 
 

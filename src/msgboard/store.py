@@ -345,15 +345,22 @@ def get_prefs(conn, pid: int) -> dict:
 
 # The colours the dashboard offers for its tab icon (kept in step with TAB_COLORS in dashboard.html).
 TAB_COLORS = ("#dc2626", "#ea580c", "#ca8a04", "#16a34a", "#0d9488", "#2563eb", "#7c3aed", "#db2777")
+# The reading themes the dashboard offers and the primary colours each can take (kept in step with
+# THEMES and THEME_COLORS in dashboard.html). No theme means the standard look.
+THEMES = ("swiss", "ledger", "terminal", "messenger")
+THEME_COLORS = ("ink", "green", "blue", "rust", "violet", "amber")
 
 
 def update_prefs(conn, p: Principal, changes, now: float) -> dict:
     """Your own preferences. `channel_order`: channel ids in the order you want them in the sidebar;
     `hidden_dms`: DM channel ids hidden from your sidebar; `show_private`: admins list private channels
-    and DMs they are not part of; `tab_color`: the colour of this board's icon in your browser tabs."""
-    supported = {"channel_order", "channel_groups", "show_private", "hide_archived", "hidden_dms", "tab_color"}
+    and DMs they are not part of; `tab_color`: the colour of this board's icon in your browser tabs;
+    `theme`: how the board looks for you; `theme_colors`: your primary colour for each theme."""
+    supported = {"channel_order", "channel_groups", "show_private", "hide_archived", "hidden_dms", "tab_color",
+                 "theme", "theme_colors"}
     if not isinstance(changes, dict) or set(changes) - supported:
-        raise bad_request("supported preferences: channel_order, channel_groups, show_private, hide_archived, hidden_dms, tab_color")
+        raise bad_request("supported preferences: channel_order, channel_groups, show_private, hide_archived, hidden_dms, "
+                          "tab_color, theme, theme_colors")
     prefs = get_prefs(conn, p.id)
     if "tab_color" in changes:
         color = changes["tab_color"]
@@ -363,6 +370,26 @@ def update_prefs(conn, p: Principal, changes, now: float) -> dict:
             prefs["tab_color"] = color
         else:
             prefs.pop("tab_color", None)
+    if "theme" in changes:
+        theme = changes["theme"]
+        if theme is not None and theme not in THEMES:
+            raise bad_request("theme must be one of " + ", ".join(THEMES) + ", or null for the standard look")
+        if theme:
+            prefs["theme"] = theme
+        else:
+            prefs.pop("theme", None)
+    if "theme_colors" in changes:
+        colors = changes["theme_colors"]
+        if colors is None:
+            colors = {}
+        if (not isinstance(colors, dict) or set(colors) - set(THEMES)
+                or any(c not in THEME_COLORS for c in colors.values())):
+            raise bad_request("theme_colors must map themes (" + ", ".join(THEMES) + ") to one of "
+                              + ", ".join(THEME_COLORS) + ", or be null for the defaults")
+        if colors:
+            prefs["theme_colors"] = dict(colors)
+        else:
+            prefs.pop("theme_colors", None)
     if "hide_archived" in changes:
         if not isinstance(changes["hide_archived"], bool):
             raise bad_request("hide_archived must be true or false")
