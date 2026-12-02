@@ -6952,6 +6952,8 @@ async function refreshPinnedThreads(force = false) {
       if (!res.has_more) break;
       before = res.next_cursor;
     }
+    // An unchanged poll must not rebuild actions, keyboard focus, or a live editor.
+    const changed = !pinnedState.loaded || JSON.stringify(pinnedState.items) !== JSON.stringify(rows);
     pinnedState.items = rows.map((m) => {
       const known = state.byId.get(m.id);
       if (known && state.view === "threads") { Object.assign(known, m); return known; }
@@ -6976,7 +6978,8 @@ async function refreshPinnedThreads(force = false) {
         }
       }
       state.roots = pinnedState.items;
-      renderPinnedThreads(); paintThreadPin();
+      if (changed) renderPinnedThreads();
+      paintThreadPin();
     }
   } catch (e) {
     if (request === pinnedState.request && state.view === "threads" && !pinnedState.loaded)

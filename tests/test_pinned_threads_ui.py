@@ -60,6 +60,20 @@ def test_saved_threads_original_messages_side_pane_and_cross_channel_actions(env
         assert page.locator(".threads-group").all_text_contents() == ["alpha", "zulu"]
         page.screenshot(path=str(tmp_path / "threads-channel.png"))
         page.locator('[data-threads-sort="recent"]').click()
+        # An unchanged account refresh must retain open actions and actual keyboard focus.
+        row = page.locator(f'#messages .msg[data-mid="{a["id"]}"]')
+        row.hover()
+        row.get_by_role("button", name="More actions", exact=True).click()
+        action = row.get_by_role("menuitem", name="Copy message text", exact=True)
+        action.focus()
+        with page.expect_response(lambda r: '/v1/me/threads?limit=100' in r.url):
+            page.evaluate("window.dispatchEvent(new Event('focus'))")
+        # Both requests run on the same connection; the next browser turn follows the refresh.
+        with page.expect_response(lambda r: r.url.endswith('/v1/me')):
+            page.evaluate("fetch('v1/me',{headers:{Authorization:'Bearer '+localStorage.getItem('msgboard:token')}})")
+        pw.expect(action).to_be_visible()
+        pw.expect(action).to_be_focused()
+        action.press("Escape")
 
         def open_thread(root):
             page.locator(f'#messages .replies[data-thread="{root["id"]}"]').click()
