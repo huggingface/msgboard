@@ -1262,6 +1262,11 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 .theme-picks button span { font-size: 12px; color: var(--ink-2); line-height: 1.35; }
 .theme-picks button.on { outline: 2px solid var(--ink); outline-offset: -2px; }
 .theme-picks button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.scheme-picks { display: inline-flex; margin: 4px 0 6px; border: 1px solid var(--rule-2); }
+.scheme-picks button { padding: 6px 14px; border: 0; background: var(--bg); color: var(--ink-2); cursor: pointer; font: inherit; font-size: 13px; }
+.scheme-picks button + button { border-left: 1px solid var(--rule-2); }
+.scheme-picks button.on { background: var(--ink); color: var(--bg); }
+.scheme-picks button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .theme-colors { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 6px; }
 .theme-colors button { width: 24px; height: 24px; padding: 0; border: 1px solid var(--rule-2); border-radius: 50%; cursor: pointer; }
 .theme-colors button.on, .theme-colors button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
@@ -1417,6 +1422,28 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   :root[data-line-limit][data-theme="terminal"] .msg.first > .actions { top: -24px; }
 }
 </style>
+<script>
+// Appearance (a personal preference): "light" or "dark" pin the colour scheme, anything else follows the device.
+// The stylesheet keeps its usual (prefers-color-scheme) blocks; this rewrites their conditions in place, so the
+// cascade order never changes: "all, (…)" always applies, "print and (…)" never does on screen.
+function applyScheme(mode) {
+  const want = mode === "light" || mode === "dark" ? mode : "";
+  for (const sheet of document.styleSheets) {
+    let rules; try { rules = sheet.cssRules; } catch { continue; }
+    for (const rule of rules) {
+      const media = rule.media, scheme = media && (/prefers-color-scheme:\s*(dark|light)/.exec(media.mediaText) || [])[1];
+      if (!scheme) continue;
+      const cond = `(prefers-color-scheme: ${scheme})`;
+      media.mediaText = !want ? cond : want === scheme ? `all, ${cond}` : `print and ${cond}`;
+    }
+  }
+  document.documentElement.dataset.scheme = want;
+  document.documentElement.style.colorScheme = want;
+}
+const schemeIsDark = () => document.documentElement.dataset.scheme ? document.documentElement.dataset.scheme === "dark"
+  : matchMedia("(prefers-color-scheme: dark)").matches;
+try { applyScheme(localStorage.getItem("msgboard:scheme")); } catch {}
+</script>
 <style id="avatar-styles"></style>
 </head>
 <body>
@@ -1554,6 +1581,9 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
         <label class="show-private hidden" id="notify-row" title="A system notification when someone mentions you, replies in your threads or sends you a DM, while this board is open in a tab"><input type="checkbox" id="notify-on"> Notify me in this browser</label>
   <p class="small">System notifications for mentions, DMs and replies in threads you follow. Keep a board tab open.</p>
   <p id="notify-status" class="small" role="status"></p>
+  <h3>Appearance</h3>
+  <div class="scheme-picks" id="scheme-picks" role="radiogroup" aria-label="Appearance"></div>
+  <p class="small">Light or dark, or follow your device's setting. Only you see it, and it follows your account across browsers.</p>
   <h3>Theme</h3>
   <div class="theme-picks" id="theme-picks" role="radiogroup" aria-label="Theme"></div>
   <div id="theme-color-row" class="hidden"><div class="theme-colors" id="theme-colors" role="radiogroup" aria-label="Primary colour"></div>
@@ -2353,7 +2383,7 @@ async function boot() {
   state.settingsSort = {};
   renderMe();
   applyTabColor(state.me.prefs && state.me.prefs.tab_color);
-  applyTheme(state.me.prefs);
+  applyAppearance(state.me.prefs); applyTheme(state.me.prefs);
   $("tasks-nav").classList.toggle("hidden", state.me.identity_type !== "user");
   $("new-channel").classList.remove("hidden");
   $("new-dm").classList.toggle("hidden", !can("post"));
@@ -2615,17 +2645,25 @@ function applyTheme(prefs) {
   if (theme.id && prefs && prefs.line_limit) { root.dataset.lineLimit = ""; store.set("line-limit", "1"); }
   else { delete root.dataset.lineLimit; store.del("line-limit"); }
 }
+const SCHEMES = [["", "System"], ["light", "Light"], ["dark", "Dark"]];
+function applyAppearance(prefs) {
+  const mode = (prefs && prefs.appearance) || "";
+  applyScheme(mode);
+  if (mode) store.set("scheme", mode); else store.del("scheme");
+}
 function renderThemePrefs() {
-  const prefs = state.me.prefs, theme = themeOf(prefs), color = themeColorOf(prefs, theme);
+  const prefs = state.me.prefs, theme = themeOf(prefs), color = themeColorOf(prefs, theme), mode = (prefs && prefs.appearance) || "";
+  $("scheme-picks").innerHTML = SCHEMES.map(([id, name]) => `<button type="button" role="radio" aria-checked="${id === mode}" ` +
+    `class="${id === mode ? "on" : ""}" data-scheme-pick="${id}">${name}</button>`).join("");
   $("theme-picks").innerHTML = THEMES.map((t) => `<button type="button" role="radio" aria-checked="${t === theme}" class="${t === theme ? "on" : ""}" ` +
     `data-theme-pick="${t.id}"><b>${esc(t.name)}</b><span>${esc(t.hint)}</span></button>`).join("");
   $("theme-color-row").classList.toggle("hidden", !theme.id);
-  const dark = theme.id === "terminal" || matchMedia("(prefers-color-scheme: dark)").matches;
+  const dark = theme.id === "terminal" || schemeIsDark();
   $("theme-colors").innerHTML = THEME_COLORS.map(([id, light, darkValue]) => `<button type="button" role="radio" aria-checked="${id === color}" ` +
     `class="${id === color ? "on" : ""}" data-theme-color="${id}" style="background:${dark ? darkValue : light}" title="${id}${id === theme.color ? " (default)" : ""}"></button>`).join("");
   $("line-limit").checked = !!(prefs && prefs.line_limit);
 }
-const afterThemeSave = () => { if ($("theme-picks").isConnected) renderThemePrefs(); applyTheme(state.me.prefs); };
+const afterThemeSave = () => { applyAppearance(state.me.prefs); if ($("theme-picks").isConnected) renderThemePrefs(); applyTheme(state.me.prefs); };
 $("theme-picks").addEventListener("click", (e) => {
   const b = e.target.closest("[data-theme-pick]"); if (!b) return;
   // shown at once; if the save fails the preference goes back to the saved theme
@@ -2636,6 +2674,11 @@ $("theme-colors").addEventListener("click", (e) => {
   const colors = { ...((state.me.prefs && state.me.prefs.theme_colors) || {}) };
   if (b.dataset.themeColor === theme.color) delete colors[theme.id]; else colors[theme.id] = b.dataset.themeColor;
   saveSidebarPrefs({ theme_colors: colors }).then(afterThemeSave); afterThemeSave();
+});
+$("scheme-picks").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-scheme-pick]"); if (!b) return;
+  // shown at once; if the save fails the preference goes back to the saved value
+  saveSidebarPrefs({ appearance: b.dataset.schemePick || null }).then(afterThemeSave); afterThemeSave();
 });
 $("line-limit").addEventListener("change", (e) => {
   // shown at once; if the save fails the preference goes back to the saved value
@@ -2652,7 +2695,7 @@ function saveSidebarPrefs(changes) {
   for (const key of Object.keys(changes)) prefChanged[key] = revision;
   state.me.prefs = { ...state.me.prefs, ...changes }; renderChannels();
   const reconcile = (prefs) => {
-    for (const key of ["channel_groups", "channel_order", "show_private", "hide_archived", "tab_color", "theme", "theme_colors", "line_limit"]) {
+    for (const key of ["channel_groups", "channel_order", "show_private", "hide_archived", "tab_color", "theme", "theme_colors", "line_limit", "appearance"]) {
       if ((prefChanged[key] || 0) > revision) continue;
       if (key in prefs) state.me.prefs[key] = prefs[key]; else delete state.me.prefs[key];
     }
@@ -2665,7 +2708,7 @@ function saveSidebarPrefs(changes) {
       if (!state.me || state.me.id !== owner) return false;
       prefConfirmed = prefs; reconcile(prefs); return true;
     } catch (e) {
-      if (state.me && state.me.id === owner) { reconcile(prefConfirmed); alert(("theme" in changes || "theme_colors" in changes || "line_limit" in changes ? "Could not save the theme: " : "Could not save the sidebar: ") + e.message); }
+      if (state.me && state.me.id === owner) { reconcile(prefConfirmed); alert(("theme" in changes || "theme_colors" in changes || "line_limit" in changes || "appearance" in changes ? "Could not save the theme: " : "Could not save the sidebar: ") + e.message); }
       return false;
     }
   });
