@@ -6921,7 +6921,10 @@ async function toggleThreadPin(id) {
     const copies = [root, state.byId.get(id), state.panel?.root, ...pinnedState.items].filter((m) => m?.id === id);
     for (const m of copies) { if (m.subscription) m.subscription.pinned = result.pinned; }
     if (!on) pinnedState.items = pinnedState.items.filter((m) => m.id !== id);
-    else if (!pinnedState.items.some((m) => m.id === id)) pinnedState.items.push(root);
+    else if (!pinnedState.items.some((m) => m.id === id)) {
+      root.channel = { id: channel.id, name: channel.name, kind: channel.kind, members: channel.members };
+      pinnedState.items.push(root);
+    }
   } catch (e) { if (state.me?.id === owner) alert("Could not save the thread pin: " + e.message); }
   finally {
     if (state.me?.id === owner) { pinnedState.busy.delete(id); pinnedState.version++; paintThreadPin(); renderPinnedThreads(); refreshPinnedThreads(true); }
@@ -6992,7 +6995,7 @@ function renderPinnedThreads() {
   if (holdWhileScrolling("feed", renderPinnedThreads)) return;
   const mode = store.get("threads-sort") === "channel" ? "channel" : "recent";
   const rows = pinnedState.items.slice().sort((a, b) => {
-    const byChannel = mode === "channel" ? channelTitle(messageChannel(a) || a.channel).localeCompare(channelTitle(messageChannel(b) || b.channel), undefined, { sensitivity: "base" }) : 0;
+    const byChannel = mode === "channel" ? (channelTitle(messageChannel(a) || a.channel).localeCompare(channelTitle(messageChannel(b) || b.channel), undefined, { sensitivity: "base" }) || a.channel_id - b.channel_id) : 0;
     return byChannel || (b.replies?.last_at || b.created_at) - (a.replies?.last_at || a.created_at) || b.id - a.id;
   });
   box.innerHTML = `<div class="threads-toolbar"><button class="btn ghost small ${mode === "recent" ? "on" : ""}" data-threads-sort="recent">Last reply${mode === "recent" ? " ↓" : ""}</button><button class="btn ghost small ${mode === "channel" ? "on" : ""}" data-threads-sort="channel">Channel${mode === "channel" ? " ↑" : ""}</button></div>`;
@@ -7146,7 +7149,17 @@ async function openThread(rootId) {
   mountComposer($("panel-composer"), { placeholder: "Reply…", replyTo: () => root.id });
   renderFeed(false);
   const version = subscriptionVersions.get(rootId), read = beginSubscriptionRead(rootId);
-  const page = await api("GET", `/channels/${c.id}/messages?thread=${rootId}&limit=500`);
+  let page;
+  try { page = await api("GET", `/channels/${c.id}/messages?thread=${rootId}&limit=500`); }
+  catch (e) {
+    if (navigation !== channelNavigation || state.panel?.root !== root) return;
+    if (e.status === 403 || e.status === 404) { closePanel(); refreshPinnedThreads(true); }
+    else {
+      $("panel-scroll").innerHTML = `<div class="empty">${esc(e.message)} <button class="linkish" id="thread-retry">Retry</button></div>`;
+      $("thread-retry").onclick = () => openThread(rootId);
+    }
+    return;
+  }
   if (navigation !== channelNavigation || !state.panel || state.panel.root !== root) return;
   for (const m of page.messages) { if (!state.byId.has(m.id)) remember(m); }
   const freshRoot = page.messages.find((m) => m.id === rootId);
