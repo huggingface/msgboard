@@ -253,6 +253,21 @@ def test_thread_pin_and_subscription_races_do_not_restore_stale_choices(env):
         pw.expect(page.locator("#messages .msg")).to_have_count(1)
         page.locator(f'#messages .replies[data-thread="{root["id"]}"]').click()
         pw.expect(page.locator("#panel")).to_be_visible()
+        # The item can outlive its pin briefly: a fresh thread read must not turn overview Unpin into Pin.
+        ana.pin_thread(channel["id"], root["id"], False)
+        held.pop("list_route")
+        page.route("**/v1/me/threads?*", hold_saved_list)
+        page.locator(f'#messages .replies[data-thread="{root["id"]}"]').click()
+        pw.expect(pin).to_have_attribute("aria-pressed", "false")
+        page.locator(".threads-unpin").click()
+        pw.expect(page.locator("#messages .msg")).to_have_count(0)
+        assert not ana.thread_subscription(channel["id"], root["id"])["pinned"]
+        with page.expect_response(lambda r: r.url.endswith('/v1/me')):
+            page.evaluate("fetch('v1/me',{headers:{Authorization:'Bearer '+localStorage.getItem('msgboard:token')}})")
+        held["list_route"].fulfill(response=held["list_response"])
+        page.unroute("**/v1/me/threads?*", hold_saved_list)
+        pin.click()
+        pw.expect(page.locator("#messages .msg")).to_have_count(1)
         env.op.delete_message(channel["id"], root["id"])
         page.evaluate("window.dispatchEvent(new Event('focus'))")
         pw.expect(page.locator("#messages .msg")).to_have_count(0)
