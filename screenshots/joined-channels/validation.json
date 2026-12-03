@@ -1,0 +1,31 @@
+{
+  "source": "3f81aa999344998dd3b85674604208e64805dd51",
+  "runtime_source": "6cb2e76f4709bc5f5fcd8e9d4fd025e3b1f85d38",
+  "base": "6526ed5972e0bb1e8c683a9c56f6c834ed88bf4a",
+  "default": "on when absent; explicit false persists",
+  "focused_tests": {
+    "passed": 9,
+    "seconds": 18.25
+  },
+  "full_run": {
+    "passed": 306,
+    "outdated_fixture_failures": 3,
+    "live_excluded": 1,
+    "seconds": 468.23
+  },
+  "final_fixture_replays_including_default_browser": {
+    "passed": 4,
+    "seconds": 14.63
+  },
+  "offline_cases_verified": 309,
+  "production_changes_after_full_run": "Admin-private-channel opt-in override; focused checks rerun",
+  "fixture_change": "Three existing cross-channel tests explicitly opt out using the public preferences API; no global fixture change",
+  "schema_change": false,
+  "new_endpoints": 0,
+  "existing_ruff_warnings": 4,
+  "new_ruff_warnings": 0,
+  "final_admin_override_tests": {
+    "passed": 9,
+    "seconds": 17.64
+  }
+}
