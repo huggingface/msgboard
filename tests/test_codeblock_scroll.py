@@ -203,7 +203,7 @@ def test_codeblock_horizontal_scroll_and_affordances(env):
         )
         assert mine_colors["fg"] != mine_colors["bg"], mine_colors
 
-        # Theme switch + data-line-limit toggle via real Settings UI updates markScrollingCode().
+        # Theme switch + data-line-limit toggle via real Settings UI persists prefs and updates scroll state.
         # (Loop ended on messenger with line_limit=True; switching to swiss keeps line_limit=True.)
         page.goto(f"{env.url}/#settings")
         with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/me/prefs")):
@@ -221,6 +221,22 @@ def test_codeblock_horizontal_scroll_and_affordances(env):
         with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/me/prefs")):
             page.locator("#line-limit").check()
         page.goto(f"{env.url}/#code-scroll")
+        pw.expect(medium_pre).to_have_class(re.compile(r"\bhscroll\b"))
+
+        # Live recomputation via applyTheme() on the retained message DOM (no navigation or feed rehydration).
+        retained_pre = medium_pre.element_handle()
+        same_node_js = "([el, mid]) => el.isConnected && el === document.querySelector(`#messages .msg[data-mid=\"${mid}\"] .body pre`)"
+        page.evaluate("() => applyTheme({ theme: 'swiss', line_limit: false })")
+        assert page.evaluate(same_node_js, [retained_pre, medium_msg["id"]])
+        pw.expect(medium_pre).not_to_have_class(re.compile(r"\bhscroll\b"))
+        page.evaluate("() => applyTheme({ theme: 'swiss', line_limit: true })")
+        assert page.evaluate(same_node_js, [retained_pre, medium_msg["id"]])
+        pw.expect(medium_pre).to_have_class(re.compile(r"\bhscroll\b"))
+        page.evaluate("() => applyTheme({})")
+        assert page.evaluate(same_node_js, [retained_pre, medium_msg["id"]])
+        pw.expect(medium_pre).not_to_have_class(re.compile(r"\bhscroll\b"))
+        # Restore the saved swiss + line_limit=true prefs cleanly.
+        page.evaluate("() => applyTheme(state.me.prefs)")
         pw.expect(medium_pre).to_have_class(re.compile(r"\bhscroll\b"))
 
         # 6. Message preview unfurl: collapsed keeps overflow-x: hidden; expanded scrolls with thin scrollbar.
