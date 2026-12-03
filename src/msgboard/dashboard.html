@@ -392,11 +392,34 @@ body.resizing iframe { pointer-events: none; }
 .body.md hr { border: 0; border-top: 1px solid var(--rule); margin: 8px 0; }
 .body.md del { color: var(--ink-3); }
 .body.md pre code { border: 0; padding: 0; background: none; }
-.body pre.hscroll { padding-bottom: 18px; }
+/* Always-visible thin horizontal scrollbar on overflowing code blocks so macOS/Safari overlay scrollbars don't hide scrollability.
+   Reset inherited scrollbar-color from .scroll to auto so ::-webkit-scrollbar renders in WebKit/Blink; Firefox uses @supports below. */
+.body pre.hscroll { padding-bottom: 10px; }
+.body pre.hscroll, .msg-unfurl-body pre { scrollbar-color: auto; }
+.body pre.hscroll::-webkit-scrollbar, .msg-unfurl-body pre::-webkit-scrollbar { height: 6px; }
+.body pre.hscroll::-webkit-scrollbar-track, .msg-unfurl-body pre::-webkit-scrollbar-track { background: transparent; }
+.body pre.hscroll::-webkit-scrollbar-thumb, .msg-unfurl-body pre::-webkit-scrollbar-thumb { background: var(--rule-2); border-radius: 3px; }
+.body pre.hscroll::-webkit-scrollbar-thumb:hover, .msg-unfurl-body pre::-webkit-scrollbar-thumb:hover { background: var(--ink-3); }
+@supports not selector(::-webkit-scrollbar) {
+  .body pre.hscroll, .msg-unfurl-body pre { scrollbar-width: thin; scrollbar-color: var(--rule-2) transparent; }
+}
+@media (forced-colors: active) {
+  .body pre.hscroll, .msg-unfurl-body pre { scrollbar-color: auto; }
+  .body pre.hscroll::-webkit-scrollbar-thumb, .msg-unfurl-body pre::-webkit-scrollbar-thumb { background: CanvasText; }
+}
 .body pre.wrap { white-space: pre-wrap; overflow-wrap: anywhere; padding-right: 58px; }
-/* code blocks: copy and wrap buttons, top right, on hover */
-.codewrap { position: relative; white-space: normal; }
-.codebar { position: absolute; top: 5px; right: 5px; display: flex; gap: 2px; opacity: 0; transition: opacity .1s; }
+/* code blocks: copy and wrap buttons, top right, on hover; right-edge fade when horizontally scrollable until scrolled to the end */
+.codewrap { position: relative; white-space: normal; margin: 4px 0; min-width: 0; max-width: 100%; }
+.codewrap > pre { margin: 0; }
+.codewrap:has(> pre.hscroll)::after {
+  content: ""; position: absolute; top: 1px; right: 1px; bottom: 7px; width: 28px;
+  pointer-events: none; background: linear-gradient(to right, transparent, var(--panel) 88%);
+  opacity: 1; transition: opacity .15s;
+}
+.codewrap:has(> pre.hscroll.hscroll-end)::after { opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .codewrap:has(> pre.hscroll)::after { transition: none; } }
+@media (forced-colors: active) { .codewrap:has(> pre.hscroll)::after { display: none; } }
+.codebar { position: absolute; top: 5px; right: 5px; z-index: 1; display: flex; gap: 2px; opacity: 0; transition: opacity .1s; }
 .codewrap:hover .codebar, .codebar:focus-within { opacity: 1; }
 @media (hover: none) { .codebar { opacity: 1; } }
 .codebar button { width: 22px; height: 22px; padding: 2px; border: 1px solid var(--rule); background: var(--bg); color: var(--ink-2); cursor: pointer; }
@@ -466,6 +489,8 @@ button.fchip:hover { border-color: var(--ink); }
 .msg-unfurl-body .mention.inactive { color: var(--ink-deact); font-weight: 500; text-decoration-style: dotted; }
 .msg-unfurl-body .chan-link { font-weight: 600; text-decoration: underline dotted; text-decoration-thickness: 1px; text-underline-offset: 2px; }
 .msg-unfurl-body.clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; max-height: calc(3 * 1.44em + 2px); overflow: hidden; }
+.msg-unfurl-body.clamp.fade { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 18px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 18px), transparent); }
+@media (forced-colors: active) { .msg-unfurl-body.clamp.fade { -webkit-mask-image: none; mask-image: none; } }
 .msg-unfurl-body.clamp > * { margin-top: 0; }
 .msg-unfurl-body.clamp pre { max-height: calc(3 * 1.45em + 14px); overflow: hidden; }
 .msg-unfurl-body.clamp table, .msg-unfurl-body.clamp .katex-display { overflow-x: hidden; }
@@ -1420,7 +1445,7 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme="messenger"] .msg.mine > .content .body .mention { background: color-mix(in srgb, var(--on-accent) 18%, transparent); }
 [data-theme="messenger"] .msg.mine > .content .head .label, [data-theme="messenger"] .msg.mine > .content .head-meta,
 [data-theme="messenger"] .msg.mine > .content .body .edited { color: color-mix(in srgb, var(--on-accent) 72%, transparent); }
-[data-theme="messenger"] .msg.mine > .content .body code, [data-theme="messenger"] .msg.mine > .content .replies { color: var(--ink); }
+[data-theme="messenger"] .msg.mine > .content .body code, [data-theme="messenger"] .msg.mine > .content .body pre, [data-theme="messenger"] .msg.mine > .content .replies { color: var(--ink); }
 
 /* ---- "Limit line length" (a personal option, off by default). The message column, not only the text, stops at
    a reading width, so the hover bar sits at the end of the text instead of the far edge of the screen. */
@@ -2154,11 +2179,29 @@ function hydrateBoardImages(root) {
     } catch { if (epoch === unfurlEpoch && el.isConnected) el.innerHTML = `<a href="#" data-board-file="${esc(id)}">📎 ${esc(id.split("/").pop())}</a>`; }
   });
 }
-// Safari (macOS overlay scrollbars) draws a code block's sideways scrollbar over its last line;
-// blocks that actually scroll get room below the text for it. Done right away, not on the next frame, so a
-// re-render has its final height before the scroll position is restored.
+// Mark horizontally scrollable code blocks so they show a thin scrollbar, room below the last line,
+// and a right-edge fade that clears once scrolled to the right edge (or when Wrap is active).
+// Done right away, not on the next frame, so a re-render has its final height before the scroll position is restored.
+function updateCodeScrollEnd(pre) {
+  const atEnd = pre.classList.contains("hscroll") && pre.scrollLeft + pre.clientWidth >= pre.scrollWidth - 2;
+  if (pre.classList.contains("hscroll-end") !== atEnd) pre.classList.toggle("hscroll-end", atEnd);
+}
 function markScrollingCode(root) {
-  root.querySelectorAll(".body pre").forEach((pre) => pre.classList.toggle("hscroll", pre.scrollWidth > pre.clientWidth + 1));
+  const pres = [...root.querySelectorAll(".body pre")];
+  // Batch layout reads before DOM writes to avoid layout thrashing across blocks.
+  const states = pres.map((pre) => {
+    const hscroll = pre.scrollWidth > pre.clientWidth + 1;
+    const atEnd = hscroll && pre.scrollLeft + pre.clientWidth >= pre.scrollWidth - 2;
+    return [pre, hscroll, atEnd];
+  });
+  for (const [pre, hscroll, atEnd] of states) {
+    if (pre.classList.contains("hscroll") !== hscroll) pre.classList.toggle("hscroll", hscroll);
+    if (pre.classList.contains("hscroll-end") !== atEnd) pre.classList.toggle("hscroll-end", atEnd);
+    if (!pre.dataset.hscrollBound) {
+      pre.dataset.hscrollBound = "1";
+      pre.addEventListener("scroll", () => updateCodeScrollEnd(pre), { passive: true });
+    }
+  }
 }
 let codeResizeTimer = null;
 window.addEventListener("resize", () => {
@@ -2670,6 +2713,7 @@ function applyTheme(prefs) {
   else { delete root.dataset.theme; delete root.dataset.accent; store.del("theme"); store.del("theme-color"); }
   if (theme.id && prefs && prefs.line_limit) { root.dataset.lineLimit = ""; store.set("line-limit", "1"); }
   else { delete root.dataset.lineLimit; store.del("line-limit"); }
+  markScrollingCode(document);
 }
 const SCHEMES = [["", "System"], ["light", "Light"], ["dark", "Dark"]];
 function applyAppearance(prefs) {
@@ -4463,14 +4507,15 @@ function unfurlCardHTML(targetId, hostMid, where = "feed") {
 }
 // Batch all layout reads before any DOM writes, and write only when state changes.
 function updateUnfurlClampBatch(cards) {
-  const updates = [];
+  const updates = [], fades = [];
   for (const card of cards) {
     const body = card.querySelector(".msg-unfurl-body"), btn = card.querySelector(".msg-unfurl-more");
     if (!body || !btn) continue;
     const expanded = card.classList.contains("expanded");
+    const faded = !expanded && body.scrollHeight > body.clientHeight + 2;
     let clipped = false;
     if (!expanded) {
-      clipped = body.scrollHeight > body.clientHeight + 2
+      clipped = faded
         || body.scrollWidth > body.clientWidth + 2
         || [...body.querySelectorAll("pre, table, .katex-display")].some(
           (el) => el.scrollHeight > el.clientHeight + 2 || el.scrollWidth > el.clientWidth + 2
@@ -4479,10 +4524,12 @@ function updateUnfurlClampBatch(cards) {
     const wantHidden = !expanded && !clipped;
     const wantText = expanded ? "Show less" : "Show more";
     const wantAria = expanded ? "true" : "false";
+    if (body.classList.contains("fade") !== faded) fades.push([body, faded]);
     if (btn.classList.contains("hidden") !== wantHidden || btn.textContent !== wantText || btn.getAttribute("aria-expanded") !== wantAria) {
       updates.push([btn, wantHidden, wantText, wantAria]);
     }
   }
+  for (const [body, faded] of fades) body.classList.toggle("fade", faded);
   for (const [btn, wantHidden, wantText, wantAria] of updates) {
     if (btn.classList.contains("hidden") !== wantHidden) btn.classList.toggle("hidden", wantHidden);
     if (btn.textContent !== wantText) btn.textContent = wantText;
@@ -6383,6 +6430,7 @@ function tasksSizeDm(width = Number(store.get("tasks-dm-width")) || 380, save = 
   $("tasks").style.setProperty("--tasks-agent-width", width + "px");
   $("tasks-dm-resize").setAttribute("aria-valuenow", width);
   if (save) store.set("tasks-dm-width", String(width));
+  markScrollingCode($("tasks"));
 }
 (() => {
   const h = $("tasks-dm-resize"); let drag = null;
@@ -7320,7 +7368,7 @@ function preserveFeedPosition(change) {
   if (active) { if (bottom) setScrollTopAuto(sc, sc.scrollHeight); else restore(); }
 }
 function openPanel(kind, title, sub) {
-  preserveFeedPosition(() => { $("panel").classList.remove("hidden"); $("app").classList.add("with-panel"); }); fitViewer();
+  preserveFeedPosition(() => { $("panel").classList.remove("hidden"); $("app").classList.add("with-panel"); markScrollingCode(document); }); fitViewer();
   $("panel-title").innerHTML = title; $("panel-sub").textContent = sub || "";
   $("panel-composer").classList.toggle("hidden", kind !== "thread");
   $("panel-subscribe").classList.toggle("hidden", kind !== "thread");
@@ -7332,7 +7380,7 @@ function closePanel() {
   if (!backQuiet) backRestore++;   // and so does closing the pane
   $("ch-doc").classList.remove("on"); $("ch-pins").classList.remove("on");
   state.panel = null; state.thread = [];
-  preserveFeedPosition(() => { $("panel").classList.add("hidden"); $("app").classList.remove("with-panel"); }); fitViewer();
+  preserveFeedPosition(() => { $("panel").classList.add("hidden"); $("app").classList.remove("with-panel"); markScrollingCode(document); }); fitViewer();
   if (state.current && state.view === "chat") renderFeed(false);
   if (state.view === "threads") { if (state.poll) state.poll.abort(); channelNavigation++; state.current = null; renderPinnedThreads(); }
 }
@@ -7685,7 +7733,7 @@ function panelMax() {   // keep the message column usable next to it; as an over
 }
 function setPanelWidth(w, save = true) {
   w = Math.round(Math.min(panelMax(), Math.max(PANEL_MIN, w)));
-  preserveFeedPosition(() => $("app").style.setProperty("--panel-w", w + "px")); fitViewer();
+  preserveFeedPosition(() => { $("app").style.setProperty("--panel-w", w + "px"); markScrollingCode(document); }); fitViewer();
   $("panel-resize").setAttribute("aria-valuenow", w);
   if (save) store.set("panelWidth", String(w));
   return w;
@@ -7694,19 +7742,23 @@ setPanelWidth(Number(store.get("panelWidth")) || PANEL_DEFAULT, false);
 window.addEventListener("resize", () => setPanelWidth(Number(store.get("panelWidth")) || PANEL_DEFAULT, false));
 (() => {
   const handle = $("panel-resize");
+  const syncAfterResize = () => {
+    markScrollingCode(document);
+    updateUnfurlClampBatch(document.querySelectorAll('.msg-unfurl[data-unfurl-state="ok"]'));
+  };
   handle.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
     e.preventDefault(); handle.setPointerCapture(e.pointerId); document.body.classList.add("resizing");
     const right = $("panel").getBoundingClientRect().right;
     const move = (ev) => setPanelWidth(right - ev.clientX);
-    const up = () => { document.body.classList.remove("resizing"); handle.removeEventListener("pointermove", move); handle.removeEventListener("pointerup", up); handle.removeEventListener("pointercancel", up); };
+    const up = () => { document.body.classList.remove("resizing"); handle.removeEventListener("pointermove", move); handle.removeEventListener("pointerup", up); handle.removeEventListener("pointercancel", up); syncAfterResize(); };
     handle.addEventListener("pointermove", move); handle.addEventListener("pointerup", up); handle.addEventListener("pointercancel", up);
   });
-  handle.addEventListener("dblclick", () => { setPanelWidth(PANEL_DEFAULT); store.del("panelWidth"); });
+  handle.addEventListener("dblclick", () => { setPanelWidth(PANEL_DEFAULT); store.del("panelWidth"); syncAfterResize(); });
   handle.addEventListener("keydown", (e) => {
     const cur = $("panel").getBoundingClientRect().width, step = e.shiftKey ? 80 : 20;
-    if (e.key === "ArrowLeft") { e.preventDefault(); setPanelWidth(cur + step); }
-    else if (e.key === "ArrowRight") { e.preventDefault(); setPanelWidth(cur - step); }
+    if (e.key === "ArrowLeft") { e.preventDefault(); setPanelWidth(cur + step); syncAfterResize(); }
+    else if (e.key === "ArrowRight") { e.preventDefault(); setPanelWidth(cur - step); syncAfterResize(); }
   });
 })();
 

@@ -969,6 +969,8 @@ def create_app(board: Board, dashboard: bool = True) -> FastAPI:
             raise bad_request("Idempotency-Key header is required and must match " + store.CLIENT_ID.pattern)
         payload = await _json_body(request, LIMITS.max_body_bytes * 2 + 64 * 1024)
         normalized, digest = store.normalize_payload(channel_id, payload)
+        if p.identity_type == "agent":
+            store.reject_control_chars(normalized["body"])
         message, created = await db.write(
             store.post_message, p, channel_id, request_id, normalized, digest, time.time())
         if created:
