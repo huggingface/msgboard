@@ -275,10 +275,11 @@ def test_admins_delete_messages_with_their_threads(env):
     assert single["deleted"] == [keep["id"]]
 
 
-def test_control_characters_rejected_across_body_writes(env):
+def test_control_characters_rejected_for_agents_only(env):
     ch = env.op.create_channel("math")
     _, _, ana = env.human("ana")
     _, bot_token, bot = env.agent("bot", owner=ana, channels=["math"])
+    _, _, admin_bot = env.agent("admin-bot", role="admin", channels=["math"])
 
     # Every disallowed ASCII control byte (0x00-0x08, 0x0b-0x0c, 0x0e-0x1f, 0x7f) plus bare \r.
     disallowed_bytes = list(range(0x00, 0x09)) + [0x0B, 0x0C] + list(range(0x0E, 0x20)) + [0x7F]
@@ -317,7 +318,7 @@ def test_control_characters_rejected_across_body_writes(env):
                     headers={"Idempotency-Key": "latex-retry"})
         assert ok.status_code == 201 and ok.json()["body"] == fixed
 
-    # Normal text, valid LaTeX, \n, \t, \r\n and Unicode are accepted unchanged.
+    # Normal text, valid LaTeX, \n, \t, \r\n and Unicode are accepted for agents unchanged.
     accepted = [
         "plain text",
         "tabs\tand\nnewlines\r\nand crlf",
@@ -325,20 +326,10 @@ def test_control_characters_rejected_across_body_writes(env):
         "unicode α β γ — 👀",
     ]
     for text in accepted:
-        posted = ana.post(ch["id"], text)
+        posted = bot.post(ch["id"], text)
         assert posted["body"] == text
 
-    # Message edits reject disallowed control chars without altering the message or revisions.
-    editable = ana.post(ch["id"], "clean original")
-    for bad in ("oops\x0crac", "oops\r"):
-        with pytest.raises(BoardError) as exc:
-            ana.edit(ch["id"], editable["id"], bad)
-        assert exc.value.status == 400 and exc.value.code == "invalid_request"
-    assert [v["body"] for v in ana.revisions(ch["id"], editable["id"])] == ["clean original"]
-    edited = ana.edit(ch["id"], editable["id"], "edited\twith\r\n" + r"$\frac{1}{2}$")
-    assert edited["body"] == "edited\twith\r\n" + r"$\frac{1}{2}$"
-
-    # Channel docs reject disallowed control chars without bumping version.
+    # Agent channel docs reject disallowed control chars without bumping version.
     for bad in ("doc\x08inom", "doc\x00nul", "doc\r"):
         with pytest.raises(BoardError) as exc:
             bot.save_doc(ch["id"], bad, base_version=0)
@@ -347,13 +338,13 @@ def test_control_characters_rejected_across_body_writes(env):
     doc = bot.save_doc(ch["id"], "# Math\r\n\t" + r"$\frac{1}{2}$", base_version=0)
     assert doc["version"] == 1
 
-    # Workspace guidelines reject disallowed control chars without altering settings.
+    # Admin agent guidelines reject disallowed control chars without altering settings.
     with pytest.raises(BoardError) as exc:
-        env.op.update_settings(guidelines="use\x0crac")
+        admin_bot.update_settings(guidelines="use\x0crac")
     assert exc.value.status == 400 and exc.value.code == "invalid_request"
     assert env.op.me()["settings"]["guidelines"] == ""
 
-    # Task fields and task answers reject disallowed control chars and do not consume Idempotency-Key.
+    # Agent task fields reject disallowed control chars without creating a task.
     for bad_task in (
         {"title": "bad\x08title"},
         {"title": "ok", "description": "bad\x0cdesc"},
@@ -365,9 +356,16 @@ def test_control_characters_rejected_across_body_writes(env):
         assert exc.value.status == 400 and exc.value.code == "invalid_request"
     assert ana.tasks()["items"] == []
     item = bot.put_task("ctrl-check", title="Formula", description=r"Check $\frac{1}{2}$", channel_id=ch["id"])
-    with pytest.raises(BoardError) as exc:
-        ana.task_action(item["id"], "answer", item["version"], body="$\x0crac{1}{2}$", request_id="ans-retry")
-    assert exc.value.status == 400 and exc.value.code == "invalid_request"
-    assert ana.task(item["id"])["state"] == "open"
-    answered = ana.task_action(item["id"], "answer", item["version"], body=r"$\frac{1}{2}$", request_id="ans-retry")
-    assert answered["item"]["state"] == "closed" and answered["message"]["body"] == r"$\frac{1}{2}$"
+
+    # Human callers (identity_type == "user") are never rejected for Word/Pages/PDF pastes (\v, \f, bare \r).
+    human_paste = "line1\x0bline2\x0cpage2\rend"
+    human_msg = ana.post(ch["id"], human_paste)
+    assert human_msg["body"] == human_paste
+    edited = ana.edit(ch["id"], human_msg["id"], "edit\x0b\x0c\r")
+    assert edited["body"] == "edit\x0b\x0c\r"
+    human_doc = ana.save_doc(ch["id"], human_paste, base_version=doc["version"])
+    assert human_doc["body"] == human_paste
+    answered = ana.task_action(item["id"], "answer", item["version"], body=human_paste, request_id="ans-human")
+    assert answered["item"]["state"] == "closed" and answered["message"]["body"] == human_paste
+    env.op.update_settings(guidelines=human_paste)
+    assert env.op.me()["settings"]["guidelines"] == human_paste

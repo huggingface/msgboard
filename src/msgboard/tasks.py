@@ -39,10 +39,11 @@ def _object(payload, allowed):
         raise bad_request("unsupported task fields or invalid request body")
 
 
-def _text(value, name, limit, *, empty=False):
+def _text(value, name, limit, *, empty=False, check_controls=False):
     if not isinstance(value, str) or len(value) > limit or (not empty and not value.strip()):
         raise bad_request(f"{name} must be {'at most' if empty else 'nonempty and at most'} {limit} characters")
-    store.reject_control_chars(value, name)
+    if check_controls:
+        store.reject_control_chars(value, name)
     return value
 
 
@@ -268,8 +269,9 @@ def _content(conn, p, payload):
     _object(payload, {"title", "description", "blocks", "channel_id", "anchor_id", "sources", "options", "multiple", "base_version"})
     if "base_version" in payload:
         _integer(payload["base_version"], "base_version")
-    title = _text(payload.get("title"), "title", 240)
-    description = _text(payload.get("description", ""), "description", 16000, empty=True)
+    check_controls = p.identity_type == "agent"
+    title = _text(payload.get("title"), "title", 240, check_controls=check_controls)
+    description = _text(payload.get("description", ""), "description", 16000, empty=True, check_controls=check_controls)
     channel_id = _integer(payload.get("channel_id"), "channel_id", optional=True)
     anchor_id = _integer(payload.get("anchor_id"), "anchor_id", optional=True)
     owner = _current(conn, p.owner_id)
@@ -297,7 +299,7 @@ def _content(conn, p, payload):
             raise bad_request("blocks must contain text or quote objects")
         if block.get("type") == "text":
             _object(block, {"type", "text"})
-            text = _text(block.get("text"), "block text", 16000, empty=True)
+            text = _text(block.get("text"), "block text", 16000, empty=True, check_controls=check_controls)
             text_length += len(text)
             ordered.append({"type": "text", "text": text})
         elif block.get("type") == "quote":
@@ -329,7 +331,7 @@ def _content(conn, p, payload):
         option_id = option.get("id")
         if not isinstance(option_id, str) or not store.CLIENT_ID.fullmatch(option_id) or option_id in seen:
             raise bad_request("options need unique valid string IDs")
-        choices.append({"id": option_id, "label": _text(option.get("label"), "option label", 8000)})
+        choices.append({"id": option_id, "label": _text(option.get("label"), "option label", 8000, check_controls=check_controls)})
         seen.add(option_id)
     multiple = payload.get("multiple", False)
     if not isinstance(multiple, bool):

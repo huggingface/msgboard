@@ -168,7 +168,8 @@ def update_settings(conn, p: Principal, changes: dict, now: float) -> dict:
         if key in ("allow_private_channels", "channel_docs") and isinstance(value, bool):
             value = "true" if value else "false"
         elif key == "guidelines" and isinstance(value, str) and len(value) <= MAX_GUIDELINES:
-            reject_control_chars(value, "guidelines")
+            if p.identity_type == "agent":
+                reject_control_chars(value, "guidelines")
         elif key in STORAGE_SETTING_RANGE and isinstance(value, int) and not isinstance(value, bool) \
                 and STORAGE_SETTING_RANGE[key][0] <= value <= STORAGE_SETTING_RANGE[key][1]:
             value = str(value)
@@ -1450,7 +1451,6 @@ def normalize_payload(channel_id: int, payload: Any) -> tuple[dict, str]:
         raise bad_request("body must be a string")
     if len(body.encode()) > LIMITS.max_body_bytes:
         raise ApiError(413, "too_large", f"body exceeds {LIMITS.max_body_bytes} bytes")
-    reject_control_chars(body)
     if reply_to is not None and (not isinstance(reply_to, int) or isinstance(reply_to, bool)):
         raise bad_request("reply_to must be a message id")
     if (not isinstance(attachments, list) or not all(isinstance(a, str) for a in attachments)
@@ -1568,7 +1568,6 @@ def edit_message(conn, p: Principal, channel_id: int, message_id: int, payload: 
     body = payload["body"]
     if len(body.encode()) > LIMITS.max_body_bytes:
         raise ApiError(413, "too_large", f"body exceeds {LIMITS.max_body_bytes} bytes")
-    reject_control_chars(body)
     channel = channel_for(conn, p, channel_id, "messages:write")
     row = conn.execute(MESSAGE_SELECT + " WHERE m.id = ? AND m.channel_id = ?", (message_id, channel_id)).fetchone()
     if row is None:
@@ -3063,7 +3062,8 @@ def save_doc(conn, p: Principal, channel_id: int, payload: Any, now: float) -> t
     body = payload["body"]
     if len(body.encode()) > MAX_DOC_BYTES:
         raise ApiError(413, "too_large", f"the doc is limited to {MAX_DOC_BYTES // 1000} KB")
-    reject_control_chars(body)
+    if p.identity_type == "agent":
+        reject_control_chars(body)
     channel = channel_for(conn, p, channel_id, "messages:write")
     if channel["archived"]:
         raise conflict("channel_archived", "channel is archived")
