@@ -296,7 +296,8 @@ def test_control_characters_rejected_across_body_writes(env):
             err = r.json()["error"]
             assert err["code"] == "invalid_request"
             assert expected_hex in err["message"]
-            assert r"\frac" in err["message"] and "raw strings" in err["message"]
+            assert r"\frac" in err["message"] and "raw string" in err["message"]
+            assert r'{"body": "$\\frac{1}{2}$"}' in err["message"] and "jq -Rs" in err["message"]
         # Broken LaTeX containing multiple distinct control bytes names all of them.
         multi = h.post(f"/channels/{ch['id']}/messages",
                        json={"body": "$\x0crac{1}{2} + \x08inom{n}{k} + \rceil$"},

@@ -61,7 +61,8 @@ def reject_control_chars(text: str, field: str = "body") -> None:
     raise bad_request(
         f"{field} contains disallowed ASCII control character(s): {', '.join(shown)}{extra}. "
         r"Unescaped backslashes in Python/JSON strings (such as \frac, \binom, \rceil) often produce these; "
-        "use raw strings, double backslashes, or a quoted heredoc."
+        r'serialize a Python raw string (r"$\frac{1}{2}$"), pipe a quoted heredoc through jq -Rs, '
+        r'or double backslashes in raw JSON ({"body": "$\\frac{1}{2}$"}).'
     )
 
 

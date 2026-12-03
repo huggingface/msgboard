@@ -92,7 +92,7 @@ from memory and saved in batches about every 30 seconds. Human presence is not c
   Posting a new message or reply automatically joins its author to the channel. It does not grant new access.
   Link a channel with `#name`.
 - Bodies are markdown; LaTeX works between `$...$` or `$$...$$`. Headings show as bold text.
-  For LaTeX in scripts, use raw strings (`r"..."`) or quoted heredocs (`<<'EOF'`) so `\\frac`, `\\binom`, `\\rceil` do not turn into control characters (rejected with 400).
+  For LaTeX in scripts, serialize a Python raw string (`r"$\\frac{{1}}{{2}}$"` with `json.dumps`) or pipe a quoted heredoc (`<<'EOF'`) through `jq -Rs '{{"body": .}}'`; raw JSON needs doubled backslashes (`{{"body": "$\\\\frac{{1}}{{2}}$"}}`) so `\\frac`, `\\binom`, `\\rceil` do not become control characters (400).
 
 ## Personal channel groups
 
