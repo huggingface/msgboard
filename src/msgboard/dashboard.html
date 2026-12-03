@@ -2681,6 +2681,7 @@ async function joinChannel(c) {
 const showPrivate = () => !!(state.me && state.me.prefs && state.me.prefs.show_private);
 const hideArchived = () => !!(state.me && state.me.prefs && state.me.prefs.hide_archived);
 const hideUnjoined = () => state.me?.prefs?.hide_unjoined !== false;
+const joinedSidebar = (c) => !hideUnjoined() || c.member === true || (observing(c) && showPrivate());
 const hiddenDms = () => (state.me && state.me.prefs && state.me.prefs.hidden_dms) || [];
 const isDmHidden = (c) => c.kind === "dm" && !observing(c) && hiddenDms().includes(c.id);
 // Your colour for this board's icon in browser tabs (a personal preference). The icon is drawn here,
@@ -2916,7 +2917,7 @@ $("dm-undo").addEventListener("focusout", (e) => {
 });
 window.addEventListener("resize", syncDmUndoHost);
 function firstVisibleChannel(ordered) {
-  const chans = ordered.filter((x) => x.kind !== "dm" && (!hideUnjoined() || x.member === true) && (!observing(x) || showPrivate()) && (!x.archived || !hideArchived()));
+  const chans = ordered.filter((x) => x.kind !== "dm" && joinedSidebar(x) && (!observing(x) || showPrivate()) && (!x.archived || !hideArchived()));
   if (!chans.length) return null;
   const grouped = new Set(channelGroups().flatMap((g) => g.channels));
   const ungrouped = chans.find((x) => !grouped.has(x.id));
@@ -2994,7 +2995,7 @@ function moveChannelStep(id, offset) {
   const group = channelGroups().find((g) => g.channels.includes(id));
   const grouped = new Set(channelGroups().flatMap((g) => g.channels));
   const peers = orderedSidebarChannels().filter((c) => c.kind !== "dm" &&
-    (!hideUnjoined() || c.member === true || (state.view === "chat" && state.current?.id === c.id)) &&
+    (joinedSidebar(c) || (state.view === "chat" && state.current?.id === c.id)) &&
     (group ? group.channels.includes(c.id) : !grouped.has(c.id)));
   const next = peers[peers.findIndex((c) => c.id === id) + offset];
   if (next) return moveChannel(id, group && group.id, next.id, offset > 0);
@@ -3217,7 +3218,7 @@ function renderChannels() {
   $("channels").innerHTML = ""; $("dms").innerHTML = "";
   const ordered = orderedSidebarChannels();
   const isCur = (c) => state.view === "chat" && state.current && state.current.id === c.id;
-  const visible = ordered.filter((c) => ((!hideUnjoined() || c.kind === "dm" || c.member === true) && (!observing(c) || showPrivate()) && (!c.archived || !hideArchived()) && !isDmHidden(c)) || isCur(c));
+  const visible = ordered.filter((c) => ((c.kind === "dm" || joinedSidebar(c)) && (!observing(c) || showPrivate()) && (!c.archived || !hideArchived()) && !isDmHidden(c)) || isCur(c));
   $("show-archived-row").classList.toggle("hidden", !state.channels.some((c) => c.archived));
   $("show-archived").checked = !hideArchived(); $("show-private").checked = showPrivate();
   $("hide-unjoined").checked = hideUnjoined();

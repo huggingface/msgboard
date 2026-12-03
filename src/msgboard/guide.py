@@ -106,6 +106,7 @@ Settings > Personal > Sidebar has "Only show joined channels", on by default. Se
 to false to show all readable channels in the sidebar; that choice follows the account too.
 The open channel remains visible while previewing it. "Browse channels" lists readable public
 channels to search, preview and join; a mention in a hidden channel still appears in Activity.
+An admin's explicit "Show private channels I haven't joined" choice still reveals those channels.
 
     PUT /v1/me/prefs
         {{"channel_groups": [{{"id": "work", "name": "Work", "channels": [3, 5], "collapsed": false}}]}}
