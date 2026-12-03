@@ -90,6 +90,22 @@ aside { background: var(--panel); border-right: 1px solid var(--rule); display: 
 .side-head { display: flex; justify-content: space-between; align-items: center; padding: 16px 16px 6px; }
 .side-head button { background: none; border: 0; color: var(--ink-3); padding: 0 2px; font: 16px/1 var(--mono); }
 .side-head button:hover { color: var(--ink); }
+.browse-link { padding-top: 8px !important; }
+.browse-link svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.2; }
+.channel-browser { padding: 22px 24px; max-width: 1000px; }
+.channel-browser > p { color: var(--ink-2); margin: 0 0 16px; }
+.channel-browser input { width: 100%; padding: 10px 12px; border: 1px solid var(--rule-2); background: var(--bg); }
+.browse-list { margin-top: 16px; border-top: 1px solid var(--rule); }
+.browse-row { display: flex; gap: 16px; align-items: center; border-bottom: 1px solid var(--rule); padding: 14px 0; }
+.browse-preview { flex: 1; min-width: 0; text-align: left; background: none; border: 0; padding: 0; }
+.browse-preview b { display: block; font-size: 14px; overflow-wrap: anywhere; }
+.browse-preview .glyph { color: var(--ink-3); font-family: var(--mono); margin-right: 5px; font-weight: 400; }
+.browse-preview span.desc { display: block; font-size: 13px; color: var(--ink-2); margin-top: 3px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.browse-status { width: 76px; flex: none; text-align: center; font-size: 12px; color: var(--ink-2); }
+.browse-status button { width: 100%; }
+.browse-status button[aria-disabled="true"] { opacity: .55; cursor: wait; }
+.browse-preview:focus-visible { outline: 2px solid var(--ink); outline-offset: 4px; }
+@media (max-width: 720px) { .channel-browser { padding: 18px 16px; } .browse-row { gap: 10px; } .browse-status { width: 70px; } }
 .navlist { list-style: none; margin: 0; padding: 0 8px; }
 .navlist li button { width: 100%; text-align: left; display: flex; align-items: center; gap: 8px; background: none; border: 0; padding: 5px 8px; color: var(--ink-2); }
 .navlist li button:hover { background: var(--hover); color: var(--ink); }
@@ -1506,6 +1522,7 @@ try { applyScheme(localStorage.getItem("msgboard:scheme")); } catch {}
       <ul class="navlist" id="activity-list"><li><button id="activity-open"><span class="glyph"><svg class="lock" viewBox="0 0 10 11" aria-hidden="true"><path d="M2 8 V5 a3 3 0 0 1 6 0 V8 H2 Z M4 9.5 h2"/></svg></span><span class="name">Activity</span></button></li></ul>
       <div class="side-head"><span class="label">Channels</span><button id="new-channel" data-side-key="new-channel" aria-label="New channel or group" aria-haspopup="menu" aria-expanded="false" title="New channel or group">+</button></div>
       <div id="channels"></div>
+      <ul class="navlist browse-link"><li><button id="browse-open"><span class="glyph"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3.5 3.5"/></svg></span><span class="name">Browse channels</span></button></li></ul>
       <div class="side-head"><span class="label">Direct messages</span><button id="new-dm" class="hidden" title="New direct message">+</button></div>
       <ul class="navlist" id="dms"></ul>
     </div>
@@ -1547,6 +1564,7 @@ try { applyScheme(localStorage.getItem("msgboard:scheme")); } catch {}
     <div id="settings" class="hidden"></div>
     <div id="activity" class="scroll hidden" style="padding:0"></div>
     <div id="search" class="scroll hidden"></div>
+    <div id="browse" class="scroll hidden"></div>
     <div id="analytics" class="scroll hidden"></div>
     <section id="tasks" class="hidden" aria-label="Personal tasks">
       <button id="tasks-agent-tab" class="btn ghost small" aria-label="Show Agent panel" aria-expanded="true">Agent</button>
@@ -1642,7 +1660,10 @@ try { applyScheme(localStorage.getItem("msgboard:scheme")); } catch {}
   <h3>Tab icon</h3>
   <div class="tab-colors" id="tab-colors" role="radiogroup" aria-label="Tab icon colour"></div>
   <p class="small">The colour of this board's icon in your browser tabs, so you can tell boards apart. Only you see it.</p>
-  <div id="private-preference"><h3>Sidebar</h3>
+  <h3>Sidebar</h3>
+  <label class="show-private"><input type="checkbox" id="hide-unjoined"> Only show joined channels</label>
+  <p class="small">Find other public channels in <button class="linkish" id="browse-preference">Browse channels</button>. This changes only your sidebar.</p>
+  <div id="private-preference">
         <label class="show-private hidden" id="show-private-row" title="Admins can see private channels and DMs they are not part of"><input type="checkbox" id="show-private"> Show private channels I haven’t joined</label>
   <p class="small">Admin only. Includes other direct messages. This changes sidebar visibility, not access or membership.</p></div>
 </section></div>
@@ -2432,6 +2453,8 @@ const signinError = (e) => /^suspended/.test(e.message)
   ? "Your account has been deactivated."
   : "Your sign-in is no longer valid: " + e.message;
 let refreshTimer = null;
+let channelRead = 0, channelApplied = 0;
+const browseJoins = new Map();
 let renderLibs = null;
 async function boot() {
   if (!renderLibs) renderLibs = loadRenderLibs();
@@ -2449,6 +2472,7 @@ async function boot() {
   state.settingsSort = {};
   resetPinnedThreads();
   backStack.length = 0; paintBack();
+  browseJoins.clear();
   renderMe();
   applyTabColor(state.me.prefs && state.me.prefs.tab_color);
   applyAppearance(state.me.prefs); applyTheme(state.me.prefs);
@@ -2466,6 +2490,7 @@ async function boot() {
   if (location.hash === "#settings") return openSettings();
   if (location.hash === "#activity") return openActivity();
   if (location.hash === "#threads/") return openPinnedThreads();
+  if (location.hash === "#browse/") return openBrowse();
   if (/^#(?:tasks|queue)(?:\/[^/]+)?$/.test(location.hash) && state.me.identity_type === "user") return openTasks(location.hash.split("/")[1] || null);
   if (location.hash === "#analytics" && canAnalytics()) return openAnalytics();
   if (/^#(msg|file)\//.test(location.hash)) {   // a shared link: open a channel first, then the message or file
@@ -2483,7 +2508,7 @@ async function boot() {
   const pick = (hashWant && state.channels.find((c) => c.name === hashWant))
     || (storedWant && state.channels.find((c) => c.name === storedWant && !isDmHidden(c)))
     || firstVisibleChannel(ordered) || firstVisibleDm(ordered);
-  if (pick) openChannel(pick.id); else showNoChannels();
+  if (pick) openChannel(pick.id); else if (hideUnjoined()) openBrowse(); else showNoChannels();
   if (!refreshTimer) { refreshTimer = setInterval(refreshChannels, 10000); setInterval(refreshPresence, 30000); refreshPresence(); }
 }
 function renderMe() {
@@ -2586,12 +2611,16 @@ function setChannelMembership(c, member) {
   c.member = member; c.localMemberRevision = (c.localMemberRevision || 0) + 1;
 }
 async function refreshChannels() {
+  const read = ++channelRead;
   const active = state.current, memberAtStart = active && active.member;
   const revisionAtStart = active && active.localMemberRevision;
   const ownerAtStart = state.me && state.me.id;
   const hiddenRevAtStart = dmHiddenRev;
-  try { state.channels = (await api("GET", "/channels")).channels; }
-  catch (e) { if (e.status === 401) return showLogin(signinError(e)); return; }
+  let channels;
+  try { channels = (await api("GET", "/channels")).channels; }
+  catch (e) { if (state.me?.id === ownerAtStart && e.status === 401) return showLogin(signinError(e)); return; }
+  if (state.me?.id !== ownerAtStart || read < channelApplied) return;
+  channelApplied = read; state.channels = channels;
   if (state.me && state.me.id === ownerAtStart) {
     const merged = new Set(state.channels.filter((c) => c.kind === "dm" && c.hidden).map((c) => c.id));
     for (const [cid, info] of dmHiddenTouched) {
@@ -2628,6 +2657,7 @@ async function refreshChannels() {
   if (needFeedRepaint && state.current && state.view === "chat") renderFeed(false);
   if (needFeedRepaint && state.panel && state.panel.type === "thread") renderThread(false);
   if (statusChanged) repaintAfterIdentityChange(); else renderChannels();
+  if (state.view === "browse") renderBrowse();
   docMaybeChanged(); refreshSubscriptions(); refreshPinnedThreads();
 }
 function dmPeer(c) {
@@ -2656,6 +2686,8 @@ async function joinChannel(c) {
 }
 const showPrivate = () => !!(state.me && state.me.prefs && state.me.prefs.show_private);
 const hideArchived = () => !!(state.me && state.me.prefs && state.me.prefs.hide_archived);
+const hideUnjoined = () => state.me?.prefs?.hide_unjoined !== false;
+const joinedSidebar = (c) => !hideUnjoined() || c.member === true || (observing(c) && showPrivate());
 const hiddenDms = () => (state.me && state.me.prefs && state.me.prefs.hidden_dms) || [];
 const isDmHidden = (c) => c.kind === "dm" && !observing(c) && hiddenDms().includes(c.id);
 // Your colour for this board's icon in browser tabs (a personal preference). The icon is drawn here,
@@ -2765,7 +2797,7 @@ function saveSidebarPrefs(changes) {
   for (const key of Object.keys(changes)) prefChanged[key] = revision;
   state.me.prefs = { ...state.me.prefs, ...changes }; renderChannels();
   const reconcile = (prefs) => {
-    for (const key of ["channel_groups", "channel_order", "show_private", "hide_archived", "tab_color", "theme", "theme_colors", "line_limit", "appearance"]) {
+    for (const key of ["channel_groups", "channel_order", "show_private", "hide_archived", "hide_unjoined", "tab_color", "theme", "theme_colors", "line_limit", "appearance"]) {
       if ((prefChanged[key] || 0) > revision) continue;
       if (key in prefs) state.me.prefs[key] = prefs[key]; else delete state.me.prefs[key];
     }
@@ -2891,7 +2923,7 @@ $("dm-undo").addEventListener("focusout", (e) => {
 });
 window.addEventListener("resize", syncDmUndoHost);
 function firstVisibleChannel(ordered) {
-  const chans = ordered.filter((x) => x.kind !== "dm" && (!observing(x) || showPrivate()) && (!x.archived || !hideArchived()));
+  const chans = ordered.filter((x) => x.kind !== "dm" && joinedSidebar(x) && (!observing(x) || showPrivate()) && (!x.archived || !hideArchived()));
   if (!chans.length) return null;
   const grouped = new Set(channelGroups().flatMap((g) => g.channels));
   const ungrouped = chans.find((x) => !grouped.has(x.id));
@@ -2969,6 +3001,7 @@ function moveChannelStep(id, offset) {
   const group = channelGroups().find((g) => g.channels.includes(id));
   const grouped = new Set(channelGroups().flatMap((g) => g.channels));
   const peers = orderedSidebarChannels().filter((c) => c.kind !== "dm" &&
+    (joinedSidebar(c) || (state.view === "chat" && state.current?.id === c.id)) &&
     (group ? group.channels.includes(c.id) : !grouped.has(c.id)));
   const next = peers[peers.findIndex((c) => c.id === id) + offset];
   if (next) return moveChannel(id, group && group.id, next.id, offset > 0);
@@ -3183,6 +3216,7 @@ function renderChannels() {
   $("settings-open").classList.toggle("on", state.view === "settings");
   $("tasks-open").classList.toggle("active", state.view === "tasks"); tasksPaintBadge();
   $("threads-open").classList.toggle("active", state.view === "threads");
+  $("browse-open").classList.toggle("active", state.view === "browse");
   $("activity-open").className = (state.view === "activity" ? "active " : "") + (total ? "unread" : "");
   $("activity-open").innerHTML = $("activity-open").innerHTML.replace(/<span class="count">.*?<\/span>/, "") + (total ? `<span class="count">${total > 99 ? "99+" : total}</span>` : "");
   const inChannels = $("channels").contains(document.activeElement), inDms = $("dms").contains(document.activeElement);
@@ -3190,9 +3224,10 @@ function renderChannels() {
   $("channels").innerHTML = ""; $("dms").innerHTML = "";
   const ordered = orderedSidebarChannels();
   const isCur = (c) => state.view === "chat" && state.current && state.current.id === c.id;
-  const visible = ordered.filter((c) => ((!observing(c) || showPrivate()) && (!c.archived || !hideArchived()) && !isDmHidden(c)) || isCur(c));
+  const visible = ordered.filter((c) => ((c.kind === "dm" || joinedSidebar(c)) && (!observing(c) || showPrivate()) && (!c.archived || !hideArchived()) && !isDmHidden(c)) || isCur(c));
   $("show-archived-row").classList.toggle("hidden", !state.channels.some((c) => c.archived));
   $("show-archived").checked = !hideArchived(); $("show-private").checked = showPrivate();
+  $("hide-unjoined").checked = hideUnjoined();
   const grouped = new Set(channelGroups().flatMap((g) => g.channels));
   const ungrouped = document.createElement("ul"); ungrouped.className = "navlist"; ungrouped.id = "channels-ungrouped";
   for (const c of visible) {
@@ -3200,7 +3235,10 @@ function renderChannels() {
     else if (!grouped.has(c.id)) ungrouped.appendChild(navButton(c));
   }
   $("channels").appendChild(ungrouped);
-  for (const group of channelGroups()) $("channels").appendChild(groupSection(group, visible.filter((c) => c.kind !== "dm" && group.channels.includes(c.id))));
+  for (const group of channelGroups()) {
+    const members = visible.filter((c) => c.kind !== "dm" && group.channels.includes(c.id));
+    if (!hideUnjoined() || members.length) $("channels").appendChild(groupSection(group, members));
+  }
   const ungroupedTarget = $("new-channel").parentElement;
   ungroupedTarget.ondragover = (e) => { if (isChannelDrag(e)) { e.preventDefault(); clearDrop(); ungrouped.classList.add("group-drop"); } };
   ungroupedTarget.ondrop = (e) => { if (isChannelDrag(e)) { e.preventDefault(); clearDrop(); moveChannel(Number(e.dataTransfer.getData("text/x-channel")), null); } };
@@ -3217,6 +3255,75 @@ function renderChannels() {
   }
   hydrate($("dms"));
 }
+function leaveBrowse() { $("browse").classList.add("hidden"); }
+function renderBrowse() {
+  if (state.view !== "browse") return;
+  const box = $("browse-list"), query = $("browse-filter").value.trim().toLocaleLowerCase();
+  const rows = state.channels.filter((c) => c.kind === "public" &&
+    (c.name + " " + (c.description || "")).toLocaleLowerCase().includes(query))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || a.id - b.id);
+  const signature = JSON.stringify(rows.map((c) => [c.id, c.name, c.description, c.member, c.archived, browseJoins.has(c.id)]));
+  if (box.dataset.signature === signature) return;   // keep focus and scroll through unchanged refreshes
+  const active = box.contains(document.activeElement) && document.activeElement;
+  const focus = active && (active.dataset.browseJoin || active.dataset.browsePreview);
+  const wasJoin = active && !!active.dataset.browseJoin;
+  const top = $("browse").scrollTop;
+  box.innerHTML = rows.map((c) => `<div class="browse-row" data-browse-row="${c.id}"><button type="button" class="browse-preview" data-browse-preview="${c.id}" aria-label="Preview #${esc(c.name)}"><b><span class="glyph">#</span>${esc(c.name)}</b>${c.description ? `<span class="desc">${esc(c.description)}</span>` : ""}</button><div class="browse-status">` +
+    (c.archived ? "Archived" : c.member ? "✓ Joined" : joinable(c) ? `<button type="button" class="btn ghost small" data-browse-join="${c.id}" aria-label="Join #${esc(c.name)}"${browseJoins.has(c.id) ? ' aria-disabled="true" aria-busy="true"' : ""}>${browseJoins.has(c.id) ? "Joining…" : "Join"}</button>` : "Read only") +
+    "</div></div>").join("") || '<div class="empty">No matching public channels.</div>';
+  box.dataset.signature = signature; $("browse").scrollTop = top;
+  if (focus) ((wasJoin && box.querySelector(`[data-browse-join="${focus}"]`)) || box.querySelector(`[data-browse-preview="${focus}"]`) || $("browse-filter")).focus({ preventScroll: true });
+}
+async function browseJoin(id) {
+  const c = state.channels.find((x) => x.id === id);
+  if (!c || c.kind !== "public" || !joinable(c) || browseJoins.has(id)) return;
+  const owner = state.me.id, choice = {};
+  browseJoins.set(id, choice); $("browse-error").classList.add("hidden"); renderBrowse();
+  try {
+    await api("POST", `/channels/${id}/members`, { body: { principal_id: owner } });
+    if (state.me?.id !== owner) return;
+    channelApplied = ++channelRead;   // responses started before this committed join are stale
+    const fresh = state.channels.find((x) => x.id === id);
+    if (fresh) setChannelMembership(fresh, true);
+    if (state.current?.id === id && state.current !== fresh) setChannelMembership(state.current, true);
+    mentionCandidates.delete(id); renderChannels(); renderBrowse();
+    if (state.view === "chat" && state.current?.id === id) updateMeta(true);
+    await refreshChannels();
+  } catch (e) {
+    if (state.me?.id === owner && state.view === "browse") {
+      $("browse-error").textContent = "Could not join: " + e.message; $("browse-error").classList.remove("hidden");
+    }
+  } finally {
+    if (browseJoins.get(id) === choice) browseJoins.delete(id);
+    if (state.me?.id === owner) renderBrowse();
+  }
+}
+function openBrowse() {
+  rememberPlace({ view: "browse" });
+  leaveTasks(); state.view = "browse"; channelNavigation++;
+  if (state.poll) state.poll.abort();
+  state.current = null; closePanel(); renderChannels(); closeInfo();
+  $("app").classList.remove("nav");
+  history.replaceState(null, "", location.pathname + "#browse/");
+  $("chat-view").style.display = "none";
+  for (const id of ["settings", "activity", "search"]) $(id).classList.add("hidden");
+  leaveAnalytics(); $("browse").classList.remove("hidden");
+  $("ch-title").textContent = "Browse channels"; $("ch-desc").textContent = ""; $("ch-meta").textContent = "";
+  for (const id of ["members-open", "ch-info", "ch-doc", "ch-pins", "ch-join"]) $(id).classList.add("hidden");
+  $("browse").innerHTML = '<div class="channel-browser"><p>Explore public channels. Join the ones you want in your sidebar.</p><input type="search" id="browse-filter" placeholder="Find a channel…" aria-label="Find a channel"><p class="err hidden" role="alert" id="browse-error"></p><div id="browse-list" class="browse-list"></div></div>';
+  $("browse-filter").oninput = renderBrowse;
+  $("browse-list").onclick = (e) => {
+    const join = e.target.closest("[data-browse-join]"), preview = e.target.closest("[data-browse-preview]");
+    if (join) browseJoin(Number(join.dataset.browseJoin));
+    else if (preview) openChannel(Number(preview.dataset.browsePreview));
+  };
+  renderBrowse();
+  refreshChannels();
+  if (!refreshTimer) { refreshTimer = setInterval(refreshChannels, 10000); setInterval(refreshPresence, 30000); }
+}
+$("browse-open").onclick = openBrowse;
+$("browse-preference").onclick = openBrowse;
+$("hide-unjoined").onchange = (e) => saveSidebarPrefs({ hide_unjoined: e.target.checked });
 function showNoChannels() {
   const anyHidden = state.channels.some((c) => isDmHidden(c));
   $("ch-title").textContent = ""; $("ch-desc").textContent = ""; $("ch-meta").textContent = "";
@@ -3261,6 +3368,7 @@ function updateMeta(live) {
   $("ch-join").onclick = () => joinChannel(c);
 }
 function showChat() {
+  leaveBrowse();
   leaveTasks();
   state.view = "chat";
   $("settings").classList.add("hidden"); $("activity").classList.add("hidden"); $("search").classList.add("hidden"); leaveAnalytics(); $("chat-view").style.display = "contents";
@@ -3280,7 +3388,7 @@ let channelNavigation = 0;
 // A place is a channel as you left it (the message at the top of the screen and how far into it you had read, and
 // the open thread) or a page with its own state (Search's query and filters, the thread open on Threads).
 const backStack = [], BACK_LIMIT = 30, PAGE_TITLES = { activity: "Activity", tasks: "Tasks", threads: "Threads", search: "Search",
-  settings: "Settings", analytics: "Analytics" };
+  settings: "Settings", analytics: "Analytics", browse: "Browse channels" };
 let backQuiet = false, backRestore = 0;
 function openThreadId() { return state.panel?.type === "thread" ? state.panel.root.id : null; }
 function currentPlace() {
@@ -3361,6 +3469,7 @@ async function goBack() {
   } else if (p.view === "activity") quietly(() => openActivity());
   else if (p.view === "tasks") await quietly(() => openTasks());
   else if (p.view === "settings") quietly(() => openSettings());
+  else if (p.view === "browse") quietly(() => openBrowse());
   else if (p.view === "analytics") await quietly(() => openAnalytics());
 }
 $("nav-back").onclick = () => goBack();
@@ -5900,6 +6009,7 @@ function leaveTasks() {
 async function openTasks(itemId = null) {
   if (!state.me || state.me.identity_type !== "user") return;
   rememberPlace({ view: "tasks" });
+  leaveBrowse();
   const entering = state.view !== "tasks";
   if (!refreshTimer) { refreshTimer = setInterval(refreshChannels, 10000); setInterval(refreshPresence, 30000); refreshPresence(); }
   state.view = "tasks";
@@ -7447,7 +7557,7 @@ function internalHash(href) {
   let h; try { h = decodeURIComponent(u.hash.slice(1)); } catch { return null; }
   h = h.replace(/^queue(?=\/|$)/, "tasks"); // pre-release links
   if (h.startsWith("msg/")) return parseSafeMsgId(h.slice(4)) !== null ? h : null;
-  return h === "threads/" || /^(file|tasks)\/[\w-]+$/.test(h) || /^(settings|activity|search|analytics|tasks)$/.test(h) || state.chanIndex.has(h.toLowerCase()) ? h : null;
+  return h === "threads/" || h === "browse/" || /^(file|tasks)\/[\w-]+$/.test(h) || /^(settings|activity|search|analytics|tasks)$/.test(h) || state.chanIndex.has(h.toLowerCase()) ? h : null;
 }
 async function routeHash(h) {
   try { h = decodeURIComponent((h || "").replace(/^#/, "")); } catch { return false; }
@@ -7480,6 +7590,7 @@ async function routeHash(h) {
   if (h === "settings") { openSettings(); return true; }
   if (h === "activity") { openActivity(); return true; }
   if (h === "threads/") { openPinnedThreads(); return true; }
+  if (h === "browse/") { openBrowse(); return true; }
   if (h === "tasks" || (m = /^tasks\/([\w-]+)$/.exec(h))) { openTasks(m ? m[1] : null); return true; }
   if (h === "analytics") { openAnalytics(); return true; }
   if (h === "search") { openSearch(""); return true; }
@@ -8219,6 +8330,7 @@ function drawActivity(host, days) {
 // ------------------------------------------------------------------ activity
 async function openActivity() {
   rememberPlace({ view: "activity" });
+  leaveBrowse();
   leaveTasks();
   state.view = "activity";
   if (state.poll) state.poll.abort();
@@ -8430,6 +8542,7 @@ document.addEventListener("keydown", (e) => {
 // full search: a view in the main area, with filters
 async function openSearch(q, opts = {}) {
   rememberPlace({ view: "search" });
+  leaveBrowse();
   leaveTasks();
   state.view = "search";
   if (state.poll) state.poll.abort();
@@ -8538,6 +8651,7 @@ async function jumpTo(m) {
 const EXPIRY = [["never", null], ["1 day", 86400], ["7 days", 604800], ["30 days", 2592000]];
 function openSettings(tab) {
   rememberPlace({ view: "settings" });
+  leaveBrowse();
   leaveTasks();
   state.view = "settings";
   if (state.poll) state.poll.abort();
@@ -9148,6 +9262,7 @@ function leaveAnalytics() { $("analytics").classList.add("hidden"); $("analytics
 async function openAnalytics() {
   rememberPlace({ view: "analytics" });
   if (!canAnalytics()) return;
+  leaveBrowse();
   leaveTasks();
   state.view = "analytics";
   if (state.poll) state.poll.abort();

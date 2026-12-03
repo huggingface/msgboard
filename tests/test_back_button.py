@@ -244,3 +244,23 @@ def test_picking_a_thread_while_back_loads_an_old_one_wins(env):
         pw.expect(first).to_contain_text("a newer thread")              # your pick stays
         context.close()
         browser.close()
+
+
+def test_back_returns_to_browse_after_a_preview(env):
+    _, _, alex = env.human("alex")
+    lobby = alex.create_channel("lobby")
+    alex.post(lobby["id"], "welcome")
+    _, token, _ = env.human("bea")                                      # not a member of #lobby
+    with pw.sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
+        context, page = _page(browser, env, token)
+        back, title = page.locator("#nav-back"), page.locator("#ch-title")
+        page.goto(env.url + "/#browse/")
+        pw.expect(title).to_have_text("Browse channels")
+        page.locator(f'[data-browse-preview="{lobby["id"]}"]').click()
+        pw.expect(title).to_contain_text("lobby")
+        pw.expect(back).to_have_attribute("title", "Back to Browse channels")
+        back.click()
+        pw.expect(title).to_have_text("Browse channels")
+        context.close()
+        browser.close()

@@ -648,6 +648,9 @@ def test_markdown_mode_tables_math_scrollers_dos_security_and_xss(env, browser):
 def test_permission_isolation_observing_revalidation_and_auth_switch(env, browser):
     _, alice_tok, alice = env.human("alice", display_name="Alice")
     _, bob_tok, bob = env.human("bob", display_name="Bob")
+    # This permission test navigates public channels without joining them.
+    with env.http(bob_tok) as h:
+        assert h.put("/me/prefs", json={"hide_unjoined": False}).status_code == 200
     _, guest_tok, guest = env.agent("guest-reader", owner=alice, role="guest")
 
     pub = env.op.create_channel("shared")
@@ -1262,6 +1265,9 @@ def test_clock_ttls_retry_after_abort_prune_dblclick_and_jump_anchors(env, brows
 
 def test_live_edits_channel_rename_avatar_remember_evict_and_deletes(env, browser):
     _, alice_tok, alice = env.human("alice", role="admin", display_name="Alice")
+    # Keep unjoined source channels available for the cache-reconciliation navigation.
+    with env.http(alice_tok) as h:
+        assert h.put("/me/prefs", json={"hide_unjoined": False}).status_code == 200
     _, bob_tok, bob = env.human("bob", display_name="Bob Before")
     src = env.op.create_channel("edit-src")
     ephem = env.op.create_channel("ephem-src")
