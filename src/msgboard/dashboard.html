@@ -462,6 +462,8 @@ button.fchip:hover { border-color: var(--ink); }
 .msg-unfurl-body .mention.inactive { color: var(--ink-deact); font-weight: 500; text-decoration-style: dotted; }
 .msg-unfurl-body .chan-link { font-weight: 600; text-decoration: underline dotted; text-decoration-thickness: 1px; text-underline-offset: 2px; }
 .msg-unfurl-body.clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; max-height: calc(3 * 1.44em + 2px); overflow: hidden; }
+.msg-unfurl-body.clamp.fade { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 18px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 18px), transparent); }
+@media (forced-colors: active) { .msg-unfurl-body.clamp.fade { -webkit-mask-image: none; mask-image: none; } }
 .msg-unfurl-body.clamp > * { margin-top: 0; }
 .msg-unfurl-body.clamp pre { max-height: calc(3 * 1.45em + 14px); overflow: hidden; }
 .msg-unfurl-body.clamp table, .msg-unfurl-body.clamp .katex-display { overflow-x: hidden; }
@@ -4368,14 +4370,15 @@ function unfurlCardHTML(targetId, hostMid, where = "feed") {
 }
 // Batch all layout reads before any DOM writes, and write only when state changes.
 function updateUnfurlClampBatch(cards) {
-  const updates = [];
+  const updates = [], fades = [];
   for (const card of cards) {
     const body = card.querySelector(".msg-unfurl-body"), btn = card.querySelector(".msg-unfurl-more");
     if (!body || !btn) continue;
     const expanded = card.classList.contains("expanded");
+    const faded = !expanded && body.scrollHeight > body.clientHeight + 2;
     let clipped = false;
     if (!expanded) {
-      clipped = body.scrollHeight > body.clientHeight + 2
+      clipped = faded
         || body.scrollWidth > body.clientWidth + 2
         || [...body.querySelectorAll("pre, table, .katex-display")].some(
           (el) => el.scrollHeight > el.clientHeight + 2 || el.scrollWidth > el.clientWidth + 2
@@ -4384,10 +4387,12 @@ function updateUnfurlClampBatch(cards) {
     const wantHidden = !expanded && !clipped;
     const wantText = expanded ? "Show less" : "Show more";
     const wantAria = expanded ? "true" : "false";
+    if (body.classList.contains("fade") !== faded) fades.push([body, faded]);
     if (btn.classList.contains("hidden") !== wantHidden || btn.textContent !== wantText || btn.getAttribute("aria-expanded") !== wantAria) {
       updates.push([btn, wantHidden, wantText, wantAria]);
     }
   }
+  for (const [body, faded] of fades) body.classList.toggle("fade", faded);
   for (const [btn, wantHidden, wantText, wantAria] of updates) {
     if (btn.classList.contains("hidden") !== wantHidden) btn.classList.toggle("hidden", wantHidden);
     if (btn.textContent !== wantText) btn.textContent = wantText;

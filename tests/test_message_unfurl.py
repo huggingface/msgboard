@@ -154,6 +154,8 @@ def test_bare_custom_inline_thread_dm_attachments_jump_and_keyboard(env, browser
         pw.expect(reply_card.locator("a.jump")).to_have_text("View in thread →")
         assert (reply_card.locator("a.jump").get_attribute("aria-label") or "").startswith("View in thread")
         pw.expect(reply_card.locator(".msg-unfurl-att-name")).to_have_text("p95-drift.png")
+        pw.expect(reply_card).to_have_css("mask-image", "none")
+        pw.expect(reply_card.locator(".msg-unfurl-att")).to_have_css("mask-image", "none")
         pw.expect(reply_card.locator(".msg-unfurl-thumb img")).to_be_visible()
         reply_card.locator(".msg-unfurl-att").click()
         pw.expect(page.locator("#viewer")).to_be_visible()
@@ -330,6 +332,7 @@ def test_show_more_scroll_stability_batched_held_and_thread_drawer(env, browser)
         short_card = short_el.locator('.msg-unfurl[data-unfurl-state="ok"]')
         pw.expect(short_card).to_be_visible()
         pw.expect(short_card.locator(".msg-unfurl-more")).to_be_hidden()
+        pw.expect(short_card.locator(".msg-unfurl-body")).to_have_css("mask-image", "none")
 
         # 5. Long unfurl: atomic geometry reads (#29), blank lines collapsed, clamped link pointer-events:none + tabindex=-1,
         #    Show more keeps card head on-screen, Show less keeps toggle under pointer (#4)
@@ -339,6 +342,10 @@ def test_show_more_scroll_stability_batched_held_and_thread_drawer(env, browser)
         more_btn = long_card.locator(".msg-unfurl-more")
         pw.expect(more_btn).to_be_visible()
         pw.expect(more_btn).to_have_text("Show more")
+        pw.expect(long_card.locator(".msg-unfurl-body")).to_have_css("mask-image", re.compile("linear-gradient"))
+        pw.expect(long_card).to_have_css("mask-image", "none")
+        for part in (".msg-unfurl-head", ".msg-unfurl-foot"):
+            pw.expect(long_card.locator(part)).to_have_css("mask-image", "none")
         excerpt_link = long_card.locator('.msg-unfurl-body a[href="https://example.com/dash"]')
         pw.expect(excerpt_link).to_have_attribute("tabindex", "-1")
         pw.expect(excerpt_link).to_have_css("pointer-events", "none")
@@ -364,6 +371,7 @@ def test_show_more_scroll_stability_batched_held_and_thread_drawer(env, browser)
 
         more_btn.click()
         pw.expect(more_btn).to_have_text("Show less")
+        pw.expect(long_card.locator(".msg-unfurl-body")).to_have_css("mask-image", "none")
         pw.expect(long_card).to_have_class(re.compile(r"\bexpanded\b"))
         pw.expect(excerpt_link).to_have_css("pointer-events", "auto")
         assert excerpt_link.get_attribute("tabindex") is None
@@ -386,6 +394,7 @@ def test_show_more_scroll_stability_batched_held_and_thread_drawer(env, browser)
         }""", host_long["id"])
         more_btn.click()
         pw.expect(more_btn).to_have_text("Show more")
+        pw.expect(long_card.locator(".msg-unfurl-body")).to_have_css("mask-image", re.compile("linear-gradient"))
         btn_y_after_collapse = page.evaluate(
             """mid => document.querySelector(`#messages .msg[data-mid="${mid}"] .msg-unfurl-more`).getBoundingClientRect().top""",
             host_long["id"],
@@ -533,12 +542,14 @@ def test_markdown_mode_tables_math_scrollers_dos_security_and_xss(env, browser):
                 pw.expect(t_msg.locator(".body a[data-internal]")).to_have_count(0)
                 t_card = t_msg.locator(f'.msg-unfurl[data-unfurl-id="{table_msg["id"]}"][data-unfurl-state="ok"]')
                 pw.expect(t_card).to_be_visible()
+                pw.expect(t_card.locator(".msg-unfurl-body")).to_have_css("mask-image", re.compile("linear-gradient"))
                 assert t_card.locator(".msg-unfurl-body").bounding_box()["height"] <= 70
                 pw.expect(t_card.locator(".msg-unfurl-more")).to_be_visible()
                 t_table = t_card.locator(".msg-unfurl-body table")
                 pw.expect(t_table).to_have_attribute("tabindex", "-1")
                 pw.expect(t_table).to_have_css("overflow-x", "hidden")
                 t_card.locator(".msg-unfurl-more").click()
+                pw.expect(t_card.locator(".msg-unfurl-body")).to_have_css("mask-image", "none")
                 assert t_table.get_attribute("tabindex") is None
                 pw.expect(t_table).to_have_css("overflow-x", "auto")
                 assert t_table.evaluate("el => { el.scrollLeft = 40; return el.scrollLeft; }") > 0
@@ -561,6 +572,7 @@ def test_markdown_mode_tables_math_scrollers_dos_security_and_xss(env, browser):
                 wp_msg.scroll_into_view_if_needed()
                 wp_card = wp_msg.locator('.msg-unfurl[data-unfurl-state="ok"]')
                 pw.expect(wp_card).to_be_visible()
+                pw.expect(wp_card.locator(".msg-unfurl-body")).to_have_css("mask-image", "none")
                 pw.expect(wp_card.locator(".msg-unfurl-more")).to_be_visible()
                 wp_pre = wp_card.locator(".msg-unfurl-body pre")
                 pw.expect(wp_pre).to_have_attribute("tabindex", "-1")
@@ -1378,7 +1390,9 @@ def test_overflow_and_dark_theme(env, browser):
     _, _, carlos = env.human("carlos", display_name=long_name)
     src = env.op.create_channel(long_chan)
     ch = env.op.create_channel("visual")
-    target = carlos.post(src["id"], "Checking light, dark, and long unbroken channel/display name overflow with `inline_code`.")
+    target = carlos.post(src["id"], "\n".join(
+        f"Line {i}: checking light, dark, and long unbroken names with `inline_code`." for i in range(6)
+    ))
     host = alice.post(ch["id"], f"Looks great:\n{env.url}/#msg/{target['id']}")
     alice.post(ch["id"], f"Reply with long-name unfurl:\n{env.url}/#msg/{target['id']}", reply_to=host["id"])
 
@@ -1392,6 +1406,11 @@ def test_overflow_and_dark_theme(env, browser):
         try:
             card = page.locator(f'#messages .msg[data-mid="{host["id"]}"] .msg-unfurl[data-unfurl-state="ok"]')
             pw.expect(card).to_be_visible()
+            pw.expect(card.locator(".msg-unfurl-body")).to_have_css("mask-image", re.compile("linear-gradient"))
+            page.emulate_media(forced_colors="active")
+            pw.expect(card.locator(".msg-unfurl-body")).to_have_css("mask-image", "none")
+            page.emulate_media(forced_colors="none")
+            pw.expect(card.locator(".msg-unfurl-body")).to_have_css("mask-image", re.compile("linear-gradient"))
             overflow = page.evaluate("""() => {
                 const sc = document.getElementById('scroll');
                 return { scrollW: sc.scrollWidth, clientW: sc.clientWidth, docW: document.documentElement.scrollWidth, winW: window.innerWidth };
