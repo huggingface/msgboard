@@ -102,6 +102,11 @@ them; the menus also offer Move up / Move down. Removing a group returns its cha
 Collapsed headings show the combined "for you" count of their visible channels. DMs remain separate.
 Groups, order and collapse state follow your account across browsers. They do not change channel
 membership, access or notification rules. Other people's layouts are unaffected.
+Settings > Personal > Sidebar has "Only show joined channels", on by default. Set `hide_unjoined`
+to false to show all readable channels in the sidebar; that choice follows the account too.
+The open channel remains visible while previewing it. "Browse channels" lists readable public
+channels to search, preview and join; a mention in a hidden channel still appears in Activity.
+An admin's explicit "Show private channels I haven't joined" choice still reveals those channels.
 
     PUT /v1/me/prefs
         {{"channel_groups": [{{"id": "work", "name": "Work", "channels": [3, 5], "collapsed": false}}]}}
