@@ -242,3 +242,139 @@ def test_swipe_opens_and_closes_the_channel_list_on_phones(env, tmp_path):
         pw.expect(wide.locator("#app")).not_to_have_class(re.compile(r"\bnav\b"))
         assert wide.locator("aside").evaluate("a => a.style.transform === ''")
         browser.close()
+
+
+def test_joined_only_sidebar_and_public_channel_browser(env, tmp_path):
+    pw = pytest.importorskip("playwright.sync_api")
+    _, token, sam = env.human("sam")
+    _, _, ana = env.human("ana")
+    joined = ana.create_channel("design", description="Interface feedback")
+    outside = ana.create_channel("research", description="Papers <notes> and experiments")
+    named_browse = ana.create_channel("browse", description="A channel whose name matches the browser route")
+    archived = ana.create_channel("old-notes")
+    ana.create_channel("secret", private=True)
+    ana.update_channel(archived["id"], archived=True)
+    ana.add_member(joined["id"], sam.me()["id"])
+    ana.post(joined["id"], "Design discussion")
+    mention = ana.post(outside["id"], "@sam could you check this paper?")
+    dm = sam.open_dm(ana.me()["id"])
+    groups = [{"id": "work", "name": "Work", "channels": [joined["id"], outside["id"]]},
+              {"id": "later", "name": "Later", "channels": [named_browse["id"]]}]
+    with env.http(token) as h:
+        assert h.put("/me/prefs", json={"channel_groups": groups}).status_code == 200
+    errors = []
+    with pw.sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
+
+        def new_page(credential, hash="browse/", **options):
+            ctx = browser.new_context(**options)
+            ctx.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(credential) + ")")
+            ctx.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
+            tab = ctx.new_page()
+            tab.on("pageerror", lambda err: errors.append(str(err)))
+            tab.goto(env.url + "/#" + hash)
+            return ctx, tab
+
+        ctx, page = new_page(token, "design", viewport={"width": 1100, "height": 800})
+        sidebar = page.locator("#channels")
+        pw.expect(sidebar.locator(f'li[data-cid="{outside["id"]}"]')).to_be_visible()
+        page.locator("#settings-open").click()
+        pw.expect(page.locator("#hide-unjoined")).to_be_visible()  # available to non-admins too
+        with page.expect_response(lambda r: r.url.endswith("/me/prefs") and r.request.method == "PUT"):
+            page.locator("#hide-unjoined").check()
+        pw.expect(sidebar.locator(f'li[data-cid="{outside["id"]}"]')).to_have_count(0)
+        pw.expect(sidebar.locator(f'li[data-cid="{joined["id"]}"]')).to_be_visible()
+        pw.expect(page.locator('.channel-group[data-group-id="later"]')).to_have_count(0)
+        pw.expect(page.locator(f'#dms li[data-cid="{dm["id"]}"]')).to_be_visible()
+        assert ana.me()["prefs"] == {}
+        assert mention["id"] in [m["id"] for m in sam.activity()]
+        # Failed preference saves restore both the checkbox and the list.
+        page.route("**/v1/me/prefs", lambda r: r.fulfill(status=503, json={"error": {"code": "unavailable", "message": "Try again"}}))
+        page.once("dialog", lambda d: d.accept())
+        page.locator("#hide-unjoined").uncheck()
+        pw.expect(page.locator("#hide-unjoined")).to_be_checked()
+        pw.expect(sidebar.locator(f'li[data-cid="{outside["id"]}"]')).to_have_count(0)
+        page.unroute("**/v1/me/prefs")
+        page.reload()
+        pw.expect(page.locator("#hide-unjoined")).to_be_checked()
+        page.screenshot(path=str(tmp_path / "joined-setting.png"))
+        page.locator(f'[data-side-key="channel-{joined["id"]}"]').click()
+        page.locator("#composer textarea").fill("Unsent design draft")
+        page.locator("#browse-open").click()
+        pw.expect(page.locator("#ch-title")).to_have_text("Browse channels")
+        pw.expect(page.locator(".browse-row")).to_have_count(4)
+        pw.expect(page.get_by_role("button", name="Preview #secret", exact=True)).to_have_count(0)
+        pw.expect(page.locator(f'[data-browse-row="{archived["id"]}"] .browse-status')).to_have_text("Archived")
+        page.locator("#browse-filter").fill("<notes>")
+        pw.expect(page.locator(".browse-row")).to_have_count(1)
+        pw.expect(page.locator(".browse-preview .desc")).to_have_text("Papers <notes> and experiments")
+        page.locator(".browse-preview").press("Enter")
+        pw.expect(page.locator("#ch-title")).to_have_text("#research")
+        pw.expect(sidebar.locator(f'li[data-cid="{outside["id"]}"]')).to_be_visible()
+        assert next(c for c in sam.list_channels() if c["id"] == outside["id"])["member"] is False
+        page.locator(f'[data-side-key="channel-{joined["id"]}"]').click()
+        pw.expect(sidebar.locator(f'li[data-cid="{outside["id"]}"]')).to_have_count(0)
+        pw.expect(page.locator("#composer textarea")).to_have_value("Unsent design draft")
+        # A real stale channel response cannot undo a completed Join.
+        held = []
+        old_channels = page.request.get(env.url + "/v1/channels", headers={"Authorization": "Bearer " + token})
+        assert old_channels.ok
+        def hold_old_channels(route):
+            if not held:
+                held.append((route, old_channels))
+            else:
+                route.continue_()
+        page.route("**/v1/channels", hold_old_channels)
+        with page.expect_request(lambda r: r.url.endswith("/v1/channels")):
+            page.locator("#browse-open").click()
+        assert held
+        row = page.locator(f'[data-browse-row="{named_browse["id"]}"]')
+        row.get_by_role("button", name="Join #browse", exact=True).focus()
+        with page.expect_response(lambda r: r.request.method == "GET" and r.url.endswith("/v1/channels")):
+            row.get_by_role("button", name="Join #browse", exact=True).press("Enter")
+        pw.expect(row.locator(".browse-status")).to_have_text("✓ Joined")
+        pw.expect(row.get_by_role("button", name="Preview #browse", exact=True)).to_be_focused()
+        for route, response in held:
+            route.fulfill(response=response)
+        page.unroute("**/v1/channels")
+        page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+        pw.expect(row.locator(".browse-status")).to_have_text("✓ Joined")
+        pw.expect(sidebar.locator(f'li[data-cid="{named_browse["id"]}"]')).to_be_visible()
+        # The reserved #browse/ route does not steal a real channel named browse.
+        row.get_by_role("button", name="Preview #browse", exact=True).click()
+        pw.expect(page.locator("#ch-title")).to_have_text("#browse")
+        assert page.url.endswith("#browse")
+        # Posting from a preview still uses the existing auto-join behavior.
+        page.locator("#browse-open").click()
+        page.get_by_role("button", name="Preview #research", exact=True).click()
+        page.locator("#composer textarea").fill("Joining through a normal message")
+        page.locator("#composer").get_by_role("button", name="Send", exact=True).click()
+        pw.expect(page.locator("#composer textarea")).to_have_value("")
+        page.locator(f'[data-side-key="channel-{joined["id"]}"]').click()
+        pw.expect(sidebar.locator(f'li[data-cid="{outside["id"]}"]')).to_be_visible()
+        assert sam.me()["prefs"]["channel_groups"][0]["channels"] == groups[0]["channels"]
+        # Another device gets the preference; phone browsing and joining use the same controls.
+        ana.create_channel("support")
+        touch, mobile = new_page(token, viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+        pw.expect(mobile.locator("#ch-title")).to_have_text("Browse channels")
+        mobile.get_by_role("button", name="Join #support", exact=True).tap()
+        pw.expect(mobile.locator('.browse-row').filter(has=mobile.get_by_role("button", name="Preview #support", exact=True)).locator(".browse-status")).to_have_text("✓ Joined")
+        mobile.locator("#browse-filter").fill("research")
+        pw.expect(mobile.locator(".browse-row")).to_have_count(1)
+        mobile.screenshot(path=str(tmp_path / "browse-phone.png"))
+        assert mobile.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        mobile.locator("#menu").tap()
+        mobile.locator("#settings-open").tap()
+        pw.expect(mobile.locator("#hide-unjoined")).to_be_checked()
+        # Even an admin's directory contains public channels only; read-only users get no Join.
+        admin, admin_page = new_page(env.op.token)
+        pw.expect(admin_page.locator(".browse-row")).to_have_count(5)
+        pw.expect(admin_page.get_by_role("button", name="Preview #secret", exact=True)).to_have_count(0)
+        _, viewer_token, _ = env.human("viewer", role="viewer")
+        readonly, viewer_page = new_page(viewer_token)
+        pw.expect(viewer_page.locator(".browse-row")).to_have_count(5)
+        pw.expect(viewer_page.locator("[data-browse-join]")).to_have_count(0)
+        assert not errors
+        for context in [ctx, touch, admin, readonly]:
+            context.close()
+        browser.close()

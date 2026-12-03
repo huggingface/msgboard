@@ -159,12 +159,17 @@ def test_mark_all_read_clears_channels_dms_and_threads(env):
     assert {c["id"]: c for c in bob.list_channels()}[ch["id"]]["for_me"] == 1
 
 
-def test_hide_archived_preference(env):
+def test_sidebar_visibility_preferences(env):
     http = env.http(env.op.token)
-    assert http.put("/me/prefs", json={"hide_archived": True}).json() == {"hide_archived": True}
-    assert env.op.me()["prefs"]["hide_archived"] is True
-    assert http.put("/me/prefs", json={"hide_archived": 1}).status_code == 400
-    assert http.put("/me/prefs", json={"hide_archived": False}).json() == {}
+    _, _, other = env.human("other")
+    for key in ("hide_archived", "hide_unjoined"):
+        assert http.put("/me/prefs", json={key: True}).json() == {key: True}
+        assert env.op.me()["prefs"][key] is True
+        for bad in [1, 0, "yes", None, []]:
+            assert http.put("/me/prefs", json={key: bad}).status_code == 400
+            assert env.op.me()["prefs"][key] is True
+        assert other.me()["prefs"] == {}
+        assert http.put("/me/prefs", json={key: False}).json() == {}
 
 
 def test_hidden_dms_preference_and_auto_unhide(env):
