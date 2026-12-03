@@ -18,6 +18,9 @@ def test_channel_groups_desktop_touch_order_and_save_failures(env, tmp_path):
     dm = reader.open_dm(writer.me()["id"])
     writer.post(cid, "@person-a please check")
     writer.post(runtime, "@person-a a second question")
+    # This layout test deliberately includes channels the reader has not joined.
+    with env.http(token) as h:
+        assert h.put("/me/prefs", json={"hide_unjoined": False}).status_code == 200
     errors = []
     with pw.sync_playwright() as p:
         browser = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"),
@@ -277,9 +280,15 @@ def test_joined_only_sidebar_and_public_channel_browser(env, tmp_path):
 
         ctx, page = new_page(token, "design", viewport={"width": 1100, "height": 800})
         sidebar = page.locator("#channels")
-        pw.expect(sidebar.locator(f'li[data-cid="{outside["id"]}"]')).to_be_visible()
+        pw.expect(sidebar.locator(f'li[data-cid="{outside["id"]}"]')).to_have_count(0)
         page.locator("#settings-open").click()
         pw.expect(page.locator("#hide-unjoined")).to_be_visible()  # available to non-admins too
+        pw.expect(page.locator("#hide-unjoined")).to_be_checked()  # an unset preference defaults on
+        with page.expect_response(lambda r: r.url.endswith("/me/prefs") and r.request.method == "PUT"):
+            page.locator("#hide-unjoined").uncheck()
+        pw.expect(sidebar.locator(f'li[data-cid="{outside["id"]}"]')).to_be_visible()
+        page.reload()
+        pw.expect(page.locator("#hide-unjoined")).not_to_be_checked()  # opt-out survives a reload
         with page.expect_response(lambda r: r.url.endswith("/me/prefs") and r.request.method == "PUT"):
             page.locator("#hide-unjoined").check()
         pw.expect(sidebar.locator(f'li[data-cid="{outside["id"]}"]')).to_have_count(0)

@@ -383,7 +383,7 @@ def update_prefs(conn, p: Principal, changes, now: float) -> dict:
     `theme`: how the board looks for you; `theme_colors`: your primary colour for each theme;
     `line_limit`: cap a theme's message text at a reading width (off: the text uses the full width);
     `appearance`: "light" or "dark", or null to follow the device;
-    `hide_unjoined`: list only joined channels in the sidebar (the open channel stays visible)."""
+    `hide_unjoined`: list only joined channels in the sidebar (default on; the open channel stays visible)."""
     supported = {"channel_order", "channel_groups", "show_private", "hide_archived", "hidden_dms", "tab_color",
                  "theme", "theme_colors", "line_limit", "appearance", "hide_unjoined"}
     if not isinstance(changes, dict) or set(changes) - supported:
@@ -450,10 +450,7 @@ def update_prefs(conn, p: Principal, changes, now: float) -> dict:
     if "hide_unjoined" in changes:
         if not isinstance(changes["hide_unjoined"], bool):
             raise bad_request("hide_unjoined must be true or false")
-        if changes["hide_unjoined"]:
-            prefs["hide_unjoined"] = True
-        else:
-            prefs.pop("hide_unjoined", None)
+        prefs["hide_unjoined"] = changes["hide_unjoined"]
     if "channel_order" in changes:
         order = changes["channel_order"]
         if order is not None and (not isinstance(order, list) or len(order) > 1000

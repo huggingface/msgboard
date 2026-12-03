@@ -2680,7 +2680,7 @@ async function joinChannel(c) {
 }
 const showPrivate = () => !!(state.me && state.me.prefs && state.me.prefs.show_private);
 const hideArchived = () => !!(state.me && state.me.prefs && state.me.prefs.hide_archived);
-const hideUnjoined = () => !!state.me?.prefs?.hide_unjoined;
+const hideUnjoined = () => state.me?.prefs?.hide_unjoined !== false;
 const hiddenDms = () => (state.me && state.me.prefs && state.me.prefs.hidden_dms) || [];
 const isDmHidden = (c) => c.kind === "dm" && !observing(c) && hiddenDms().includes(c.id);
 // Your colour for this board's icon in browser tabs (a personal preference). The icon is drawn here,

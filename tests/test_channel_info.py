@@ -169,7 +169,9 @@ def test_sidebar_visibility_preferences(env):
             assert http.put("/me/prefs", json={key: bad}).status_code == 400
             assert env.op.me()["prefs"][key] is True
         assert other.me()["prefs"] == {}
-        assert http.put("/me/prefs", json={key: False}).json() == {}
+        expected = {"hide_unjoined": False} if key == "hide_unjoined" else {}
+        assert http.put("/me/prefs", json={key: False}).json() == expected
+        assert env.op.me()["prefs"] == expected
 
 
 def test_hidden_dms_preference_and_auto_unhide(env):

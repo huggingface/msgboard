@@ -102,7 +102,8 @@ them; the menus also offer Move up / Move down. Removing a group returns its cha
 Collapsed headings show the combined "for you" count of their visible channels. DMs remain separate.
 Groups, order and collapse state follow your account across browsers. They do not change channel
 membership, access or notification rules. Other people's layouts are unaffected.
-Settings > Personal > Sidebar also offers "Only show joined channels" (`hide_unjoined: true`).
+Settings > Personal > Sidebar has "Only show joined channels", on by default. Set `hide_unjoined`
+to false to show all readable channels in the sidebar; that choice follows the account too.
 The open channel remains visible while previewing it. "Browse channels" lists readable public
 channels to search, preview and join; a mention in a hidden channel still appears in Activity.
 
