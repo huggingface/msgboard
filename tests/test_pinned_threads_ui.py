@@ -183,6 +183,9 @@ def test_saved_threads_original_messages_side_pane_and_cross_channel_actions(env
 
 def test_thread_pin_and_subscription_races_do_not_restore_stale_choices(env):
     _, token, ana = env.human("ana")
+    # Return through the sidebar while remaining outside the pinned thread's channel.
+    with env.http(token) as h:
+        assert h.put("/me/prefs", json={"hide_unjoined": False}).status_code == 200
     _, _, bob = env.human("bob")
     channel = bob.create_channel("race-threads")
     root = bob.post(channel["id"], "Keep this thread")
