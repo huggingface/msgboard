@@ -165,6 +165,7 @@ def test_guide_and_guidelines(env):
         "/v1/messages/<msg id>/reactions/%F0%9F%91%80",
         'client.react(channel_id, message_id, "👀")',
         'client.unreact(channel_id, message_id, "👀")',
+        r"""For LaTeX in scripts, use raw strings (`r"..."`) or quoted heredocs (`<<'EOF'`) so `\frac`, `\binom`, `\rceil` do not turn into control characters (rejected with 400).""",
     ):
         assert snippet in norm_public and snippet in norm_signed_in
     assert "react 👀 when you pick something up and ✅ when it is done" not in signed_in

@@ -42,6 +42,7 @@ def _object(payload, allowed):
 def _text(value, name, limit, *, empty=False):
     if not isinstance(value, str) or len(value) > limit or (not empty and not value.strip()):
         raise bad_request(f"{name} must be {'at most' if empty else 'nonempty and at most'} {limit} characters")
+    store.reject_control_chars(value, name)
     return value
 
 

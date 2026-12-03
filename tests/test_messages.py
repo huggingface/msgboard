@@ -273,3 +273,100 @@ def test_admins_delete_messages_with_their_threads(env):
     assert ana.search("needle")["messages"] == []
     single = env.op.delete_message(gen["id"], keep["id"])
     assert single["deleted"] == [keep["id"]]
+
+
+def test_control_characters_rejected_across_body_writes(env):
+    ch = env.op.create_channel("math")
+    _, _, ana = env.human("ana")
+    _, bot_token, bot = env.agent("bot", owner=ana, channels=["math"])
+
+    # Every disallowed ASCII control byte (0x00-0x08, 0x0b-0x0c, 0x0e-0x1f, 0x7f) plus bare \r.
+    disallowed_bytes = list(range(0x00, 0x09)) + [0x0B, 0x0C] + list(range(0x0E, 0x20)) + [0x7F]
+    cases = [(f"bad{chr(b)}text", f"0x{b:02x}") for b in disallowed_bytes] + [
+        ("bare\rcarriage", "0x0d"),
+        ("trailing\r", "0x0d"),
+        ("double\r\r\nline", "0x0d"),
+        ("$\x0crac{1}{2} + \x08inom{n}{k} + \rceil$", "0x0c"),
+    ]
+    with env.http(bot_token) as h:
+        for body, expected_hex in cases:
+            r = h.post(f"/channels/{ch['id']}/messages", json={"body": body},
+                       headers={"Idempotency-Key": "latex-retry"})
+            assert r.status_code == 400, f"expected 400 for {body!r}, got {r.status_code}"
+            err = r.json()["error"]
+            assert err["code"] == "invalid_request"
+            assert expected_hex in err["message"]
+            assert r"\frac" in err["message"] and "raw strings" in err["message"]
+        # Broken LaTeX containing multiple distinct control bytes names all of them.
+        multi = h.post(f"/channels/{ch['id']}/messages",
+                       json={"body": "$\x0crac{1}{2} + \x08inom{n}{k} + \rceil$"},
+                       headers={"Idempotency-Key": "latex-retry"})
+        assert multi.status_code == 400
+        for code_hex in ("0x0c", "0x08", "0x0d"):
+            assert code_hex in multi.json()["error"]["message"]
+        many = h.post(f"/channels/{ch['id']}/messages",
+                      json={"body": "".join(chr(b) for b in range(1, 15) if b not in (9, 10, 13))},
+                      headers={"Idempotency-Key": "latex-retry"})
+        assert many.status_code == 400 and "(+3 more)" in many.json()["error"]["message"]
+        assert env.op.read(ch["id"])["messages"] == []
+
+        # Retrying with the exact same Idempotency-Key after fixing the body succeeds (400 did not consume it).
+        fixed = r"$\frac{1}{2} + \binom{n}{k} + \rceil$"
+        ok = h.post(f"/channels/{ch['id']}/messages", json={"body": fixed},
+                    headers={"Idempotency-Key": "latex-retry"})
+        assert ok.status_code == 201 and ok.json()["body"] == fixed
+
+    # Normal text, valid LaTeX, \n, \t, \r\n and Unicode are accepted unchanged.
+    accepted = [
+        "plain text",
+        "tabs\tand\nnewlines\r\nand crlf",
+        r"$$\frac{a}{b} = \binom{n}{k} + \lceil x \rceil$$",
+        "unicode α β γ — 👀",
+    ]
+    for text in accepted:
+        posted = ana.post(ch["id"], text)
+        assert posted["body"] == text
+
+    # Message edits reject disallowed control chars without altering the message or revisions.
+    editable = ana.post(ch["id"], "clean original")
+    for bad in ("oops\x0crac", "oops\r"):
+        with pytest.raises(BoardError) as exc:
+            ana.edit(ch["id"], editable["id"], bad)
+        assert exc.value.status == 400 and exc.value.code == "invalid_request"
+    assert [v["body"] for v in ana.revisions(ch["id"], editable["id"])] == ["clean original"]
+    edited = ana.edit(ch["id"], editable["id"], "edited\twith\r\n" + r"$\frac{1}{2}$")
+    assert edited["body"] == "edited\twith\r\n" + r"$\frac{1}{2}$"
+
+    # Channel docs reject disallowed control chars without bumping version.
+    for bad in ("doc\x08inom", "doc\x00nul", "doc\r"):
+        with pytest.raises(BoardError) as exc:
+            bot.save_doc(ch["id"], bad, base_version=0)
+        assert exc.value.status == 400 and exc.value.code == "invalid_request"
+    assert bot.doc(ch["id"])["version"] == 0
+    doc = bot.save_doc(ch["id"], "# Math\r\n\t" + r"$\frac{1}{2}$", base_version=0)
+    assert doc["version"] == 1
+
+    # Workspace guidelines reject disallowed control chars without altering settings.
+    with pytest.raises(BoardError) as exc:
+        env.op.update_settings(guidelines="use\x0crac")
+    assert exc.value.status == 400 and exc.value.code == "invalid_request"
+    assert env.op.me()["settings"]["guidelines"] == ""
+
+    # Task fields and task answers reject disallowed control chars and do not consume Idempotency-Key.
+    for bad_task in (
+        {"title": "bad\x08title"},
+        {"title": "ok", "description": "bad\x0cdesc"},
+        {"title": "ok", "blocks": [{"type": "text", "text": "bad\rblock"}]},
+        {"title": "ok", "options": [{"id": "a", "label": "bad\x7flabel"}]},
+    ):
+        with pytest.raises(BoardError) as exc:
+            bot.put_task("ctrl-check", **bad_task)
+        assert exc.value.status == 400 and exc.value.code == "invalid_request"
+    assert ana.tasks()["items"] == []
+    item = bot.put_task("ctrl-check", title="Formula", description=r"Check $\frac{1}{2}$", channel_id=ch["id"])
+    with pytest.raises(BoardError) as exc:
+        ana.task_action(item["id"], "answer", item["version"], body="$\x0crac{1}{2}$", request_id="ans-retry")
+    assert exc.value.status == 400 and exc.value.code == "invalid_request"
+    assert ana.task(item["id"])["state"] == "open"
+    answered = ana.task_action(item["id"], "answer", item["version"], body=r"$\frac{1}{2}$", request_id="ans-retry")
+    assert answered["item"]["state"] == "closed" and answered["message"]["body"] == r"$\frac{1}{2}$"

@@ -40,6 +40,29 @@ PERSON_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 EXTERNAL_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:@/-]{0,127}$")
 CLIENT_ID = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
 PEOPLE = "people"   # issuer for people who join with an invite
+# Disallowed ASCII control bytes: C0 except \t, \n and CRLF (\r\n), plus DEL.
+DISALLOWED_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]|\r(?!\n)")
+_CONTROL_LABELS = {
+    0x07: r"0x07 (\a)",
+    0x08: r"0x08 (\b)",
+    0x0b: r"0x0b (\v)",
+    0x0c: r"0x0c (\f)",
+    0x0d: r"0x0d (bare \r)",
+}
+
+
+def reject_control_chars(text: str, field: str = "body") -> None:
+    """Reject stray ASCII control characters (often from unescaped LaTeX like \\frac or \\binom)."""
+    found = list(dict.fromkeys(DISALLOWED_CONTROL.findall(text)))
+    if not found:
+        return
+    shown = [_CONTROL_LABELS.get(ord(ch), f"0x{ord(ch):02x}") for ch in found[:8]]
+    extra = f" (+{len(found) - 8} more)" if len(found) > 8 else ""
+    raise bad_request(
+        f"{field} contains disallowed ASCII control character(s): {', '.join(shown)}{extra}. "
+        r"Unescaped backslashes in Python/JSON strings (such as \frac, \binom, \rceil) often produce these; "
+        "use raw strings, double backslashes, or a quoted heredoc."
+    )
 
 
 def audit(conn, actor_id: int | None, action: str, target: str, detail: dict | None, now: float) -> None:
@@ -144,7 +167,7 @@ def update_settings(conn, p: Principal, changes: dict, now: float) -> dict:
         if key in ("allow_private_channels", "channel_docs") and isinstance(value, bool):
             value = "true" if value else "false"
         elif key == "guidelines" and isinstance(value, str) and len(value) <= MAX_GUIDELINES:
-            pass
+            reject_control_chars(value, "guidelines")
         elif key in STORAGE_SETTING_RANGE and isinstance(value, int) and not isinstance(value, bool) \
                 and STORAGE_SETTING_RANGE[key][0] <= value <= STORAGE_SETTING_RANGE[key][1]:
             value = str(value)
@@ -1426,6 +1449,7 @@ def normalize_payload(channel_id: int, payload: Any) -> tuple[dict, str]:
         raise bad_request("body must be a string")
     if len(body.encode()) > LIMITS.max_body_bytes:
         raise ApiError(413, "too_large", f"body exceeds {LIMITS.max_body_bytes} bytes")
+    reject_control_chars(body)
     if reply_to is not None and (not isinstance(reply_to, int) or isinstance(reply_to, bool)):
         raise bad_request("reply_to must be a message id")
     if (not isinstance(attachments, list) or not all(isinstance(a, str) for a in attachments)
@@ -1543,6 +1567,7 @@ def edit_message(conn, p: Principal, channel_id: int, message_id: int, payload: 
     body = payload["body"]
     if len(body.encode()) > LIMITS.max_body_bytes:
         raise ApiError(413, "too_large", f"body exceeds {LIMITS.max_body_bytes} bytes")
+    reject_control_chars(body)
     channel = channel_for(conn, p, channel_id, "messages:write")
     row = conn.execute(MESSAGE_SELECT + " WHERE m.id = ? AND m.channel_id = ?", (message_id, channel_id)).fetchone()
     if row is None:
@@ -3037,6 +3062,7 @@ def save_doc(conn, p: Principal, channel_id: int, payload: Any, now: float) -> t
     body = payload["body"]
     if len(body.encode()) > MAX_DOC_BYTES:
         raise ApiError(413, "too_large", f"the doc is limited to {MAX_DOC_BYTES // 1000} KB")
+    reject_control_chars(body)
     channel = channel_for(conn, p, channel_id, "messages:write")
     if channel["archived"]:
         raise conflict("channel_archived", "channel is archived")
