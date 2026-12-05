@@ -385,10 +385,10 @@ def update_prefs(conn, p: Principal, changes, now: float) -> dict:
     `appearance`: "light" or "dark", or null to follow the device;
     `hide_unjoined`: list only joined channels in the sidebar (default on; the open channel stays visible)."""
     supported = {"channel_order", "channel_groups", "show_private", "hide_archived", "hidden_dms", "tab_color",
-                 "theme", "theme_colors", "line_limit", "appearance", "hide_unjoined"}
+                 "theme", "theme_colors", "line_limit", "appearance", "hide_unjoined", "boards"}
     if not isinstance(changes, dict) or set(changes) - supported:
         raise bad_request("supported preferences: channel_order, channel_groups, show_private, hide_archived, hidden_dms, "
-                          "tab_color, theme, theme_colors, line_limit, appearance, hide_unjoined")
+                          "tab_color, theme, theme_colors, line_limit, appearance, hide_unjoined, boards")
     prefs = get_prefs(conn, p.id)
     if "tab_color" in changes:
         color = changes["tab_color"]
@@ -414,6 +414,23 @@ def update_prefs(conn, p: Principal, changes, now: float) -> dict:
             prefs["appearance"] = mode
         else:
             prefs.pop("appearance", None)
+    if "boards" in changes:   # other boards shown as tabs in this one: [{"url": "https://…", "label": "…"}]
+        boards = changes["boards"]
+        if boards is None:
+            boards = []
+        if not isinstance(boards, list) or len(boards) > 12:
+            raise bad_request("boards must be a list of at most 12 {url, label} entries, or null")
+        clean = []
+        for b in boards:
+            url, label = (b.get("url"), b.get("label")) if isinstance(b, dict) and set(b) <= {"url", "label"} else (None, None)
+            if (not isinstance(url, str) or len(url) > 300 or not isinstance(label, str) or not 0 < len(label.strip()) <= 40
+                    or not (url.startswith("https://") or url.startswith(("http://localhost", "http://127.0.0.1")))):
+                raise bad_request("each board needs an https:// url (at most 300 characters) and a label of 1 to 40 characters")
+            clean.append({"url": url, "label": label.strip()})
+        if clean:
+            prefs["boards"] = clean
+        else:
+            prefs.pop("boards", None)
     if "line_limit" in changes:
         if not isinstance(changes["line_limit"], bool):
             raise bad_request("line_limit must be true or false")
