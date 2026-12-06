@@ -144,10 +144,10 @@ def test_themes_restyle_the_board_and_follow_the_account(env):
         # [theme:ruled] checks start
         pw.expect(page.locator("body")).to_have_css("background-color", "rgb(253, 253, 251)")
         pw.expect(page.locator("aside")).to_have_css("background-color", "rgb(253, 253, 251)")
-        pw.expect(page.locator(".brand")).to_have_css("border-bottom-color", "rgb(18, 18, 17)")
-        pw.expect(page.locator("main .topbar")).to_have_css("border-bottom-color", "rgb(18, 18, 17)")
-        pw.expect(page.locator("#panel .topbar")).to_have_css("border-bottom-color", "rgb(18, 18, 17)")
-        pw.expect(page.locator("#composer")).to_have_css("border-top-color", "rgb(18, 18, 17)")
+        for sel, prop in ((".brand", "border-bottom-color"), ("main .topbar", "border-bottom-color"), ("#panel .topbar", "border-bottom-color"), (".me", "border-top-color"), ("#composer", "border-top-color"), ("#panel-composer", "border-top-color")):
+            pw.expect(page.locator(sel)).to_have_css(prop, "rgb(18, 18, 17)")
+        assert len({round(box(sel)["y"] + box(sel)["height"], 1) for sel in (".brand", "main .topbar", "#panel .topbar")}) == 1
+        assert len({round(box(sel)["y"], 1) for sel in (".me", "#composer", "#panel-composer")}) == 1
         # [theme:ruled] checks end
 
         # Cards: three sheets on a grey ground, every post a card
