@@ -1941,20 +1941,33 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   letter-spacing: .09em;
   color: var(--ink-3);
 }
+[data-theme="grid"] .nav-scroll { scrollbar-gutter: auto; }
 [data-theme="grid"] .navlist,
 [data-theme="grid"] #threads-nav,
 [data-theme="grid"] #tasks-nav,
 [data-theme="grid"] #activity-list { padding-left: 0; padding-right: 0; }
-[data-theme="grid"] .channel-group .navlist { padding-left: 14px; }
+[data-theme="grid"] .channel-group .navlist { padding-left: 0; }
+[data-theme="grid"] .channel-group .navlist li .channel-link { padding-left: 28px; }
 [data-theme="grid"] .navlist li button {
   padding: 0 16px;
   min-height: 31px;
   font-size: 13px;
   color: var(--ink-2);
 }
-[data-theme="grid"] .navlist li button:hover {
+[data-theme="grid"] .navlist li .channel-link { padding: 0 4px 0 16px; }
+[data-theme="grid"] .navlist li .channel-options {
+  width: 28px;
+  padding: 0 6px 0 0;
+  justify-content: center;
+}
+[data-theme="grid"] .navlist li button:hover,
+[data-theme="grid"] .navlist li.channel-row:hover {
   background: color-mix(in srgb, var(--ink) 7%, transparent);
   color: var(--ink);
+}
+[data-theme="grid"] .navlist li.channel-row:hover > button:hover { background: transparent; }
+[data-theme="grid"] .navlist li.channel-row:hover > .channel-options:hover {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
 }
 [data-theme="grid"] .navlist li button.active,
 [data-theme="grid"] .navlist li button.active:hover,
