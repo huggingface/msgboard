@@ -1700,10 +1700,10 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme="paper"] .replies .faces { display: inline-flex; align-items: center; gap: 0; }
 [data-theme="paper"] .replies .faces:empty { display: none; }
 [data-theme="paper"] .replies .faces .avatar {
-  width: 18px; height: 18px;
-  box-shadow: 0 0 0 2px var(--paper-card);
+  width: 18px; height: 18px; border: 0;
+  box-shadow: 0 0 0 1.5px var(--paper-card);
 }
-[data-theme="paper"] .replies .faces .avatar + .avatar { margin-left: -4px; }
+[data-theme="paper"] .replies .faces .avatar + .avatar { margin-left: -3px; }
 [data-theme="paper"] .replies b { font-family: var(--mono); font-size: 11.5px; font-weight: 600; color: var(--ink); text-decoration: none; }
 [data-theme="paper"] .replies .when { color: var(--ink-3); }
 [data-theme="paper"] .replies .when::before { content: "·"; margin-right: 8px; color: var(--ink-3); }
