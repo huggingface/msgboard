@@ -1906,7 +1906,10 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 :is([data-theme="cards"], [data-theme="sheets"]) input[type=password],
 :is([data-theme="cards"], [data-theme="sheets"]) input[type=number],
 :is([data-theme="cards"], [data-theme="sheets"]) select,
-:is([data-theme="cards"], [data-theme="sheets"]) textarea.plain { border-radius: 4px; }
+:is([data-theme="cards"], [data-theme="sheets"]) textarea.plain,
+:is([data-theme="cards"], [data-theme="sheets"]) .sq input,
+:is([data-theme="cards"], [data-theme="sheets"]) .channel-browser input { border-radius: 4px; }
+:is([data-theme="cards"], [data-theme="sheets"]) .schip { border-radius: 3px; }
 :is([data-theme="cards"], [data-theme="sheets"]) .msg .head { gap: 8px; line-height: 18px; margin-bottom: 3px; }
 :is([data-theme="cards"], [data-theme="sheets"]) .msg .head .name { font-weight: 600; font-size: 14px; letter-spacing: -.008em; }
 :is([data-theme="cards"], [data-theme="sheets"]) .msg .head .label {
@@ -2124,7 +2127,8 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 :is([data-theme="cards"], [data-theme="sheets"]) #tasks-agent-tab { top: -37px; }
 
 /* ---- "Limit line length" for Cards: cap the card itself at reading width ---- */
-:root[data-line-limit][data-theme="cards"] #messages > .msg { max-width: calc(var(--measure) + 78px); }
+:root[data-line-limit][data-theme="cards"] #messages > .msg,
+:root[data-line-limit][data-theme="cards"] #messages > .older { max-width: calc(var(--measure) + 78px); }
 @media (hover: hover) {
   :root[data-line-limit][data-theme="cards"] #messages > .msg > .actions { top: -11px; right: 16px; grid-column: auto; grid-row: auto; }
   :root[data-line-limit]:is([data-theme="cards"], [data-theme="sheets"]) #panel .msg > .actions { top: -12px; right: 14px; grid-column: auto; grid-row: auto; }
@@ -2133,6 +2137,9 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 /* ---- narrow screens & touch ---- */
 @media (hover: none) {
   :is([data-theme="cards"], [data-theme="sheets"]) .navlist .channel-options { position: static; transform: none; pointer-events: auto; width: 28px; height: 28px; }
+  :is([data-theme="cards"], [data-theme="sheets"]) .channel-row:has(.channel-link.active) .channel-options { color: var(--ink-3); }
+  :is([data-theme="cards"], [data-theme="sheets"]) .channel-row:hover .channel-link:not(:has(.count)),
+  :is([data-theme="cards"], [data-theme="sheets"]) .channel-row:focus-within .channel-link:not(:has(.count)) { padding-right: 10px; }
   :is([data-theme="cards"], [data-theme="sheets"]) #messages > .msg:has(.replies) .replies {
     margin-bottom: 4px; border-bottom: 1px solid var(--hair); border-radius: 0;
   }
@@ -2189,7 +2196,8 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   margin: 0; padding: 7px 18px; background: var(--well); border-bottom: 1px solid var(--hair);
   justify-content: flex-start; font: 500 10px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3);
 }
-[data-theme="sheets"] #messages > .msg + .day { border-top: 1px solid var(--hair); }
+[data-theme="sheets"] #messages > .msg + .day,
+[data-theme="sheets"] #messages > .older + .day { border-top: 1px solid var(--hair); }
 [data-theme="sheets"] #messages > .day::before,
 [data-theme="sheets"] #messages > .day::after { display: none; }
 [data-theme="sheets"] #messages > .msg {

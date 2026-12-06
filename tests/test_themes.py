@@ -143,6 +143,12 @@ def test_themes_restyle_the_board_and_follow_the_account(env):
         pw.expect(html).to_have_attribute("data-accent", "ink")
         open_thread()
         # [theme:cards] checks start
+        pw.expect(page.locator("#app")).to_have_css("background-color", "rgb(233, 233, 230)")
+        pw.expect(page.locator("aside")).to_have_css("border-radius", "5px")
+        pw.expect(page.locator("#messages > .msg").first).to_have_css("background-color", "rgb(255, 255, 255)")
+        pw.expect(page.locator("#messages > .msg").first).to_have_css("border-radius", "5px")
+        pw.expect(page.locator("#messages > .msg.open-thread .replies")).to_have_css("background-color", "rgb(228, 245, 58)")
+        assert page.locator("#messages > .msg.open-thread").evaluate("e => getComputedStyle(e, '::before').content") != "none"
         # [theme:cards] checks end
 
         # Sheets: three sheets on a grey ground, posts as rows
@@ -151,6 +157,12 @@ def test_themes_restyle_the_board_and_follow_the_account(env):
         pw.expect(html).to_have_attribute("data-accent", "ink")
         open_thread()
         # [theme:sheets] checks start
+        pw.expect(page.locator("main")).to_have_css("background-color", "rgb(255, 255, 255)")
+        pw.expect(page.locator("main")).to_have_css("border-radius", "5px")
+        pw.expect(page.locator("#messages > .msg").first).to_have_css("border-radius", "0px")
+        pw.expect(page.locator("#messages > .day").first).to_have_css("background-color", "rgb(244, 244, 241)")
+        pw.expect(page.locator("#messages > .msg.open-thread .replies")).to_have_css("background-color", "rgb(228, 245, 58)")
+        assert page.locator("#messages > .msg.open-thread").evaluate("e => getComputedStyle(e, '::before').content") == "none"
         # [theme:sheets] checks end
 
         # Messenger: bubbles, the same in a channel and a thread. Your own messages sit on the right in the primary
