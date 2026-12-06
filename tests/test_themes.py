@@ -107,6 +107,10 @@ def test_themes_restyle_the_board_and_follow_the_account(env):
         pw.expect(page.locator("body")).to_have_css("background-color", "rgb(14, 17, 16)")
         assert "mono" in page.locator("#messages .msg .body").first.evaluate("e => getComputedStyle(e).fontFamily").lower()
 
+        # the faces the next themes use come from the board itself
+        for name, status in (("newsreader-latin.woff2", 200), ("geist-latin.woff2", 200), ("dashboard.html", 404)):
+            assert page.request.get(f"{env.url}/fonts/{name}").status == status
+
         # Paper: warm paper and a serif masthead, the time in a left column
         pick("paper")
         pw.expect(html).to_have_attribute("data-theme", "paper")

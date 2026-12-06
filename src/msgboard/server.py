@@ -1417,4 +1417,14 @@ def create_app(board: Board, dashboard: bool = True) -> FastAPI:
             return FileResponse(page, media_type="text/html",
                                 headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"})
 
+        fonts = {f.name: f for f in page.with_name("fonts").glob("*.woff2")}
+
+        @app.get("/fonts/{name}", include_in_schema=False)
+        async def dashboard_font(name: str):
+            """The faces some themes use. A theme's CSS asks for them, so they load only when it is on."""
+            if name not in fonts:
+                raise ApiError(404, "not_found", "no such font")
+            return FileResponse(fonts[name], media_type="font/woff2",
+                                headers={"Cache-Control": "public, max-age=604800", "X-Content-Type-Options": "nosniff"})
+
     return app
