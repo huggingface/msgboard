@@ -131,9 +131,11 @@ def test_themes_restyle_the_board_and_follow_the_account(env):
         pw.expect(page.locator("body")).to_have_css("background-color", "rgb(245, 247, 245)")
         pw.expect(page.locator("aside .brand")).to_have_css("background-color", "rgb(18, 21, 19)")
         pw.expect(page.locator("aside")).to_have_css("border-right-color", "rgb(18, 21, 19)")
-        pw.expect(page.locator("#messages .msg > .avatar").first).to_be_hidden()
+        av, who = box("#messages .msg > .avatar"), box("#messages .msg .head .name")
+        assert 16 <= av["width"] <= 22 and av["x"] + av["width"] <= who["x"] and abs(av["y"] - who["y"]) < 6
+        pw.expect(page.locator("#messages .msg .head .label").first).to_be_hidden()
         stamp, body = box("#messages .msg .head-meta"), box("#messages .msg .body")
-        assert stamp["x"] + stamp["width"] <= body["x"] and abs(stamp["y"] - body["y"]) < 24
+        assert stamp["x"] + stamp["width"] <= body["x"] and abs(stamp["y"] - who["y"]) < 6 and abs(av["x"] - body["x"]) < 2
         pw.expect(page.locator("#messages .msg.open-thread")).to_have_css("box-shadow", "rgb(215, 222, 215) 4px 4px 0px 0px")
 
         # Ruled: flat white, one heavy rule under every header and above every foot

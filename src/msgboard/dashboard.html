@@ -1877,6 +1877,7 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 }
 :root[data-theme="grid"] {
   --grid-spine: 72px;
+  --grid-gap: 16px;
   --grid-hi: #c2f232;
   --grid-on-hi: #121513;
 }
@@ -2054,9 +2055,9 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme="grid"] #messages > .day::before,
 [data-theme="grid"] #messages > .day::after { display: none; }
 
-/* Channel messages: time in the left spine, content to the right */
+/* Channel messages: time in the left spine, small avatar next to name, content aligned under avatar */
 [data-theme="grid"] #messages > .msg {
-  grid-template-columns: var(--grid-spine) minmax(0, 1fr);
+  grid-template-columns: var(--grid-spine) var(--grid-gap) 27px minmax(0, 1fr);
   column-gap: 0;
   padding: 12px 24px 12px 0;
 }
@@ -2067,14 +2068,24 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme="grid"] #messages > .msg.first:first-child,
 [data-theme="grid"] #messages > .msg.open-thread + .msg.first { border-top: 0; }
 [data-theme="grid"] #messages > .msg:hover { background: color-mix(in srgb, var(--ink) 3.5%, transparent); }
-[data-theme="grid"] #messages > .msg > .avatar { display: none; }
-[data-theme="grid"] #messages > .msg > .content {
-  grid-column: 2;
-  padding-left: 16px;
-  min-width: 0;
+[data-theme="grid"] #messages > .msg > .content { display: contents; }
+[data-theme="grid"] #messages > .msg > .content > * { grid-column: 3 / -1; min-width: 0; }
+[data-theme="grid"] #messages > .msg > .content > .pin-label { grid-row: 1; }
+[data-theme="grid"] #messages > .msg > .avatar {
+  display: block;
+  grid-column: 3;
+  grid-row: 1;
+  width: 20px;
+  height: 20px;
+  align-self: center;
+  justify-self: start;
+  margin-bottom: 4px;
 }
+[data-theme="grid"] #messages > .msg > .avatar[data-p]::after,
+[data-theme="grid"] #panel .msg > .avatar[data-p]::after { display: none; }
 [data-theme="grid"] #messages > .msg > .gutter {
   grid-column: 1;
+  grid-row: 1;
   text-align: right;
   padding-right: 10px;
   font: 10px/20px var(--mono);
@@ -2082,14 +2093,20 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   font-variant-numeric: tabular-nums;
 }
 [data-theme="grid"] #messages > .msg > .content > .head {
+  grid-column: 4;
+  grid-row: 1;
   position: relative;
   align-items: center;
+  align-self: center;
+  min-height: 20px;
   gap: 8px;
-  margin-bottom: 3px;
+  margin-bottom: 4px;
 }
+[data-theme="grid"] #messages > .msg:has(.pin-label) > .avatar,
+[data-theme="grid"] #messages > .msg:has(.pin-label) > .content > .head { grid-row: 2; }
 [data-theme="grid"] #messages > .msg > .content > .head .head-meta {
   position: absolute;
-  right: calc(100% + 16px);
+  right: calc(100% + 27px + var(--grid-gap));
   top: 0;
   width: var(--grid-spine);
   padding-right: 10px;
@@ -2103,6 +2120,8 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   font-variant-numeric: tabular-nums;
 }
 [data-theme="grid"] #messages > .msg > .content > .head .head-meta .seq { display: none; }
+[data-theme="grid"] #messages > .msg > .content > .replies,
+[data-theme="grid"] #panel .msg > .content > .replies { justify-self: start; }
 
 /* Open thread root message: hard 1px frame with 4px solid offset shadow */
 [data-theme="grid"] #messages > .msg.open-thread {
@@ -2110,7 +2129,7 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   border: 1px solid var(--grid-seam);
   margin: 10px 24px 10px 8px;
   padding: 12px 16px 13px 0;
-  grid-template-columns: calc(var(--grid-spine) - 9px) minmax(0, 1fr);
+  grid-template-columns: calc(var(--grid-spine) - 9px) var(--grid-gap) 27px minmax(0, 1fr);
   box-shadow: 4px 4px 0 var(--grid-frame-shadow);
 }
 [data-theme="grid"] #messages > .msg.open-thread:hover { background: var(--grid-card); }
@@ -2122,16 +2141,10 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   box-shadow: inset 3px 0 0 var(--accent);
 }
 
-/* Message typography, badges, code, tables, quotes, reactions */
-[data-theme="grid"] .msg .head .name { font-weight: 640; font-size: 13.5px; }
-[data-theme="grid"] .msg .head .label {
-  font: 600 9.5px/1 var(--mono);
-  letter-spacing: .06em;
-  text-transform: uppercase;
-  border: 1px solid var(--rule-2);
-  padding: 2px 4px;
-  color: var(--ink-2);
-}
+/* Message typography, hidden kind labels in message rows, code, tables, quotes, reactions */
+[data-theme="grid"] .msg .head .name { font-weight: 640; font-size: 13.5px; line-height: 20px; }
+[data-theme="grid"] #messages .msg .head .label,
+[data-theme="grid"] #panel .msg .head .label { display: none; }
 [data-theme="grid"] .msg .body { font-size: 13.75px; line-height: 1.54; }
 [data-theme="grid"] .body code {
   font: 12px var(--mono);
@@ -2193,22 +2206,38 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 }
 [data-theme="grid"] #messages > .msg.open-thread > .actions { right: 12px; top: -12px; }
 
-/* Thread panel: single column with inline bordered mono timestamps and dotted reply divider */
+/* Thread panel: small avatar next to name, inline bordered mono timestamps, dotted reply divider */
 [data-theme="grid"] #panel-scroll { padding: 0 0 18px; }
 [data-theme="grid"] #panel .msg {
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: 27px minmax(0, 1fr);
   column-gap: 0;
   padding: 10px 18px;
 }
-[data-theme="grid"] #panel .msg > .avatar,
 [data-theme="grid"] #panel .msg > .gutter { display: none; }
-[data-theme="grid"] #panel .msg > .content { grid-column: 1; }
-[data-theme="grid"] #panel .msg .head { align-items: center; gap: 7px; margin-bottom: 3px; }
-[data-theme="grid"] #panel .msg .head .label {
-  border: 0;
-  padding: 0;
-  color: var(--ink-3);
+[data-theme="grid"] #panel .msg > .content { display: contents; }
+[data-theme="grid"] #panel .msg > .content > * { grid-column: 1 / -1; min-width: 0; }
+[data-theme="grid"] #panel .msg > .content > .pin-label { grid-row: 1; }
+[data-theme="grid"] #panel .msg > .avatar {
+  display: block;
+  grid-column: 1;
+  grid-row: 1;
+  width: 20px;
+  height: 20px;
+  align-self: center;
+  justify-self: start;
+  margin-bottom: 4px;
 }
+[data-theme="grid"] #panel .msg > .content > .head {
+  grid-column: 2;
+  grid-row: 1;
+  align-items: center;
+  align-self: center;
+  min-height: 20px;
+  gap: 7px;
+  margin-bottom: 4px;
+}
+[data-theme="grid"] #panel .msg:has(.pin-label) > .avatar,
+[data-theme="grid"] #panel .msg:has(.pin-label) > .content > .head { grid-row: 2; }
 [data-theme="grid"] #panel .msg .head .head-meta .time {
   font: 600 9.5px/1 var(--mono);
   border: 1px solid var(--rule-2);
@@ -2233,7 +2262,8 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme="grid"] #panel .thread-count + .msg.first { border-top: 0; }
 @media (hover: none) {
   [data-theme="grid"] .actions { border-color: var(--rule-2); box-shadow: none; }
-  [data-theme="grid"] #panel .msg > .actions { grid-column: 1; }
+  [data-theme="grid"] #messages > .msg > .actions { grid-column: 3 / -1; justify-self: end; }
+  [data-theme="grid"] #panel .msg > .actions { grid-column: 1 / -1; justify-self: end; }
 }
 
 /* Composer: elevated card band, aligned to channel text column, bordered highlight send key */
@@ -2294,28 +2324,24 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 
 /* Phone layout (<= 720px): keep compact time spine in channel, clean full-width composer */
 @media (max-width: 720px) {
-  :root[data-theme="grid"] { --grid-spine: 64px; }
+  :root[data-theme="grid"] { --grid-spine: 64px; --grid-gap: 12px; }
   [data-theme="grid"] .topbar { padding: 0 14px; }
   [data-theme="grid"] #messages > .older,
   [data-theme="grid"] #messages > .day { padding-left: 12px; padding-right: 14px; }
   [data-theme="grid"] #messages > .msg {
-    grid-template-columns: var(--grid-spine) minmax(0, 1fr);
+    grid-template-columns: var(--grid-spine) var(--grid-gap) 27px minmax(0, 1fr);
     padding: 10px 14px 10px 0;
   }
-  [data-theme="grid"] #messages > .msg > .content { padding-left: 12px; }
   [data-theme="grid"] #messages > .msg > .gutter { padding-right: 7px; font-size: 9.5px; }
-  [data-theme="grid"] #messages > .msg > .content > .head .head-meta {
-    right: calc(100% + 12px);
-    padding-right: 7px;
-  }
+  [data-theme="grid"] #messages > .msg > .content > .head .head-meta { padding-right: 7px; }
   [data-theme="grid"] #messages > .msg > .content > .head .head-meta .time { font-size: 9.5px; }
   [data-theme="grid"] #messages > .msg.open-thread {
     margin: 8px 14px 8px 6px;
     padding: 10px 12px 11px 0;
-    grid-template-columns: calc(var(--grid-spine) - 7px) minmax(0, 1fr);
+    grid-template-columns: calc(var(--grid-spine) - 7px) var(--grid-gap) 27px minmax(0, 1fr);
   }
   [data-theme="grid"] #panel .msg {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: 27px minmax(0, 1fr);
     padding: 10px 16px;
   }
   [data-theme="grid"] main > #chat-view > .composer { padding: 10px 12px 12px; }
@@ -2324,21 +2350,21 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 
 /* "Limit line length" */
 :root[data-line-limit][data-theme="grid"] #messages > .msg {
-  grid-template-columns: var(--grid-spine) minmax(0, var(--measure));
+  grid-template-columns: var(--grid-spine) var(--grid-gap) 27px minmax(0, calc(var(--measure) - 27px));
 }
 :root[data-line-limit][data-theme="grid"] #messages > .msg.open-thread {
-  grid-template-columns: calc(var(--grid-spine) - 9px) minmax(0, var(--measure));
-  max-width: calc(var(--grid-spine) + var(--measure) + 24px);
+  grid-template-columns: calc(var(--grid-spine) - 9px) var(--grid-gap) 27px minmax(0, calc(var(--measure) - 27px));
+  max-width: calc(var(--grid-spine) + var(--grid-gap) + var(--measure) + 24px);
 }
 :root[data-line-limit][data-theme="grid"] #panel .msg {
-  grid-template-columns: minmax(0, var(--measure));
+  grid-template-columns: 27px minmax(0, calc(var(--measure) - 27px));
 }
 :root[data-line-limit][data-theme="grid"] main > #chat-view > .composer .cbox {
   max-width: var(--measure);
 }
 @media (hover: hover) {
   :root[data-line-limit][data-theme="grid"] #messages > .msg > .actions {
-    grid-column: 2 / 3;
+    grid-column: 3 / 5;
     grid-row: 1;
     right: 0;
     top: -22px;
@@ -2346,7 +2372,7 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   :root[data-line-limit][data-theme="grid"] #messages > .msg:not(.first) > .actions { top: -14px; }
   :root[data-line-limit][data-theme="grid"] #messages > .msg.open-thread > .actions { right: 0; top: -24px; }
   :root[data-line-limit][data-theme="grid"] #panel .msg > .actions {
-    grid-column: 1 / 2;
+    grid-column: 1 / 3;
     grid-row: 1;
     right: 0;
     top: -20px;
