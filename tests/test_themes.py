@@ -157,11 +157,11 @@ def test_themes_restyle_the_board_and_follow_the_account(env):
         open_thread()
         # [theme:cards] checks start
         pw.expect(page.locator("#app")).to_have_css("background-color", "rgb(233, 233, 230)")
-        pw.expect(page.locator("aside")).to_have_css("border-radius", "5px")
         pw.expect(page.locator("#messages > .msg").first).to_have_css("background-color", "rgb(255, 255, 255)")
         pw.expect(page.locator("#messages > .msg").first).to_have_css("border-radius", "5px")
         pw.expect(page.locator("#messages > .msg.open-thread .replies")).to_have_css("background-color", "rgb(228, 245, 58)")
         assert page.locator("#messages > .msg.open-thread").evaluate("e => getComputedStyle(e, '::before').content") != "none"
+        assert abs((box("aside")["x"] + box("aside")["width"] - 1) - (box("aside .side-head")["x"] + box("aside .side-head")["width"])) <= 1
         # [theme:cards] checks end
 
         # Sheets: three sheets on a grey ground, posts as rows

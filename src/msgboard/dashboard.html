@@ -2686,6 +2686,7 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   font-size: 13px; box-shadow: inset 0 1px 2px rgba(0, 0, 0, .04);
 }
 :is([data-theme="cards"], [data-theme="sheets"]) .search-box input:focus { background: var(--card); border-color: var(--ink); }
+:is([data-theme="cards"], [data-theme="sheets"]) :is(.nav-scroll, .scroll) { scrollbar-gutter: auto; }
 :is([data-theme="cards"], [data-theme="sheets"]) .nav-scroll { padding-bottom: 8px; }
 :is([data-theme="cards"], [data-theme="sheets"]) .navlist { padding: 0 8px; }
 :is([data-theme="cards"], [data-theme="sheets"]) #threads-nav,
@@ -2911,7 +2912,7 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme="cards"] main > .topbar {
   height: 47px; min-height: 47px; border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--sh2);
 }
-[data-theme="cards"] main > #chat-view > #scroll { padding: 10px 0 4px; scrollbar-gutter: auto; }
+[data-theme="cards"] main > #chat-view > #scroll { padding: 10px 0 4px; }
 [data-theme="cards"] #messages { padding: 0 0 10px; }
 [data-theme="cards"] #messages > .older { margin: 2px 0 8px; padding: 0; }
 [data-theme="cards"] #messages > .day {
@@ -2951,14 +2952,16 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme="cards"] #messages > .msg:has(.replies) + .msg,
 [data-theme="cards"] #messages > .msg:has(.replies) + .day { margin-top: 18px; }
 [data-theme="cards"] #messages > .msg.pinned {
-  --pl: 14px; background: var(--card); border-left: 3px solid var(--accent); box-shadow: var(--sh1);
+  --pl: 16px; background: var(--card2); border-left: 1px solid var(--line); box-shadow: var(--sh1);
 }
-[data-theme="cards"] #messages > .msg.for-me:not(.pinned) {
-  --pl: 15px; border-left: 2px solid var(--accent); box-shadow: var(--sh1);
+[data-theme="cards"] #messages > .msg.pinned:hover { background: var(--card2); }
+[data-theme="cards"] #messages > .msg.for-me:not(.open-thread) {
+  --pl: 13px; border-left: 4px solid var(--mark); box-shadow: inset 1px 0 0 var(--mark-line), var(--sh1);
 }
 [data-theme="cards"] #messages > .msg.open-thread {
-  --pl: 16px; background: var(--card); border: 1px solid var(--ink); box-shadow: 0 0 0 .5px var(--ink), var(--sh1);
+  --pl: 16px; border: 1px solid var(--ink); box-shadow: 0 0 0 .5px var(--ink), var(--sh1);
 }
+[data-theme="cards"] #messages > .msg.open-thread:not(.pinned) { background: var(--card); }
 [data-theme="cards"] #messages > .msg.open-thread::before,
 [data-theme="cards"] #messages > .msg.open-thread::after { border-color: var(--ink); }
 [data-theme="cards"] #messages > .msg.open-thread .replies { border-top-color: var(--ink); }
@@ -3032,8 +3035,8 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   :is([data-theme="cards"], [data-theme="sheets"]) .topbar { padding: 0 10px 0 12px; gap: 8px; }
   :is([data-theme="cards"], [data-theme="sheets"]) #menu { border-radius: 3px; border-color: var(--line); }
   [data-theme="cards"] #messages > .msg { --pl: 12px; --pr: 14px; --pb: 12px; --av: 28px; --gap: 10px; padding: 12px var(--pr) var(--pb) var(--pl); }
-  [data-theme="cards"] #messages > .msg.pinned { --pl: 10px; }
-  [data-theme="cards"] #messages > .msg.for-me:not(.pinned) { --pl: 11px; }
+  [data-theme="cards"] #messages > .msg.pinned { --pl: 12px; }
+  [data-theme="cards"] #messages > .msg.for-me:not(.open-thread) { --pl: 9px; }
   [data-theme="cards"] #messages > .msg.open-thread { --pl: 12px; }
   :is([data-theme="cards"], [data-theme="sheets"]) #panel .msg { padding: 12px 14px; grid-template-columns: 28px minmax(0, 1fr); column-gap: 10px; }
   :is([data-theme="cards"], [data-theme="sheets"]) #panel .composer,
@@ -3051,7 +3054,7 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme="sheets"] main > .topbar {
   height: 46px; min-height: 46px; border: 0; border-bottom: 1px solid var(--hair); border-radius: 0; box-shadow: none;
 }
-[data-theme="sheets"] main > #chat-view > #scroll { padding: 0; scrollbar-gutter: auto; }
+[data-theme="sheets"] main > #chat-view > #scroll { padding: 0; }
 [data-theme="sheets"] #messages { padding: 0; }
 [data-theme="sheets"] #messages > .day {
   margin: 0; padding: 7px 18px; background: var(--well); border-bottom: 1px solid var(--hair);
@@ -3074,9 +3077,10 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme="sheets"] #messages > .msg:has(+ .msg:not(.first)) { padding-bottom: 4px; }
 [data-theme="sheets"] #messages > .msg + .msg.first { border-top: 1px solid var(--hair); }
 [data-theme="sheets"] #messages > .msg .replies { border-radius: 0; }
-[data-theme="sheets"] #messages > .msg.pinned { background: color-mix(in srgb, var(--ink) 2.5%, transparent); box-shadow: inset 2px 0 0 var(--accent); }
-[data-theme="sheets"] #messages > .msg.for-me { box-shadow: inset 2px 0 0 var(--accent); }
-[data-theme="sheets"] #messages > .msg.open-thread { background: transparent; box-shadow: inset 3px 0 0 var(--ink); }
+[data-theme="sheets"] #messages > .msg.pinned { background: var(--card2); box-shadow: none; }
+[data-theme="sheets"] #messages > .msg.for-me:not(.open-thread) { box-shadow: inset 4px 0 0 var(--mark), inset 5px 0 0 var(--mark-line); }
+[data-theme="sheets"] #messages > .msg.open-thread { box-shadow: inset 3px 0 0 var(--ink); }
+[data-theme="sheets"] #messages > .msg.open-thread:not(.pinned) { background: transparent; }
 [data-theme="sheets"] #messages > .msg.open-thread .replies { border-top-color: var(--mark); }
 [data-theme="sheets"] main > #chat-view > .composer {
   margin: 0; padding: 10px; background: var(--card2); border: 0; border-top: 1px solid var(--hair);
