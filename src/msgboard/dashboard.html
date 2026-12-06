@@ -2069,6 +2069,7 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme="ruled"] .topbar .close:hover { color: var(--ink); }
 [data-theme="ruled"] .topbar .info-btn { color: var(--ink-3); }
 [data-theme="ruled"] .topbar .info-btn:hover { color: var(--ink); border-color: var(--rule-2); }
+[data-theme="ruled"] .topbar .info-btn.on { color: var(--bg); background: var(--ink); border-color: var(--ink); }
 [data-theme="ruled"] #panel-subscribe, [data-theme="ruled"] #panel-pin-thread { border-color: var(--rule); color: var(--ink-3); }
 [data-theme="ruled"] #panel-subscribe:hover, [data-theme="ruled"] #panel-pin-thread:hover { border-color: var(--rule-2); color: var(--ink); }
 [data-theme="ruled"] #panel-pin-thread.pinned, [data-theme="ruled"] #panel-subscribe.subscribed { background: var(--ink); border-color: var(--ink); color: var(--bg); }
@@ -2083,17 +2084,29 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme="ruled"] .navlist, [data-theme="ruled"] #threads-nav,
 [data-theme="ruled"] #tasks-nav, [data-theme="ruled"] #activity-list { padding: 0; }
 [data-theme="ruled"] .channel-group .navlist { padding-left: 0; }
-[data-theme="ruled"] .channel-group .navlist li button { padding-left: 30px; }
+[data-theme="ruled"] .channel-group .navlist li button.channel-link { padding-left: 30px; }
 [data-theme="ruled"] .group-head { padding: 12px 22px 6px; gap: 8px; }
 [data-theme="ruled"] .group-toggle { font: 500 10px/1 var(--mono); letter-spacing: .09em; text-transform: uppercase; color: var(--ink-3); gap: 6px; }
 [data-theme="ruled"] .group-toggle svg { width: 12px; height: 12px; }
 [data-theme="ruled"] .group-name { flex: 0 1 auto; }
 [data-theme="ruled"] .group-toggle::after { content: ""; flex: 1; height: 1px; margin-left: 4px; background: linear-gradient(90deg, var(--rule-2) 1px, transparent 1px) 0 0 / 4px 1px repeat-x; }
 [data-theme="ruled"] .channel-row { position: relative; }
-[data-theme="ruled"] .navlist .channel-options { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 22px; height: 22px; min-height: 22px; padding: 0; background: transparent; color: var(--ink-3); }
+[data-theme="ruled"] .navlist .channel-options { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); width: 22px; height: 22px; min-height: 22px; padding: 0; background: transparent; color: var(--ink-3); }
 [data-theme="ruled"] .navlist .channel-options:hover { color: var(--ink); }
-[data-theme="ruled"] .navlist li button { position: relative; min-height: 31px; padding: 0 22px; gap: 10px; font-size: 14px; color: var(--ink-2); }
-[data-theme="ruled"] .navlist li button:hover,
+[data-theme="ruled"] .navlist li button:not(.channel-options):not(.dm-hide) { position: relative; min-height: 31px; padding: 0 22px; gap: 10px; font-size: 14px; color: var(--ink-2); }
+@media (hover: hover) {
+  [data-theme="ruled"] .navlist li.channel-row:hover button.channel-link,
+  [data-theme="ruled"] .navlist li.channel-row:focus-within button.channel-link { padding-right: 36px; }
+  [data-theme="ruled"] .channel-row:hover .count,
+  [data-theme="ruled"] .channel-row:focus-within .count,
+  [data-theme="ruled"] .channel-row:hover .draft,
+  [data-theme="ruled"] .channel-row:focus-within .draft { opacity: 0; pointer-events: none; }
+}
+@media (hover: none) {
+  [data-theme="ruled"] .navlist .channel-options { right: 8px; width: 24px; }
+  [data-theme="ruled"] .navlist li.channel-row button.channel-link { padding-right: 40px; }
+}
+[data-theme="ruled"] .navlist li button:not(.channel-options):not(.dm-hide):hover,
 [data-theme="ruled"] .navlist li.dm-row:hover button.dm-link { background: var(--hover); color: var(--ink); }
 [data-theme="ruled"] .navlist .glyph { width: 12px; font: 400 12px/1 var(--mono); color: var(--ink-3); }
 [data-theme="ruled"] .navlist button.unread { color: var(--ink); font-weight: 600; }
@@ -2154,12 +2167,15 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme="ruled"] .pin-label { font: 500 10px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); margin: 0 0 4px; }
 [data-theme="ruled"] .msg.for-me { box-shadow: inset 2px 0 0 var(--accent); }
 
-/* sparing accent: links keep ink, mentions of you use accent text without a box */
+/* sparing accent: links and mentions of others stay ink; mentions of you use accent text without a box */
 [data-theme="ruled"] .body a:not([data-board-file]) { color: var(--ink); text-decoration: underline; text-decoration-color: var(--rule-2); text-underline-offset: 2.5px; }
 [data-theme="ruled"] .body a:not([data-board-file]):hover { text-decoration-color: var(--ink); }
-[data-theme="ruled"] .body .mention { color: var(--accent); background: transparent; padding: 0; font-weight: 500; }
-[data-theme="ruled"] .body .mention.mine { color: var(--accent); background: transparent; padding: 0; font-weight: 600; }
-[data-theme="ruled"] .body .mention.inactive { color: var(--ink-deact); background: none; }
+[data-theme="ruled"] .body .mention,
+[data-theme="ruled"] .msg-unfurl-body .mention { color: var(--ink); background: transparent; padding: 0; font-weight: 600; text-decoration: none; }
+[data-theme="ruled"] .body .mention.mine,
+[data-theme="ruled"] .msg-unfurl-body .mention.mine { color: var(--accent); background: transparent; padding: 0; font-weight: 600; }
+[data-theme="ruled"] .body .mention.inactive,
+[data-theme="ruled"] .msg-unfurl-body .mention.inactive { color: var(--ink-deact); background: none; }
 
 /* code, tables, quotes, reactions: lines lead, no fills */
 [data-theme="ruled"] .body code { font: 400 12.5px/1 var(--mono); background: var(--ruled-tint); border: 0; padding: 2px 4px; }
