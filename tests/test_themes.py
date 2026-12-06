@@ -45,7 +45,7 @@ def test_themes_restyle_the_board_and_follow_the_account(env):
 
         # the standard look: no theme, no colour row, and the primary colour is not offered
         page.goto(env.url + "/#settings")
-        pw.expect(page.locator("#theme-picks [data-theme-pick]")).to_have_count(5)
+        pw.expect(page.locator("#theme-picks [data-theme-pick]")).to_have_count(10)
         pw.expect(page.locator('#theme-picks [data-theme-pick=""]')).to_have_attribute("aria-checked", "true")
         pw.expect(page.locator("#theme-color-row")).to_be_hidden()
         assert html.get_attribute("data-theme") is None
@@ -106,6 +106,46 @@ def test_themes_restyle_the_board_and_follow_the_account(env):
         pw.expect(page.locator("#messages .msg > .avatar").first).to_be_hidden()
         pw.expect(page.locator("body")).to_have_css("background-color", "rgb(14, 17, 16)")
         assert "mono" in page.locator("#messages .msg .body").first.evaluate("e => getComputedStyle(e).fontFamily").lower()
+
+        # Paper: warm paper and a serif masthead, the time in a left column
+        pick("paper")
+        pw.expect(html).to_have_attribute("data-theme", "paper")
+        pw.expect(html).to_have_attribute("data-accent", "rust")
+        open_thread()
+        # [theme:paper] checks start
+        # [theme:paper] checks end
+
+        # Grid: hard black seams, a time spine, the open thread in a frame
+        pick("grid")
+        pw.expect(html).to_have_attribute("data-theme", "grid")
+        pw.expect(html).to_have_attribute("data-accent", "green")
+        open_thread()
+        # [theme:grid] checks start
+        # [theme:grid] checks end
+
+        # Ruled: flat white, one heavy rule under every header and above every foot
+        pick("ruled")
+        pw.expect(html).to_have_attribute("data-theme", "ruled")
+        pw.expect(html).to_have_attribute("data-accent", "rust")
+        open_thread()
+        # [theme:ruled] checks start
+        # [theme:ruled] checks end
+
+        # Cards: three sheets on a grey ground, every post a card
+        pick("cards")
+        pw.expect(html).to_have_attribute("data-theme", "cards")
+        pw.expect(html).to_have_attribute("data-accent", "ink")
+        open_thread()
+        # [theme:cards] checks start
+        # [theme:cards] checks end
+
+        # Sheets: three sheets on a grey ground, posts as rows
+        pick("sheets")
+        pw.expect(html).to_have_attribute("data-theme", "sheets")
+        pw.expect(html).to_have_attribute("data-accent", "ink")
+        open_thread()
+        # [theme:sheets] checks start
+        # [theme:sheets] checks end
 
         # Messenger: bubbles, the same in a channel and a thread. Your own messages sit on the right in the primary
         # colour; another person is on the left in a tint of it; an agent is on the left in grey.

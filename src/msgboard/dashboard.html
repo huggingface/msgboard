@@ -1479,6 +1479,34 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   :root[data-line-limit][data-theme="terminal"] .msg > .actions { top: -12px; }
   :root[data-line-limit][data-theme="terminal"] .msg.first > .actions { top: -24px; }
 }
+
+/* ======== Themes built from the first-principles mock-ups. Each one keeps all of its rules, the line-limit
+   ones included, inside its own section below. */
+
+/* ---- Paper: a printed page. Warm paper, a serif masthead under a heavy top rule, the time in its own left
+   column, thread tags as flat stamps. */
+/* [theme:paper] start */
+/* [theme:paper] end */
+
+/* ---- Grid: a drawing sheet. One-pixel black seams between all parts, an inverted board name, a time spine down
+   the left of the channel, the open thread in a hard offset frame. */
+/* [theme:grid] start */
+/* [theme:grid] end */
+
+/* ---- Ruled: lines lead. A flat ground, a plain list for a sidebar, and one heavy ink rule under every header
+   and above every foot, the same in all three columns. */
+/* [theme:ruled] start */
+/* [theme:ruled] end */
+
+/* ---- Cards: boxes lead. A grey ground with three sheets on it (sidebar, channel, thread) that share one header
+   bar; label bands, a black key for the open channel, every post a card. */
+/* [theme:cards] start */
+/* [theme:cards] end */
+
+/* ---- Sheets: the same three sheets and header bars as Cards, with posts as rows on the channel sheet and
+   bands for the date, new messages and replies. */
+/* [theme:sheets] start */
+/* [theme:sheets] end */
 </style>
 <script>
 // Appearance (a personal preference): "light" or "dark" pin the colour scheme, anything else follows the device.
@@ -2728,6 +2756,11 @@ const THEMES = [
   { id: "ledger", name: "Ledger", hint: "Who and when in a left margin, the text in its own column", color: "ink" },
   { id: "terminal", name: "Terminal", hint: "Dark and monospaced, names as prompts, no pictures", color: "green" },
   { id: "messenger", name: "Messenger", hint: "Rounded bubbles; your own messages sit on the right", color: "green" },
+  { id: "paper", name: "Paper", hint: "Warm paper and a serif masthead, the time in a left column", color: "rust" },
+  { id: "grid", name: "Grid", hint: "Hard black seams, a time spine, the open thread in a frame", color: "green" },
+  { id: "ruled", name: "Ruled", hint: "Flat white, one heavy rule under every header and above every foot", color: "rust" },
+  { id: "cards", name: "Cards", hint: "Three sheets on a grey ground, every post a card", color: "ink" },
+  { id: "sheets", name: "Sheets", hint: "Three sheets on a grey ground, posts as rows", color: "ink" },
 ];
 const THEME_COLORS = [["ink", "#141413", "#e8ebe6"], ["green", "#17694f", "#7ee0a1"], ["blue", "#1b4fd8", "#8ab4ff"],
   ["rust", "#b4441a", "#f0a070"], ["violet", "#5b3fd0", "#b8a6ff"], ["amber", "#8a6400", "#e6c36a"]];

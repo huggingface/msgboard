@@ -147,7 +147,7 @@ def test_codeblock_horizontal_scroll_and_affordances(env):
         page.locator("#panel-close").click()
         pw.expect(medium_pre).not_to_have_class(re.compile(r"\bhscroll\b"))
 
-        # 5. All 5 themes x line_limit in main feed and narrow thread panel: no pane overflow, pre scrolls.
+        # 5. All themes x line_limit in main feed and narrow thread panel: no pane overflow, pre scrolls.
         def check_all_panes(label):
             res = page.evaluate("""() => {
                 const fs = document.querySelector('#scroll'), ps = document.querySelector('#panel-scroll');
@@ -177,7 +177,7 @@ def test_codeblock_horizontal_scroll_and_affordances(env):
                 assert res[key]["barH"] >= 8, (label, key, res)
 
         html = page.locator("html")
-        for theme in ("", "swiss", "ledger", "terminal", "messenger"):
+        for theme in ("", "swiss", "ledger", "terminal", "paper", "grid", "ruled", "cards", "sheets", "messenger"):
             for ll in ([False] if theme == "" else [False, True]):
                 assert http.put("/me/prefs", json={"theme": theme or None, "line_limit": ll}).status_code == 200
                 page.reload()
