@@ -177,7 +177,7 @@ def test_codeblock_horizontal_scroll_and_affordances(env):
                 assert res[key]["barH"] >= 8, (label, key, res)
 
         html = page.locator("html")
-        for theme in ("", "swiss", "ledger", "terminal", "paper", "grid", "ruled", "cards", "sheets", "messenger"):
+        for theme in ("", "swiss", "ledger", "terminal", "paper", "grid", "ruled", "cards", "messenger"):
             for ll in ([False] if theme == "" else [False, True]):
                 assert http.put("/me/prefs", json={"theme": theme or None, "line_limit": ll}).status_code == 200
                 page.reload()

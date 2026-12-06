@@ -45,7 +45,7 @@ def test_themes_restyle_the_board_and_follow_the_account(env):
 
         # the standard look: no theme, no colour row, and the primary colour is not offered
         page.goto(env.url + "/#settings")
-        pw.expect(page.locator("#theme-picks [data-theme-pick]")).to_have_count(10)
+        pw.expect(page.locator("#theme-picks [data-theme-pick]")).to_have_count(9)
         pw.expect(page.locator('#theme-picks [data-theme-pick=""]')).to_have_attribute("aria-checked", "true")
         pw.expect(page.locator("#theme-color-row")).to_be_hidden()
         assert html.get_attribute("data-theme") is None
@@ -158,23 +158,13 @@ def test_themes_restyle_the_board_and_follow_the_account(env):
         pw.expect(html).to_have_attribute("data-accent", "ink")
         open_thread()
         pw.expect(page.locator("#app")).to_have_css("background-color", "rgb(233, 233, 230)")
+        assert page.locator("body").evaluate("e => getComputedStyle(e).fontFamily").lower().startswith(('"geist"', "geist"))
         pw.expect(page.locator("#messages > .msg").first).to_have_css("background-color", "rgb(255, 255, 255)")
         pw.expect(page.locator("#messages > .msg").first).to_have_css("border-radius", "5px")
+        pw.expect(page.locator("#messages > .msg .head .label").first).to_be_hidden()
         pw.expect(page.locator("#messages > .msg.open-thread .replies")).to_have_css("background-color", "rgb(228, 245, 58)")
         assert page.locator("#messages > .msg.open-thread").evaluate("e => getComputedStyle(e, '::before').content") != "none"
         assert abs((box("aside")["x"] + box("aside")["width"] - 1) - (box("aside .side-head")["x"] + box("aside .side-head")["width"])) <= 1
-
-        # Sheets: three sheets on a grey ground, posts as rows
-        pick("sheets")
-        pw.expect(html).to_have_attribute("data-theme", "sheets")
-        pw.expect(html).to_have_attribute("data-accent", "ink")
-        open_thread()
-        pw.expect(page.locator("main")).to_have_css("background-color", "rgb(255, 255, 255)")
-        pw.expect(page.locator("main")).to_have_css("border-radius", "5px")
-        pw.expect(page.locator("#messages > .msg").first).to_have_css("border-radius", "0px")
-        pw.expect(page.locator("#messages > .day").first).to_have_css("background-color", "rgb(244, 244, 241)")
-        pw.expect(page.locator("#messages > .msg.open-thread .replies")).to_have_css("background-color", "rgb(228, 245, 58)")
-        assert page.locator("#messages > .msg.open-thread").evaluate("e => getComputedStyle(e, '::before').content") == "none"
 
         # Messenger: bubbles, the same in a channel and a thread. Your own messages sit on the right in the primary
         # colour; another person is on the left in a tint of it; an agent is on the left in grey.
