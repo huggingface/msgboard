@@ -1491,6 +1491,541 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 /* ---- Grid: a drawing sheet. One-pixel black seams between all parts, an inverted board name, a time spine down
    the left of the channel, the open thread in a hard offset frame. */
 /* [theme:grid] start */
+@media (prefers-color-scheme: light) {
+  :root[data-theme="grid"] {
+    --bg: #f5f7f5;
+    --panel: #ecefeb;
+    --ink: #121513;
+    --ink-2: #484f4b;
+    --ink-3: #7c847f;
+    --ink-deact: #69706c;
+    --rule: #d3d8d3;
+    --rule-2: #a3aba4;
+    --rule-bar: #7c847f;
+    --hover: #edf1ed;
+    --select: #121513;
+    --select-ink: #ffffff;
+    --x-hover: #e1e6e1;
+    --grid-thread: #eff2ef;
+    --grid-card: #ffffff;
+    --grid-seam: #121513;
+    --grid-frame-shadow: #d7ded7;
+    --grid-brand-bg: #121513;
+    --grid-brand-ink: #f4f6f4;
+    --grid-brand-muted: #9aa39d;
+    --grid-nav-active-bg: #121513;
+    --grid-nav-active-ink: #ffffff;
+    --grid-nav-active-bar: transparent;
+    --grid-hash: var(--accent);
+    --grid-hi-border: #121513;
+    --grid-open-bg: var(--ac-l, #17694f);
+    --grid-open-ink: #ffffff;
+  }
+  :root[data-theme="grid"][data-accent="ink"] {
+    --grid-hi: #e2e7e3;
+    --grid-on-hi: #121513;
+  }
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="grid"] {
+    --bg: #151816;
+    --panel: #111412;
+    --ink: #eaeeeb;
+    --ink-2: #a0a8a3;
+    --ink-3: #6c746f;
+    --ink-deact: #838b86;
+    --rule: #252b27;
+    --rule-2: #3b443e;
+    --rule-bar: #5b665f;
+    --hover: #1b201d;
+    --select: #eaeeeb;
+    --select-ink: #111412;
+    --x-hover: #252b27;
+    --grid-thread: #121513;
+    --grid-card: #1c201e;
+    --grid-seam: #3b443e;
+    --grid-frame-shadow: #090b0a;
+    --grid-brand-bg: #0b0d0c;
+    --grid-brand-ink: #eaeeeb;
+    --grid-brand-muted: #7e8882;
+    --grid-nav-active-bg: #252b27;
+    --grid-nav-active-ink: #eaeeeb;
+    --grid-nav-active-bar: var(--grid-hi);
+    --grid-hash: var(--grid-hi);
+    --grid-hi-border: #121513;
+    --grid-open-bg: var(--ac-l, #17694f);
+    --grid-open-ink: #ffffff;
+  }
+  :root[data-theme="grid"][data-accent="ink"] {
+    --grid-hi: #eaeeeb;
+    --grid-on-hi: #121513;
+    --grid-open-bg: #2a312d;
+  }
+}
+:root[data-theme="grid"] {
+  --grid-spine: 72px;
+  --grid-hi: #c2f232;
+  --grid-on-hi: #121513;
+}
+:root[data-theme="grid"][data-accent="green"]  { --grid-hi: #c2f232; --grid-on-hi: #121513; }
+:root[data-theme="grid"][data-accent="blue"]   { --grid-hi: #9cd4ff; --grid-on-hi: #121513; }
+:root[data-theme="grid"][data-accent="rust"]   { --grid-hi: #ffbf85; --grid-on-hi: #121513; }
+:root[data-theme="grid"][data-accent="violet"] { --grid-hi: #d8cbff; --grid-on-hi: #121513; }
+:root[data-theme="grid"][data-accent="amber"]  { --grid-hi: #f5d858; --grid-on-hi: #121513; }
+
+/* 3-column shell and 1px structural seams */
+[data-theme="grid"] aside { background: var(--panel); border-right: 1px solid var(--grid-seam); }
+[data-theme="grid"] main { background: var(--bg); }
+[data-theme="grid"] #panel { background: var(--grid-thread); border-left: 1px solid var(--grid-seam); }
+[data-theme="grid"] .brand,
+[data-theme="grid"] .topbar {
+  height: 48px;
+  min-height: 48px;
+  border-bottom: 1px solid var(--grid-seam);
+  align-items: center;
+}
+
+/* Inverted board name block at the top of the sidebar */
+[data-theme="grid"] .brand {
+  background: var(--grid-brand-bg);
+  color: var(--grid-brand-ink);
+  padding: 0 12px 0 16px;
+}
+[data-theme="grid"] .brand b {
+  font: 600 13px/1 var(--mono);
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--grid-brand-ink);
+}
+[data-theme="grid"] .brand button { color: var(--grid-brand-muted); }
+[data-theme="grid"] .brand button:hover,
+[data-theme="grid"] .brand button.on { color: var(--grid-brand-ink); }
+
+/* Channel and thread header bars */
+[data-theme="grid"] .topbar { background: var(--grid-card); padding: 0 20px; gap: 10px; }
+[data-theme="grid"] .topbar > h2,
+[data-theme="grid"] .topbar > .desc,
+[data-theme="grid"] .topbar > .meta,
+[data-theme="grid"] .topbar > .linkish { line-height: 1.3; }
+[data-theme="grid"] main .topbar h2 {
+  font: 600 14.5px/1.2 var(--mono);
+  letter-spacing: -.01em;
+}
+[data-theme="grid"] main .topbar h2 .glyph {
+  color: var(--grid-hash);
+  font-weight: 700;
+  margin-right: 4px;
+}
+[data-theme="grid"] #panel .topbar { padding: 0 18px; }
+[data-theme="grid"] #panel .topbar h2 {
+  font: 600 12px/1.2 var(--mono);
+  letter-spacing: .05em;
+  text-transform: uppercase;
+}
+[data-theme="grid"] .topbar .desc {
+  font: 11.5px/1.3 var(--mono);
+  color: var(--ink-3);
+  border-left: 1px solid var(--rule);
+  padding-left: 10px;
+}
+[data-theme="grid"] .topbar .desc:empty { display: none; }
+
+/* Sidebar search, sections, edge-to-edge channel rows, and unread badges */
+[data-theme="grid"] .search-box { padding: 12px 16px 6px; }
+[data-theme="grid"] .search-box input {
+  background: var(--grid-card);
+  border-color: var(--rule-2);
+  font-size: 12.5px;
+}
+[data-theme="grid"] .search-box input:focus { border-color: var(--ink); }
+[data-theme="grid"] .side-head { padding: 14px 16px 6px; }
+[data-theme="grid"] .side-head .label {
+  font: 600 10px/1 var(--mono);
+  letter-spacing: .09em;
+  color: var(--ink-3);
+}
+[data-theme="grid"] .navlist,
+[data-theme="grid"] #threads-nav,
+[data-theme="grid"] #tasks-nav,
+[data-theme="grid"] #activity-list { padding-left: 0; padding-right: 0; }
+[data-theme="grid"] .channel-group .navlist { padding-left: 14px; }
+[data-theme="grid"] .navlist li button {
+  padding: 0 16px;
+  min-height: 31px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+[data-theme="grid"] .navlist li button:hover {
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+  color: var(--ink);
+}
+[data-theme="grid"] .navlist li button.active,
+[data-theme="grid"] .navlist li button.active:hover,
+[data-theme="grid"] .navlist li.channel-row:has(> .channel-link.active),
+[data-theme="grid"] .navlist li.dm-row.is-active button.dm-link,
+[data-theme="grid"] .navlist li.dm-row.is-active:hover button.dm-link {
+  background: var(--grid-nav-active-bg);
+  color: var(--grid-nav-active-ink);
+  box-shadow: inset 3px 0 0 var(--grid-nav-active-bar);
+  font-weight: 600;
+}
+[data-theme="grid"] .navlist li.channel-row:has(> .channel-link.active) > button,
+[data-theme="grid"] .navlist li.channel-row:has(> .channel-link.active) > button:hover {
+  background: transparent;
+  box-shadow: none;
+  color: var(--grid-nav-active-ink);
+}
+[data-theme="grid"] .navlist li.channel-row:has(> .channel-link.active) > .channel-options {
+  color: var(--grid-nav-active-ink);
+}
+[data-theme="grid"] .navlist li.channel-row:has(> .channel-link.active) > .channel-options:hover {
+  background: color-mix(in srgb, var(--grid-nav-active-ink) 14%, transparent);
+}
+[data-theme="grid"] .navlist li button.active .glyph,
+[data-theme="grid"] .navlist li.dm-row.is-active button.dm-link .glyph {
+  color: var(--grid-hi);
+  opacity: 1;
+  font-weight: 700;
+}
+[data-theme="grid"] .navlist .count:not(.soft),
+[data-theme="grid"] .group-head .count {
+  background: var(--grid-hi);
+  color: var(--grid-on-hi);
+  border: 1px solid var(--grid-hi-border);
+  font: 700 10px/1 var(--mono);
+  padding: 2px 5px;
+}
+[data-theme="grid"] .me { border-top: 1px solid var(--rule); height: 54px; }
+
+/* Continuous vertical coordinate spine down the channel feed */
+[data-theme="grid"] #scroll {
+  padding: 0 0 18px;
+  background-color: var(--bg);
+  background-image: linear-gradient(
+    to right,
+    transparent calc(var(--grid-spine) - 1px),
+    var(--rule) calc(var(--grid-spine) - 1px),
+    var(--rule) var(--grid-spine),
+    transparent var(--grid-spine)
+  );
+}
+[data-theme="grid"] #scroll:has(.threads-toolbar, .empty) { background-image: none; }
+
+[data-theme="grid"] #messages > .older {
+  margin: 0 0 0 var(--grid-spine);
+  padding: 10px 24px 2px 16px;
+  text-align: left;
+}
+[data-theme="grid"] #messages > .day {
+  margin: 0 0 0 var(--grid-spine);
+  padding: 10px 24px 8px 16px;
+  justify-content: flex-start;
+  font: 600 10px/1 var(--mono);
+  letter-spacing: .09em;
+  color: var(--ink-3);
+  border-bottom: 1px solid var(--rule);
+}
+[data-theme="grid"] #messages > .day::before,
+[data-theme="grid"] #messages > .day::after { display: none; }
+
+/* Channel messages: time in the left spine, content to the right */
+[data-theme="grid"] #messages > .msg {
+  grid-template-columns: var(--grid-spine) minmax(0, 1fr);
+  column-gap: 0;
+  padding: 12px 24px 12px 0;
+}
+[data-theme="grid"] #messages > .msg:not(.first) { padding-top: 3px; padding-bottom: 10px; }
+[data-theme="grid"] #messages > .msg.first { border-top: 1px solid var(--rule); }
+[data-theme="grid"] #messages > .day + .msg.first,
+[data-theme="grid"] #messages > .older + .msg.first,
+[data-theme="grid"] #messages > .msg.first:first-child,
+[data-theme="grid"] #messages > .msg.open-thread + .msg.first { border-top: 0; }
+[data-theme="grid"] #messages > .msg:hover { background: color-mix(in srgb, var(--ink) 3.5%, transparent); }
+[data-theme="grid"] #messages > .msg > .avatar { display: none; }
+[data-theme="grid"] #messages > .msg > .content {
+  grid-column: 2;
+  padding-left: 16px;
+  min-width: 0;
+}
+[data-theme="grid"] #messages > .msg > .gutter {
+  grid-column: 1;
+  text-align: right;
+  padding-right: 10px;
+  font: 10px/20px var(--mono);
+  letter-spacing: -.02em;
+  font-variant-numeric: tabular-nums;
+}
+[data-theme="grid"] #messages > .msg > .content > .head {
+  position: relative;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 3px;
+}
+[data-theme="grid"] #messages > .msg > .content > .head .head-meta {
+  position: absolute;
+  right: calc(100% + 16px);
+  top: 0;
+  width: var(--grid-spine);
+  padding-right: 10px;
+  justify-content: flex-end;
+  line-height: 20px;
+}
+[data-theme="grid"] #messages > .msg > .content > .head .head-meta .time {
+  font: 10px/20px var(--mono);
+  letter-spacing: -.02em;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+[data-theme="grid"] #messages > .msg > .content > .head .head-meta .seq { display: none; }
+
+/* Open thread root message: hard 1px frame with 4px solid offset shadow */
+[data-theme="grid"] #messages > .msg.open-thread {
+  background: var(--grid-card);
+  border: 1px solid var(--grid-seam);
+  margin: 10px 24px 10px 8px;
+  padding: 12px 16px 13px 0;
+  grid-template-columns: calc(var(--grid-spine) - 9px) minmax(0, 1fr);
+  box-shadow: 4px 4px 0 var(--grid-frame-shadow);
+}
+[data-theme="grid"] #messages > .msg.open-thread:hover { background: var(--grid-card); }
+[data-theme="grid"] #messages > .msg.pinned:not(.open-thread) {
+  background: color-mix(in srgb, var(--accent) 4%, transparent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+[data-theme="grid"] #messages > .msg.for-me:not(.open-thread) {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+/* Message typography, badges, code, tables, quotes, reactions */
+[data-theme="grid"] .msg .head .name { font-weight: 640; font-size: 13.5px; }
+[data-theme="grid"] .msg .head .label {
+  font: 600 9.5px/1 var(--mono);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  border: 1px solid var(--rule-2);
+  padding: 2px 4px;
+  color: var(--ink-2);
+}
+[data-theme="grid"] .msg .body { font-size: 13.75px; line-height: 1.54; }
+[data-theme="grid"] .body code {
+  font: 12px var(--mono);
+  background: var(--grid-card);
+  border: 1px solid var(--rule);
+  padding: .5px 4px;
+}
+[data-theme="grid"] .body pre {
+  background: var(--grid-card);
+  border: 1px solid var(--rule-2);
+  font: 12px/1.5 var(--mono);
+  padding: 8px 11px;
+}
+[data-theme="grid"] .codewrap:has(> pre.hscroll)::after {
+  background: linear-gradient(to right, transparent, var(--grid-card) 88%);
+}
+[data-theme="grid"] .body.md th { background: var(--panel); }
+[data-theme="grid"] .body.md td { background: var(--grid-card); }
+[data-theme="grid"] .body.md blockquote { border-left: 2px solid var(--ink); padding-left: 11px; }
+[data-theme="grid"] .rchip { background: var(--grid-card); border-color: var(--rule-2); }
+[data-theme="grid"] .rchip.mine { border-color: var(--ink); }
+[data-theme="grid"] .pin-label { font: 10.5px var(--mono); color: var(--ink-2); margin-bottom: 3px; }
+
+/* Replies stamp box (closed vs active open thread) */
+[data-theme="grid"] .replies {
+  margin-top: 8px;
+  padding: 4px 9px;
+  gap: 6px;
+  background: var(--grid-card);
+  border: 1px solid var(--grid-seam);
+  font: 11.5px var(--mono);
+  color: var(--ink-2);
+}
+[data-theme="grid"] .replies:hover { background: var(--hover); border-color: var(--ink); }
+[data-theme="grid"] .replies .faces { display: none; }
+[data-theme="grid"] .replies b { color: var(--ink); text-decoration: none; font-weight: 700; }
+[data-theme="grid"] .replies .when::before { content: "· "; color: var(--ink-3); }
+[data-theme="grid"] .replies .rbadge {
+  background: var(--grid-hi);
+  color: var(--grid-on-hi);
+  border: 1px solid var(--grid-hi-border);
+  font: 700 10px/1 var(--mono);
+  padding: 2px 5px;
+}
+[data-theme="grid"] #messages > .msg.open-thread .replies {
+  background: var(--grid-open-bg);
+  border-color: var(--grid-hi-border);
+  color: var(--grid-open-ink);
+}
+[data-theme="grid"] #messages > .msg.open-thread .replies b { color: var(--grid-hi); }
+[data-theme="grid"] #messages > .msg.open-thread .replies .when { color: color-mix(in srgb, var(--grid-open-ink) 86%, transparent); }
+[data-theme="grid"] #messages > .msg.open-thread .replies .when::before { color: color-mix(in srgb, var(--grid-open-ink) 55%, transparent); }
+
+/* Hover action bar */
+[data-theme="grid"] .actions {
+  background: var(--grid-card);
+  border-color: var(--grid-seam);
+  box-shadow: 2px 2px 0 var(--grid-frame-shadow);
+}
+[data-theme="grid"] #messages > .msg.open-thread > .actions { right: 12px; top: -12px; }
+
+/* Thread panel: single column with inline bordered mono timestamps and dotted reply divider */
+[data-theme="grid"] #panel-scroll { padding: 0 0 18px; }
+[data-theme="grid"] #panel .msg {
+  grid-template-columns: minmax(0, 1fr);
+  column-gap: 0;
+  padding: 10px 18px;
+}
+[data-theme="grid"] #panel .msg > .avatar,
+[data-theme="grid"] #panel .msg > .gutter { display: none; }
+[data-theme="grid"] #panel .msg > .content { grid-column: 1; }
+[data-theme="grid"] #panel .msg .head { align-items: center; gap: 7px; margin-bottom: 3px; }
+[data-theme="grid"] #panel .msg .head .label {
+  border: 0;
+  padding: 0;
+  color: var(--ink-3);
+}
+[data-theme="grid"] #panel .msg .head .head-meta .time {
+  font: 600 9.5px/1 var(--mono);
+  border: 1px solid var(--rule-2);
+  padding: 2px 5px;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+[data-theme="grid"] #panel .msg .head .head-meta .seq { display: none; }
+[data-theme="grid"] #panel-scroll > .msg:first-child {
+  padding-top: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--rule);
+}
+[data-theme="grid"] .thread-count {
+  margin: 12px 18px 6px;
+  font: 500 10.5px/1 var(--mono);
+  letter-spacing: .08em;
+  color: var(--ink-3);
+}
+[data-theme="grid"] .thread-count::after { border-top: 1px dotted var(--rule-2); }
+[data-theme="grid"] #panel .thread-count ~ .msg.first { border-top: 1px solid var(--rule); }
+[data-theme="grid"] #panel .thread-count + .msg.first { border-top: 0; }
+@media (hover: none) {
+  [data-theme="grid"] .actions { border-color: var(--rule-2); box-shadow: none; }
+  [data-theme="grid"] #panel .msg > .actions { grid-column: 1; }
+}
+
+/* Composer: elevated card band, aligned to channel text column, bordered highlight send key */
+[data-theme="grid"] main > #chat-view > .composer,
+[data-theme="grid"] #panel .composer {
+  background: var(--grid-card);
+  border-top: 1px solid var(--grid-seam);
+}
+[data-theme="grid"] main > #chat-view > .composer {
+  padding: 12px 24px 14px calc(var(--grid-spine) + 16px);
+}
+[data-theme="grid"] #panel .composer { padding: 12px 18px 14px; }
+[data-theme="grid"] .cbox {
+  background: var(--bg);
+  border: 1px solid var(--grid-seam);
+}
+[data-theme="grid"] .cbox:focus-within { border-color: var(--ink); }
+[data-theme="grid"] .cbox .bar .btn {
+  border: 1px solid var(--grid-hi-border);
+  background: var(--grid-hi);
+  color: var(--grid-on-hi);
+  font: 700 11px/1 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: .05em;
+  padding: 5px 12px;
+}
+
+/* Menus, popovers, dialogs, and new-messages banner */
+[data-theme="grid"] .new-below {
+  background: var(--grid-hi);
+  color: var(--grid-on-hi);
+  border: 1px solid var(--grid-hi-border);
+  box-shadow: 3px 3px 0 var(--grid-frame-shadow);
+}
+[data-theme="grid"] dialog,
+[data-theme="grid"] .menu,
+[data-theme="grid"] .info-pop,
+[data-theme="grid"] .quick-pop,
+[data-theme="grid"] .pop,
+[data-theme="grid"] .who-pop,
+[data-theme="grid"] .react-pop,
+[data-theme="grid"] .actions .more-menu {
+  background: var(--grid-card);
+  border-color: var(--grid-seam);
+  box-shadow: 4px 4px 0 var(--grid-frame-shadow);
+}
+[data-theme="grid"] .tabs { background: var(--grid-card); border-bottom-color: var(--rule); }
+[data-theme="grid"] .card { background: var(--grid-card); border-color: var(--rule-2); }
+[data-theme="grid"] .theme-picks button { background: var(--grid-card); }
+[data-theme="grid"] .act-filters { background: var(--grid-card); }
+[data-theme="grid"] .channel-browser input,
+[data-theme="grid"] .sq input,
+[data-theme="grid"] .sf select { background: var(--grid-card); }
+[data-theme="grid"] #tasks-agent-tab { top: -38px; }
+[data-theme="grid"] #tasks-dm { background: var(--grid-thread); border-left-color: var(--grid-seam); }
+[data-theme="grid"] .tasks-dm-head { background: var(--grid-card); }
+[data-theme="grid"] #tasks-dm-composer { background: var(--grid-card); border-top: 1px solid var(--grid-seam); }
+
+/* Phone layout (<= 720px): keep compact time spine in channel, clean full-width composer */
+@media (max-width: 720px) {
+  :root[data-theme="grid"] { --grid-spine: 64px; }
+  [data-theme="grid"] .topbar { padding: 0 14px; }
+  [data-theme="grid"] #messages > .older,
+  [data-theme="grid"] #messages > .day { padding-left: 12px; padding-right: 14px; }
+  [data-theme="grid"] #messages > .msg {
+    grid-template-columns: var(--grid-spine) minmax(0, 1fr);
+    padding: 10px 14px 10px 0;
+  }
+  [data-theme="grid"] #messages > .msg > .content { padding-left: 12px; }
+  [data-theme="grid"] #messages > .msg > .gutter { padding-right: 7px; font-size: 9.5px; }
+  [data-theme="grid"] #messages > .msg > .content > .head .head-meta {
+    right: calc(100% + 12px);
+    padding-right: 7px;
+  }
+  [data-theme="grid"] #messages > .msg > .content > .head .head-meta .time { font-size: 9.5px; }
+  [data-theme="grid"] #messages > .msg.open-thread {
+    margin: 8px 14px 8px 6px;
+    padding: 10px 12px 11px 0;
+    grid-template-columns: calc(var(--grid-spine) - 7px) minmax(0, 1fr);
+  }
+  [data-theme="grid"] #panel .msg {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 10px 16px;
+  }
+  [data-theme="grid"] main > #chat-view > .composer { padding: 10px 12px 12px; }
+  [data-theme="grid"] #panel .composer { padding: 10px 12px 12px; }
+}
+
+/* "Limit line length" */
+:root[data-line-limit][data-theme="grid"] #messages > .msg {
+  grid-template-columns: var(--grid-spine) minmax(0, var(--measure));
+}
+:root[data-line-limit][data-theme="grid"] #messages > .msg.open-thread {
+  grid-template-columns: calc(var(--grid-spine) - 9px) minmax(0, var(--measure));
+  max-width: calc(var(--grid-spine) + var(--measure) + 24px);
+}
+:root[data-line-limit][data-theme="grid"] #panel .msg {
+  grid-template-columns: minmax(0, var(--measure));
+}
+:root[data-line-limit][data-theme="grid"] main > #chat-view > .composer .cbox {
+  max-width: var(--measure);
+}
+@media (hover: hover) {
+  :root[data-line-limit][data-theme="grid"] #messages > .msg > .actions {
+    grid-column: 2 / 3;
+    grid-row: 1;
+    right: 0;
+    top: -22px;
+  }
+  :root[data-line-limit][data-theme="grid"] #messages > .msg:not(.first) > .actions { top: -14px; }
+  :root[data-line-limit][data-theme="grid"] #messages > .msg.open-thread > .actions { right: 0; top: -24px; }
+  :root[data-line-limit][data-theme="grid"] #panel .msg > .actions {
+    grid-column: 1 / 2;
+    grid-row: 1;
+    right: 0;
+    top: -20px;
+  }
+}
 /* [theme:grid] end */
 
 /* ---- Ruled: lines lead. A flat ground, a plain list for a sidebar, and one heavy ink rule under every header

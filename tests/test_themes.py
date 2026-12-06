@@ -121,6 +121,13 @@ def test_themes_restyle_the_board_and_follow_the_account(env):
         pw.expect(html).to_have_attribute("data-accent", "green")
         open_thread()
         # [theme:grid] checks start
+        pw.expect(page.locator("body")).to_have_css("background-color", "rgb(245, 247, 245)")
+        pw.expect(page.locator("aside .brand")).to_have_css("background-color", "rgb(18, 21, 19)")
+        pw.expect(page.locator("aside")).to_have_css("border-right-color", "rgb(18, 21, 19)")
+        pw.expect(page.locator("#messages .msg > .avatar").first).to_be_hidden()
+        stamp, body = box("#messages .msg .head-meta"), box("#messages .msg .body")
+        assert stamp["x"] + stamp["width"] <= body["x"] and abs(stamp["y"] - body["y"]) < 24
+        pw.expect(page.locator("#messages .msg.open-thread")).to_have_css("box-shadow", "rgb(215, 222, 215) 4px 4px 0px 0px")
         # [theme:grid] checks end
 
         # Ruled: flat white, one heavy rule under every header and above every foot
