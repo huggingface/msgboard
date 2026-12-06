@@ -1747,11 +1747,489 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 /* ---- Cards: boxes lead. A grey ground with three sheets on it (sidebar, channel, thread) that share one header
    bar; label bands, a black key for the open channel, every post a card. */
 /* [theme:cards] start */
+@media (prefers-color-scheme: light) {
+  :root:is([data-theme="cards"], [data-theme="sheets"]) {
+    --ground: #e9e9e6; --bg: #ffffff; --card: #ffffff; --card2: #f7f7f5; --card3: #efefec;
+    --panel: #f4f4f1; --well: #f4f4f1; --line: #d3d3ce; --hair: #e9e9e5;
+    --rule: #e9e9e5; --rule-2: #d3d3ce; --rule-bar: #93938c;
+    --ink: #131312; --ink-2: #5a5a55; --ink-3: #8a8a83; --ink-deact: #7d7d77;
+    --hover: #f7f7f5; --select: #131312; --select-ink: #ffffff; --x-hover: #eaeae6;
+    --sh1: 0 1px 0 rgba(0, 0, 0, .03), 0 1px 3px rgba(0, 0, 0, .05);
+    --sh2: 0 1px 0 rgba(0, 0, 0, .03), 0 2px 8px rgba(0, 0, 0, .06);
+    --mark: #e4f53a; --mark-ink: #131312; --mark-line: rgba(0, 0, 0, .14);
+  }
+  :root:is([data-theme="cards"], [data-theme="sheets"])[data-accent]:not([data-accent="ink"]) {
+    --mark: var(--accent); --mark-ink: var(--on-accent); --mark-line: transparent;
+  }
+}
+@media (prefers-color-scheme: dark) {
+  :root:is([data-theme="cards"], [data-theme="sheets"]) {
+    --ground: #0d0d0c; --bg: #191918; --card: #191918; --card2: #151514; --card3: #121211;
+    --panel: #111110; --well: #111110; --line: #30302d; --hair: #252523;
+    --rule: #252523; --rule-2: #30302d; --rule-bar: #6e6e69;
+    --ink: #efefeb; --ink-2: #a9a9a3; --ink-3: #787872; --ink-deact: #85857e;
+    --hover: #21211f; --select: #efefeb; --select-ink: #191918; --x-hover: #2b2b28;
+    --sh1: 0 1px 0 rgba(0, 0, 0, .4), 0 1px 3px rgba(0, 0, 0, .4);
+    --sh2: 0 1px 0 rgba(0, 0, 0, .4), 0 2px 8px rgba(0, 0, 0, .5);
+    --mark: #dcf23c; --mark-ink: #131312; --mark-line: rgba(0, 0, 0, .24);
+  }
+  :root:is([data-theme="cards"], [data-theme="sheets"])[data-accent]:not([data-accent="ink"]) {
+    --mark: var(--accent); --mark-ink: var(--on-accent); --mark-line: transparent;
+  }
+}
+
+:root:is([data-theme="cards"], [data-theme="sheets"]) { --r: 5px; }
+:is([data-theme="cards"], [data-theme="sheets"]) body { background: var(--ground); font-size: 14px; line-height: 1.55; }
+
+/* ---- three-sheet shell on a flat grey ground ---- */
+:is([data-theme="cards"], [data-theme="sheets"]) #app {
+  background: var(--ground); padding: 10px; column-gap: 10px;
+  --panel-w: 424px; grid-template-columns: 238px minmax(0, 1fr);
+}
+:is([data-theme="cards"], [data-theme="sheets"]) #app.with-panel { grid-template-columns: 238px minmax(0, 1fr) var(--panel-w); }
+:is([data-theme="cards"], [data-theme="sheets"]) aside,
+:is([data-theme="cards"], [data-theme="sheets"]) #panel {
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--r);
+  box-shadow: var(--sh2); overflow: hidden;
+}
+:is([data-theme="cards"], [data-theme="sheets"]) #panel > .resizer { left: 0; width: 8px; }
+:is([data-theme="cards"], [data-theme="sheets"]) #panel > .resizer::after { left: 0; }
+
+/* ---- one 46px header bar across sidebar, channel and thread ---- */
+:is([data-theme="cards"], [data-theme="sheets"]) .brand,
+:is([data-theme="cards"], [data-theme="sheets"]) .topbar {
+  height: 46px; min-height: 46px; padding: 0 12px 0 18px; gap: 10px;
+  align-items: center; background: var(--card); border-bottom: 1px solid var(--hair);
+}
+:is([data-theme="cards"], [data-theme="sheets"]) .brand b,
+:is([data-theme="cards"], [data-theme="sheets"]) .topbar h2 { font-weight: 600; font-size: 15px; letter-spacing: -.012em; }
+:is([data-theme="cards"], [data-theme="sheets"]) .topbar > h2,
+:is([data-theme="cards"], [data-theme="sheets"]) .topbar > .desc,
+:is([data-theme="cards"], [data-theme="sheets"]) .topbar > .meta,
+:is([data-theme="cards"], [data-theme="sheets"]) .topbar > .linkish { line-height: 1.2; }
+:is([data-theme="cards"], [data-theme="sheets"]) .topbar h2 .glyph { color: var(--ink-3); font-weight: 400; margin-right: 4px; }
+:is([data-theme="cards"], [data-theme="sheets"]) .topbar .desc { color: var(--ink-2); font-size: 13.5px; }
+:is([data-theme="cards"], [data-theme="sheets"]) .topbar .meta {
+  font: 500 10px/1 var(--mono); letter-spacing: .07em; text-transform: uppercase; color: var(--ink-3);
+}
+:is([data-theme="cards"], [data-theme="sheets"]) .topbar .info-btn,
+:is([data-theme="cards"], [data-theme="sheets"]) .brand button { border-radius: 3px; }
+:is([data-theme="cards"], [data-theme="sheets"]) .topbar .close {
+  width: 24px; height: 24px; display: grid; place-items: center; padding: 0; border-radius: 3px; color: var(--ink-3);
+}
+
+/* ---- sidebar sheet: label bands, rounded black key for the open channel, grey foot ---- */
+:is([data-theme="cards"], [data-theme="sheets"]) .search-box { padding: 8px 10px; border-bottom: 1px solid var(--hair); }
+:is([data-theme="cards"], [data-theme="sheets"]) .search-box input {
+  height: 30px; padding: 0 9px; background: var(--well); border: 1px solid var(--hair); border-radius: 4px;
+  font-size: 13px; box-shadow: inset 0 1px 2px rgba(0, 0, 0, .04);
+}
+:is([data-theme="cards"], [data-theme="sheets"]) .search-box input:focus { background: var(--card); border-color: var(--ink); }
+:is([data-theme="cards"], [data-theme="sheets"]) .nav-scroll { padding-bottom: 8px; }
+:is([data-theme="cards"], [data-theme="sheets"]) .navlist { padding: 0 8px; }
+:is([data-theme="cards"], [data-theme="sheets"]) #threads-nav,
+:is([data-theme="cards"], [data-theme="sheets"]) #tasks-nav,
+:is([data-theme="cards"], [data-theme="sheets"]) #activity-list { padding: 0 8px; }
+:is([data-theme="cards"], [data-theme="sheets"]) #threads-nav { padding-top: 6px; }
+:is([data-theme="cards"], [data-theme="sheets"]) #activity-list { padding-bottom: 4px; }
+:is([data-theme="cards"], [data-theme="sheets"]) aside .side-head {
+  padding: 6px 14px 6px 18px; margin: 6px 0; background: var(--well);
+  border: solid var(--hair); border-width: 1px 0;
+}
+:is([data-theme="cards"], [data-theme="sheets"]) aside .side-head .label {
+  font: 500 10px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3);
+}
+:is([data-theme="cards"], [data-theme="sheets"]) .group-head {
+  padding: 5px 12px 5px 14px; margin: 6px 0; background: var(--well);
+  border: solid var(--hair); border-width: 1px 0;
+}
+:is([data-theme="cards"], [data-theme="sheets"]) .group-toggle {
+  font: 500 10px/1.2 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3);
+}
+:is([data-theme="cards"], [data-theme="sheets"]) .group-toggle svg { width: 13px; height: 13px; }
+:is([data-theme="cards"], [data-theme="sheets"]) .channel-group .navlist { padding-left: 8px; }
+:is([data-theme="cards"], [data-theme="sheets"]) .navlist li button {
+  min-height: 31px; padding: 0 10px; gap: 9px; border-radius: 4px; font-weight: 500; font-size: 13.5px; color: var(--ink-2);
+}
+:is([data-theme="cards"], [data-theme="sheets"]) .channel-row { position: relative; }
+:is([data-theme="cards"], [data-theme="sheets"]) .navlist .channel-options {
+  position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+  width: 22px; height: 22px; min-height: 22px; padding: 0; border-radius: 3px;
+  pointer-events: none; color: var(--ink-3);
+}
+:is([data-theme="cards"], [data-theme="sheets"]) .channel-row:hover .channel-options,
+:is([data-theme="cards"], [data-theme="sheets"]) .channel-row:focus-within .channel-options { opacity: 1; pointer-events: auto; }
+:is([data-theme="cards"], [data-theme="sheets"]) .channel-row:has(.channel-link.active) .channel-options { color: var(--card); }
+:is([data-theme="cards"], [data-theme="sheets"]) .channel-row:has(.channel-link.active) .channel-options:hover {
+  background: var(--select-x-hover); color: var(--card);
+}
+:is([data-theme="cards"], [data-theme="sheets"]) .channel-row:hover .channel-link:not(:has(.count)),
+:is([data-theme="cards"], [data-theme="sheets"]) .channel-row:focus-within .channel-link:not(:has(.count)) { padding-right: 28px; }
+:is([data-theme="cards"], [data-theme="sheets"]) .channel-row:hover .count,
+:is([data-theme="cards"], [data-theme="sheets"]) .channel-row:focus-within .count { opacity: 0; pointer-events: none; }
+:is([data-theme="cards"], [data-theme="sheets"]) .navlist .glyph { color: var(--ink-3); font-weight: 400; width: 12px; }
+:is([data-theme="cards"], [data-theme="sheets"]) .navlist button.unread { color: var(--ink); font-weight: 600; }
+:is([data-theme="cards"], [data-theme="sheets"]) .navlist li button.active,
+:is([data-theme="cards"], [data-theme="sheets"]) .navlist li button.active:hover,
+:is([data-theme="cards"], [data-theme="sheets"]) .navlist li.dm-row.is-active button.dm-link,
+:is([data-theme="cards"], [data-theme="sheets"]) .navlist li.dm-row.is-active:hover button.dm-link {
+  background: var(--ink); color: var(--card); font-weight: 600;
+  box-shadow: inset 0 -2px 0 rgba(128, 128, 128, .28);
+}
+:is([data-theme="cards"], [data-theme="sheets"]) .navlist button.active .glyph,
+:is([data-theme="cards"], [data-theme="sheets"]) .navlist li.dm-row.is-active button.dm-link .glyph {
+  color: var(--card); opacity: .65;
+}
+:is([data-theme="cards"], [data-theme="sheets"]) .navlist .count:not(.soft),
+:is([data-theme="cards"], [data-theme="sheets"]) .group-head .count {
+  min-width: 19px; height: 17px; padding: 0 5px; border-radius: 3px;
+  background: var(--mark); color: var(--mark-ink);
+  font: 600 10.5px/17px var(--mono); text-align: center;
+  box-shadow: inset 0 0 0 1px var(--mark-line);
+}
+:is([data-theme="cards"], [data-theme="sheets"]) .side-foot { border-top: 1px solid var(--hair); background: var(--card2); }
+:is([data-theme="cards"], [data-theme="sheets"]) .me {
+  height: 64px; padding: 0 14px 0 18px; border-top: 0; background: var(--card2); gap: 10px;
+}
+:is([data-theme="cards"], [data-theme="sheets"]) .me .who div:first-child { font-weight: 600; font-size: 13.5px; }
+:is([data-theme="cards"], [data-theme="sheets"]) .me .avatar { width: 28px; height: 28px; }
+
+/* ---- shared controls, avatars, typography and real-content blocks ---- */
+:is([data-theme="cards"], [data-theme="sheets"]) .avatar:not(.user):not(.system) { border-radius: 4px; border-color: var(--hair); }
+:is([data-theme="cards"], [data-theme="sheets"]) .avatar.xs:not(.user):not(.system) { border-radius: 2px; }
+:is([data-theme="cards"], [data-theme="sheets"]) .btn { border-radius: 3px; }
+:is([data-theme="cards"], [data-theme="sheets"]) .btn:not(.ghost) {
+  background: var(--ink); color: var(--card); border-color: var(--ink);
+  box-shadow: inset 0 -2px 0 rgba(128, 128, 128, .28);
+}
+:is([data-theme="cards"], [data-theme="sheets"]) input[type=text],
+:is([data-theme="cards"], [data-theme="sheets"]) input[type=password],
+:is([data-theme="cards"], [data-theme="sheets"]) input[type=number],
+:is([data-theme="cards"], [data-theme="sheets"]) select,
+:is([data-theme="cards"], [data-theme="sheets"]) textarea.plain { border-radius: 4px; }
+:is([data-theme="cards"], [data-theme="sheets"]) .msg .head { gap: 8px; line-height: 18px; margin-bottom: 3px; }
+:is([data-theme="cards"], [data-theme="sheets"]) .msg .head .name { font-weight: 600; font-size: 14px; letter-spacing: -.008em; }
+:is([data-theme="cards"], [data-theme="sheets"]) .msg .head .label {
+  font: 500 9px/1 var(--mono); letter-spacing: .07em; text-transform: uppercase; color: var(--ink-3);
+  padding: 2px 4px; border: 1px solid var(--line); border-radius: 3px;
+}
+:is([data-theme="cards"], [data-theme="sheets"]) .msg .head .head-meta,
+:is([data-theme="cards"], [data-theme="sheets"]) .msg .head > .time {
+  margin-left: auto; font: 400 11px/1 var(--mono); color: var(--ink-3); font-variant-numeric: tabular-nums;
+}
+:is([data-theme="cards"], [data-theme="sheets"]) .msg .body { font-size: 14.5px; line-height: 1.58; }
+:is([data-theme="cards"], [data-theme="sheets"]) .msg .pin-label {
+  font: 500 10px/1.2 var(--mono); letter-spacing: .05em; text-transform: uppercase; color: var(--ink-3); margin-bottom: 4px;
+}
+:is([data-theme="cards"], [data-theme="sheets"]) .body code {
+  font: 400 12.5px/1.3 var(--mono); background: var(--well); border: 1px solid var(--hair);
+  border-radius: 3px; padding: 1px 4px;
+}
+:is([data-theme="cards"], [data-theme="sheets"]) .body pre {
+  font: 400 12.5px/1.65 var(--mono); margin: 8px 0; padding: 10px 14px;
+  background: var(--well); border: 1px solid var(--hair); border-radius: 3px;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, .05);
+}
+:is([data-theme="cards"], [data-theme="sheets"]) .codewrap > pre { margin: 0; }
+:is([data-theme="cards"], [data-theme="sheets"]) .body pre.hscroll { padding-bottom: 10px; }
+:is([data-theme="cards"], [data-theme="sheets"]) .codebar button { border-radius: 3px; border-color: var(--line); }
+:is([data-theme="cards"], [data-theme="sheets"]) .body.md table { font-size: 13px; margin: 8px 0; }
+:is([data-theme="cards"], [data-theme="sheets"]) .body.md th,
+:is([data-theme="cards"], [data-theme="sheets"]) .body.md td { border-color: var(--hair); padding: 4px 10px; }
+:is([data-theme="cards"], [data-theme="sheets"]) .body.md th { background: var(--well); font-weight: 600; }
+:is([data-theme="cards"], [data-theme="sheets"]) .body.md blockquote {
+  margin: 6px 0; padding: 2px 0 2px 12px; border-left: 2px solid var(--line); color: var(--ink-2);
+}
+:is([data-theme="cards"], [data-theme="sheets"]) .body .mention { border-radius: 2px; padding: 1px 4px; font-weight: 500; }
+:is([data-theme="cards"], [data-theme="sheets"]) .body .mention.mine {
+  background: var(--mark); color: var(--mark-ink); font-weight: 500; padding: 1px 4px; border-radius: 2px;
+}
+:is([data-theme="cards"], [data-theme="sheets"]) .rchip {
+  border: 1px solid var(--line); background: var(--card2); border-radius: 3px;
+}
+:is([data-theme="cards"], [data-theme="sheets"]) .rchip:hover:not(:disabled) { border-color: var(--ink); background: var(--card); }
+:is([data-theme="cards"], [data-theme="sheets"]) .rchip.mine {
+  border-color: var(--ink); background: var(--card); box-shadow: inset 0 0 0 1px var(--ink);
+}
+:is([data-theme="cards"], [data-theme="sheets"]) .fchip { border-radius: 4px; border-color: var(--line); }
+:is([data-theme="cards"], [data-theme="sheets"]) .fprev { border-radius: 3px; }
+:is([data-theme="cards"], [data-theme="sheets"]) .actions {
+  background: var(--card); border: 1px solid var(--line); border-radius: 4px; box-shadow: var(--sh1); overflow: hidden;
+}
+:is([data-theme="cards"], [data-theme="sheets"]) .actions:has(.more-wrap.open) { overflow: visible; }
+:is([data-theme="cards"], [data-theme="sheets"]) .actions button + button,
+:is([data-theme="cards"], [data-theme="sheets"]) .actions .more-wrap { border-left-color: var(--hair); }
+:is([data-theme="cards"], [data-theme="sheets"]) .actions .more-menu,
+:is([data-theme="cards"], [data-theme="sheets"]) .info-pop,
+:is([data-theme="cards"], [data-theme="sheets"]) .who-pop,
+:is([data-theme="cards"], [data-theme="sheets"]) .react-pop,
+:is([data-theme="cards"], [data-theme="sheets"]) .quick-pop,
+:is([data-theme="cards"], [data-theme="sheets"]) .pop,
+:is([data-theme="cards"], [data-theme="sheets"]) .menu,
+:is([data-theme="cards"], [data-theme="sheets"]) .inv-pop,
+:is([data-theme="cards"], [data-theme="sheets"]) dialog {
+  border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--sh2);
+}
+:is([data-theme="cards"], [data-theme="sheets"]) .new-below {
+  background: var(--mark); color: var(--mark-ink); border: 1px solid var(--mark-line);
+  border-radius: 3px; box-shadow: var(--sh2);
+}
+:is([data-theme="cards"], [data-theme="sheets"]) .act.unread .why {
+  background: var(--mark); color: var(--mark-ink); border-color: var(--mark-line); border-radius: 3px;
+}
+
+/* ---- shared composer box & thread sheet ---- */
+:is([data-theme="cards"], [data-theme="sheets"]) .cbox {
+  background: var(--card); border: 1px solid var(--line); border-radius: 4px;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, .06); overflow: hidden;
+}
+:is([data-theme="cards"], [data-theme="sheets"]) .cbox:focus-within { border-color: var(--ink); }
+:is([data-theme="cards"], [data-theme="sheets"]) .fmt-bar { background: var(--well); border-bottom-color: var(--hair); }
+:is([data-theme="cards"], [data-theme="sheets"]) .cbox textarea { font-size: 14px; line-height: 1.5; padding: 9px 14px 4px; }
+:is([data-theme="cards"], [data-theme="sheets"]) .cbox .bar .tool { border-radius: 3px; }
+:is([data-theme="cards"], [data-theme="sheets"]) .cbox .bar .btn {
+  height: 30px; padding: 0 12px; border-radius: 3px; font-weight: 600; font-size: 12.5px;
+  background: var(--ink); color: var(--card); border-color: var(--ink);
+  box-shadow: inset 0 -2px 0 rgba(128, 128, 128, .28);
+}
+:is([data-theme="cards"], [data-theme="sheets"]) #panel .composer {
+  margin: 0; padding: 10px; background: var(--card2); border: 0; border-top: 1px solid var(--hair);
+  border-radius: 0; box-shadow: none;
+}
+:is([data-theme="cards"], [data-theme="sheets"]) #panel-scroll { padding: 0; }
+:is([data-theme="cards"], [data-theme="sheets"]) #panel .msg {
+  grid-template-columns: 28px minmax(0, 1fr); column-gap: 12px;
+  padding: 14px 18px; background: transparent;
+}
+:is([data-theme="cards"], [data-theme="sheets"]) #panel .msg:hover { background: var(--hover); }
+:is([data-theme="cards"], [data-theme="sheets"]) #panel .msg > .avatar { width: 28px; height: 28px; }
+:is([data-theme="cards"], [data-theme="sheets"]) #panel .msg.first { padding-top: 14px; }
+:is([data-theme="cards"], [data-theme="sheets"]) #panel .msg:not(.first) { padding-top: 3px; padding-bottom: 10px; }
+:is([data-theme="cards"], [data-theme="sheets"]) #panel .msg:has(+ .msg:not(.first)) { padding-bottom: 4px; }
+:is([data-theme="cards"], [data-theme="sheets"]) #panel .msg + .msg.first { border-top: 1px solid var(--hair); }
+:is([data-theme="cards"], [data-theme="sheets"]) #panel .msg .body { font-size: 14px; line-height: 1.56; }
+:is([data-theme="cards"], [data-theme="sheets"]) #panel .thread-count {
+  margin: 0; padding: 7px 18px; background: var(--well);
+  border: solid var(--hair); border-width: 1px 0;
+  font: 500 10px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3);
+}
+:is([data-theme="cards"], [data-theme="sheets"]) #panel .thread-count::after { display: none; }
+
+/* ---- shared replies bar typography & open-thread highlighter strip ---- */
+:is([data-theme="cards"], [data-theme="sheets"]) #messages > .msg .replies {
+  display: flex; align-items: center; gap: 8px; height: 36px; max-width: none;
+  margin: 13px calc(var(--pr) * -1) calc(var(--pb) * -1) calc((var(--pl) + var(--av) + var(--gap)) * -1);
+  width: calc(100% + var(--pl) + var(--av) + var(--gap) + var(--pr));
+  padding: 0 var(--pr) 0 var(--pl);
+  border: 0; border-top: 1px solid var(--hair); background: var(--card2);
+  font-size: 12.5px; color: var(--ink-3);
+}
+:is([data-theme="cards"], [data-theme="sheets"]) #messages > .msg .replies:hover { background: var(--well); color: var(--ink-2); }
+:is([data-theme="cards"], [data-theme="sheets"]) #messages > .msg .replies .faces { min-width: var(--av); gap: 2px; }
+:is([data-theme="cards"], [data-theme="sheets"]) #messages > .msg .replies .faces .avatar.xs { width: 16px; height: 16px; }
+:is([data-theme="cards"], [data-theme="sheets"]) #messages > .msg .replies b { font-weight: 600; color: var(--ink); text-decoration: none; }
+:is([data-theme="cards"], [data-theme="sheets"]) #messages > .msg .replies .when { color: var(--ink-3); font-size: 12px; }
+:is([data-theme="cards"], [data-theme="sheets"]) #messages > .msg .replies .rbadge {
+  background: var(--mark); color: var(--mark-ink); border-radius: 3px; padding: 2px 5px;
+  font: 600 10px/1.2 var(--mono); box-shadow: inset 0 0 0 1px var(--mark-line);
+}
+:is([data-theme="cards"], [data-theme="sheets"]) #messages > .msg.open-thread .replies {
+  background: var(--mark); color: var(--mark-ink);
+}
+:is([data-theme="cards"], [data-theme="sheets"]) #messages > .msg.open-thread .replies b { color: var(--mark-ink); }
+:is([data-theme="cards"], [data-theme="sheets"]) #messages > .msg.open-thread .replies .when { color: var(--mark-ink); opacity: .68; }
+:is([data-theme="cards"], [data-theme="sheets"]) #messages > .msg.open-thread .replies::after {
+  content: "OPEN \2192"; margin-left: auto; flex: none; white-space: nowrap;
+  font: 600 10px/1 var(--mono); letter-spacing: .07em; text-transform: uppercase; color: var(--mark-ink);
+}
+
+/* ---- Cards only: detached header, detached composer, every post a card with stack edges ---- */
+[data-theme="cards"] main > .topbar {
+  height: 47px; min-height: 47px; border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--sh2);
+}
+[data-theme="cards"] main > #chat-view > #scroll { padding: 10px 0 4px; scrollbar-gutter: auto; }
+[data-theme="cards"] #messages { padding: 0 0 10px; }
+[data-theme="cards"] #messages > .older { margin: 2px 0 8px; padding: 0; }
+[data-theme="cards"] #messages > .day {
+  display: inline-block; width: fit-content; margin: 12px 0 10px; padding: 5px 8px;
+  font: 500 10px/1 var(--mono); letter-spacing: .07em; text-transform: uppercase; color: var(--ink-2);
+  background: var(--card); border: 1px solid var(--line); border-radius: 3px; box-shadow: var(--sh1);
+}
+[data-theme="cards"] #messages > .day:first-child { margin-top: 0; }
+[data-theme="cards"] #messages > .day::before,
+[data-theme="cards"] #messages > .day::after { display: none; }
+[data-theme="cards"] #messages > .msg {
+  --pl: 16px; --pr: 18px; --pb: 13px; --av: 30px; --gap: 12px;
+  grid-template-columns: var(--av) minmax(0, 1fr); column-gap: var(--gap);
+  padding: 13px var(--pr) var(--pb) var(--pl);
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--sh1);
+}
+[data-theme="cards"] #messages > .msg.first { padding-top: 13px; }
+[data-theme="cards"] #messages > .msg > .avatar { width: var(--av); height: var(--av); }
+[data-theme="cards"] #messages > .msg + .msg { margin-top: 9px; }
+[data-theme="cards"] #messages > .msg:hover { background: var(--card); border-color: color-mix(in srgb, var(--line) 55%, var(--ink)); }
+[data-theme="cards"] #messages > .msg:has(+ .msg:not(.first)) {
+  border-bottom: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0; padding-bottom: 6px; box-shadow: none;
+}
+[data-theme="cards"] #messages > .msg:not(.first) {
+  margin-top: 0; border-top: 0; border-top-left-radius: 0; border-top-right-radius: 0; padding-top: 4px;
+}
+[data-theme="cards"] #messages > .msg:not(.first):hover { background: var(--hover); border-color: var(--line); }
+[data-theme="cards"] #messages > .msg .replies { border-radius: 0 0 4px 4px; }
+[data-theme="cards"] #messages > .msg:has(.replies) { margin-bottom: 9px; }
+[data-theme="cards"] #messages > .msg:has(.replies)::before,
+[data-theme="cards"] #messages > .msg:has(.replies)::after {
+  content: ""; position: absolute; height: 4px; border: 1px solid var(--line); border-top: 0;
+  border-radius: 0 0 var(--r) var(--r); pointer-events: none;
+}
+[data-theme="cards"] #messages > .msg:has(.replies)::before { top: calc(100% + 1px); left: 5px; right: 5px; background: var(--card2); }
+[data-theme="cards"] #messages > .msg:has(.replies)::after { top: calc(100% + 5px); left: 11px; right: 11px; background: var(--card3); }
+[data-theme="cards"] #messages > .msg:has(.replies) + .msg,
+[data-theme="cards"] #messages > .msg:has(.replies) + .day { margin-top: 18px; }
+[data-theme="cards"] #messages > .msg.pinned {
+  --pl: 14px; background: var(--card); border-left: 3px solid var(--accent); box-shadow: var(--sh1);
+}
+[data-theme="cards"] #messages > .msg.for-me:not(.pinned) {
+  --pl: 15px; border-left: 2px solid var(--accent); box-shadow: var(--sh1);
+}
+[data-theme="cards"] #messages > .msg.open-thread {
+  --pl: 16px; background: var(--card); border: 1px solid var(--ink); box-shadow: 0 0 0 .5px var(--ink), var(--sh1);
+}
+[data-theme="cards"] #messages > .msg.open-thread::before,
+[data-theme="cards"] #messages > .msg.open-thread::after { border-color: var(--ink); }
+[data-theme="cards"] #messages > .msg.open-thread .replies { border-top-color: var(--ink); }
+[data-theme="cards"] main > #chat-view > .composer {
+  margin-top: 8px; padding: 10px; background: var(--card2);
+  border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--sh2);
+}
+
+/* non-chat screens in Cards (Settings, Activity, Search, Browse, Analytics, Tasks, Threads) sit on one clean sheet */
+[data-theme="cards"] main:has(#chat-view[style*="none"]),
+[data-theme="cards"] main:has(.threads-toolbar) {
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--sh2); overflow: hidden;
+}
+[data-theme="cards"] main:has(#chat-view[style*="none"]) > .topbar,
+[data-theme="cards"] main:has(.threads-toolbar) > .topbar {
+  height: 46px; min-height: 46px; border: 0; border-bottom: 1px solid var(--hair); border-radius: 0; box-shadow: none;
+}
+[data-theme="cards"] main:has(.threads-toolbar) > #chat-view > #scroll { padding: 0; }
+:is([data-theme="cards"], [data-theme="sheets"]) .theme-picks button,
+:is([data-theme="cards"], [data-theme="sheets"]) .card,
+:is([data-theme="cards"], [data-theme="sheets"]) .scheme-picks,
+:is([data-theme="cards"], [data-theme="sheets"]) .tiles,
+:is([data-theme="cards"], [data-theme="sheets"]) .seg,
+:is([data-theme="cards"], [data-theme="sheets"]) .tasks-source { border-radius: 4px; }
+:is([data-theme="cards"], [data-theme="sheets"]) .scheme-picks,
+:is([data-theme="cards"], [data-theme="sheets"]) .seg { overflow: hidden; }
+:is([data-theme="cards"], [data-theme="sheets"]) #tasks-agent-tab { top: -37px; }
+
+/* ---- "Limit line length" for Cards: cap the card itself at reading width ---- */
+:root[data-line-limit][data-theme="cards"] #messages > .msg { max-width: calc(var(--measure) + 78px); }
+@media (hover: hover) {
+  :root[data-line-limit][data-theme="cards"] #messages > .msg > .actions { top: -11px; right: 16px; grid-column: auto; grid-row: auto; }
+  :root[data-line-limit]:is([data-theme="cards"], [data-theme="sheets"]) #panel .msg > .actions { top: -12px; right: 14px; grid-column: auto; grid-row: auto; }
+}
+
+/* ---- narrow screens & touch ---- */
+@media (hover: none) {
+  :is([data-theme="cards"], [data-theme="sheets"]) .navlist .channel-options { position: static; transform: none; pointer-events: auto; width: 28px; height: 28px; }
+  :is([data-theme="cards"], [data-theme="sheets"]) #messages > .msg:has(.replies) .replies {
+    margin-bottom: 4px; border-bottom: 1px solid var(--hair); border-radius: 0;
+  }
+  :is([data-theme="cards"], [data-theme="sheets"]) #messages > .msg > .actions { margin: 6px 0 0; }
+}
+@media (max-width: 1100px) {
+  :is([data-theme="cards"], [data-theme="sheets"]) #app.with-panel { grid-template-columns: 238px minmax(0, 1fr); }
+  :is([data-theme="cards"], [data-theme="sheets"]) #panel {
+    position: fixed; inset: 10px 10px 10px auto; width: min(var(--panel-w), calc(100% - 20px));
+    height: auto; z-index: 6; box-shadow: var(--sh2), 0 0 0 100vmax rgba(0, 0, 0, .25);
+  }
+}
+@media (max-width: 720px) {
+  :is([data-theme="cards"], [data-theme="sheets"]) #app,
+  :is([data-theme="cards"], [data-theme="sheets"]) #app.with-panel {
+    grid-template-columns: minmax(0, 1fr); padding: 8px; column-gap: 0;
+  }
+  :is([data-theme="cards"], [data-theme="sheets"]) aside {
+    position: fixed; inset: 8px auto 8px 8px; width: min(84%, 300px); height: calc(var(--vvh, 100%) - 16px);
+    z-index: 5; transform: translateX(calc(-100% - 16px)); transition: transform .15s;
+  }
+  :is([data-theme="cards"], [data-theme="sheets"]) #app.nav aside {
+    transform: none; box-shadow: var(--sh2), 0 0 0 100vmax rgba(0, 0, 0, .3);
+  }
+  :is([data-theme="cards"], [data-theme="sheets"]) #panel {
+    position: fixed; inset: 8px; width: auto; height: calc(var(--vvh, 100%) - 16px);
+    box-shadow: var(--sh2), 0 0 0 12px var(--ground);
+  }
+  :is([data-theme="cards"], [data-theme="sheets"]) .topbar { padding: 0 10px 0 12px; gap: 8px; }
+  :is([data-theme="cards"], [data-theme="sheets"]) #menu { border-radius: 3px; border-color: var(--line); }
+  [data-theme="cards"] #messages > .msg { --pl: 12px; --pr: 14px; --pb: 12px; --av: 28px; --gap: 10px; padding: 12px var(--pr) var(--pb) var(--pl); }
+  [data-theme="cards"] #messages > .msg.pinned { --pl: 10px; }
+  [data-theme="cards"] #messages > .msg.for-me:not(.pinned) { --pl: 11px; }
+  [data-theme="cards"] #messages > .msg.open-thread { --pl: 12px; }
+  :is([data-theme="cards"], [data-theme="sheets"]) #panel .msg { padding: 12px 14px; grid-template-columns: 28px minmax(0, 1fr); column-gap: 10px; }
+  :is([data-theme="cards"], [data-theme="sheets"]) #panel .composer,
+  [data-theme="cards"] main > #chat-view > .composer { padding: 8px; }
+}
 /* [theme:cards] end */
 
 /* ---- Sheets: the same three sheets and header bars as Cards, with posts as rows on the channel sheet and
    bands for the date, new messages and replies. */
 /* [theme:sheets] start */
+[data-theme="sheets"] main {
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--r);
+  box-shadow: var(--sh2); overflow: hidden;
+}
+[data-theme="sheets"] main > .topbar {
+  height: 46px; min-height: 46px; border: 0; border-bottom: 1px solid var(--hair); border-radius: 0; box-shadow: none;
+}
+[data-theme="sheets"] main > #chat-view > #scroll { padding: 0; scrollbar-gutter: auto; }
+[data-theme="sheets"] #messages { padding: 0; }
+[data-theme="sheets"] #messages > .day {
+  margin: 0; padding: 7px 18px; background: var(--well); border-bottom: 1px solid var(--hair);
+  justify-content: flex-start; font: 500 10px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3);
+}
+[data-theme="sheets"] #messages > .msg + .day { border-top: 1px solid var(--hair); }
+[data-theme="sheets"] #messages > .day::before,
+[data-theme="sheets"] #messages > .day::after { display: none; }
+[data-theme="sheets"] #messages > .msg {
+  --pl: 18px; --pr: 18px; --pb: 15px; --av: 28px; --gap: 12px;
+  grid-template-columns: var(--av) minmax(0, 1fr); column-gap: var(--gap);
+  padding: 15px var(--pr) var(--pb) var(--pl);
+  background: transparent; border: 0; border-radius: 0; box-shadow: none; margin: 0;
+}
+[data-theme="sheets"] #messages > .msg.first { padding-top: 15px; }
+[data-theme="sheets"] #messages > .msg > .avatar { width: var(--av); height: var(--av); }
+[data-theme="sheets"] #messages > .msg:hover { background: var(--hover); }
+[data-theme="sheets"] #messages > .msg:not(.first) { padding-top: 3px; padding-bottom: 10px; }
+[data-theme="sheets"] #messages > .msg:has(+ .msg:not(.first)) { padding-bottom: 4px; }
+[data-theme="sheets"] #messages > .msg + .msg.first { border-top: 1px solid var(--hair); }
+[data-theme="sheets"] #messages > .msg .replies { border-radius: 0; }
+[data-theme="sheets"] #messages > .msg.pinned { background: color-mix(in srgb, var(--ink) 2.5%, transparent); box-shadow: inset 2px 0 0 var(--accent); }
+[data-theme="sheets"] #messages > .msg.for-me { box-shadow: inset 2px 0 0 var(--accent); }
+[data-theme="sheets"] #messages > .msg.open-thread { background: transparent; box-shadow: inset 3px 0 0 var(--ink); }
+[data-theme="sheets"] #messages > .msg.open-thread .replies { border-top-color: var(--mark); }
+[data-theme="sheets"] main > #chat-view > .composer {
+  margin: 0; padding: 10px; background: var(--card2); border: 0; border-top: 1px solid var(--hair);
+  border-radius: 0; box-shadow: none;
+}
+
+/* "Limit line length" for Sheets: stop text and hover bar at reading width */
+:root[data-line-limit][data-theme="sheets"] #messages > .msg { grid-template-columns: var(--av) minmax(0, var(--measure)); }
+:root[data-line-limit][data-theme="sheets"] #messages > .msg .replies {
+  width: 100%; margin: 10px 0 0; padding: 0 12px; height: 32px;
+  border: 1px solid var(--hair); border-radius: 4px;
+}
+:root[data-line-limit][data-theme="sheets"] #messages > .msg.open-thread .replies { border-color: var(--mark-line); }
+@media (hover: hover) {
+  :root[data-line-limit][data-theme="sheets"] #messages > .msg > .actions { top: -15px; }
+  :root[data-line-limit][data-theme="sheets"] #messages > .msg.first > .actions { top: -27px; }
+}
+@media (max-width: 720px) {
+  [data-theme="sheets"] #messages > .msg { --pl: 14px; --pr: 14px; --pb: 12px; --av: 28px; --gap: 10px; padding: 12px 14px; }
+  [data-theme="sheets"] #messages > .day { padding: 7px 14px; }
+  [data-theme="sheets"] main > #chat-view > .composer { padding: 8px; }
+}
 /* [theme:sheets] end */
 </style>
 <script>
