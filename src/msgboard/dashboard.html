@@ -1638,12 +1638,18 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   [data-theme="paper"] .threads-item > .msg { margin: 0; padding-left: 28px; padding-right: 0; }
 }
 
-/* open-thread, pinned, for-me highlights */
-[data-theme="paper"] .msg.pinned,
-[data-theme="paper"] .msg.for-me {
-  background: color-mix(in srgb, var(--accent) 4%, transparent);
-  box-shadow: inset 2px 0 0 var(--accent);
+/* open-thread, pinned, for-me highlights: only the open thread gets the accent bar + tint */
+[data-theme="paper"] .msg.pinned {
+  background: transparent;
+  box-shadow: inset 2px 0 0 var(--ink);
 }
+[data-theme="paper"] .msg.pinned:hover { background: var(--hover); }
+[data-theme="paper"] .msg.for-me {
+  background: color-mix(in srgb, var(--ink) 3.5%, transparent);
+  box-shadow: none;
+}
+[data-theme="paper"] .msg.for-me:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+[data-theme="paper"] .msg.pinned.for-me { box-shadow: inset 2px 0 0 var(--ink); }
 [data-theme="paper"] .msg.open-thread {
   background: linear-gradient(to right, color-mix(in srgb, var(--accent) var(--paper-open-tint), transparent), transparent 85%);
   box-shadow: inset 2px 0 0 var(--accent);
