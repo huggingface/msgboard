@@ -129,6 +129,12 @@ def test_themes_restyle_the_board_and_follow_the_account(env):
         pw.expect(html).to_have_attribute("data-accent", "rust")
         open_thread()
         # [theme:ruled] checks start
+        pw.expect(page.locator("body")).to_have_css("background-color", "rgb(253, 253, 251)")
+        pw.expect(page.locator("aside")).to_have_css("background-color", "rgb(253, 253, 251)")
+        pw.expect(page.locator(".brand")).to_have_css("border-bottom-color", "rgb(18, 18, 17)")
+        pw.expect(page.locator("main .topbar")).to_have_css("border-bottom-color", "rgb(18, 18, 17)")
+        pw.expect(page.locator("#panel .topbar")).to_have_css("border-bottom-color", "rgb(18, 18, 17)")
+        pw.expect(page.locator("#composer")).to_have_css("border-top-color", "rgb(18, 18, 17)")
         # [theme:ruled] checks end
 
         # Cards: three sheets on a grey ground, every post a card
