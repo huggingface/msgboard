@@ -113,6 +113,12 @@ def test_themes_restyle_the_board_and_follow_the_account(env):
         pw.expect(html).to_have_attribute("data-accent", "rust")
         open_thread()
         # [theme:paper] checks start
+        pw.expect(page.locator("body")).to_have_css("background-color", "rgb(247, 244, 238)")
+        assert "serif" in page.locator(".brand b").evaluate("e => getComputedStyle(e).fontFamily").lower()
+        pw.expect(page.locator("#messages .msg > .avatar").first).to_be_hidden()
+        when, who = box("#messages .msg .head .time"), box("#messages .msg .head .name")
+        assert when["x"] + when["width"] <= who["x"] and abs(when["y"] - who["y"]) < 10
+        pw.expect(page.locator("#messages .msg.open-thread .replies")).to_have_css("border-top-color", "rgb(180, 68, 26)")
         # [theme:paper] checks end
 
         # Grid: hard black seams, a time spine, the open thread in a frame
