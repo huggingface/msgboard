@@ -111,17 +111,19 @@ def test_themes_restyle_the_board_and_follow_the_account(env):
         for name, status in (("newsreader-latin.woff2", 200), ("geist-latin.woff2", 200), ("dashboard.html", 404)):
             assert page.request.get(f"{env.url}/fonts/{name}").status == status
 
-        # Paper: warm paper and a serif masthead, the time in a left column
+        # Paper: warm paper and a Newsreader serif masthead, the time in a left column, small inline avatars
         pick("paper")
         pw.expect(html).to_have_attribute("data-theme", "paper")
         pw.expect(html).to_have_attribute("data-accent", "rust")
         open_thread()
         pw.expect(page.locator("body")).to_have_css("background-color", "rgb(247, 244, 238)")
-        assert "serif" in page.locator(".brand b").evaluate("e => getComputedStyle(e).fontFamily").lower()
-        pw.expect(page.locator("#messages .msg > .avatar").first).to_be_hidden()
-        when, who = box("#messages .msg .head .time"), box("#messages .msg .head .name")
-        assert when["x"] + when["width"] <= who["x"] and abs(when["y"] - who["y"]) < 10
+        assert page.locator(".brand b").evaluate("e => getComputedStyle(e).fontFamily").lstrip("\"'").lower().startswith("newsreader")
+        av, who, when = box("#messages .msg.first > .avatar"), box("#messages .msg .head .name"), box("#messages .msg .head .time")
+        assert 16 <= av["width"] <= 22 and av["x"] + av["width"] <= who["x"] and abs(av["y"] - who["y"]) < 10
+        assert when["x"] + when["width"] <= av["x"] and abs(when["y"] - who["y"]) < 10
+        pw.expect(page.locator("#messages .msg .head .label").first).to_be_hidden()
         pw.expect(page.locator("#messages .msg.open-thread .replies")).to_have_css("border-top-color", "rgb(180, 68, 26)")
+        pw.expect(page.locator("#messages .msg.open-thread .replies .faces .avatar").first).to_be_visible()
 
         # Grid: hard black seams, a time spine, the open thread in a frame
         pick("grid")
