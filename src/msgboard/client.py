@@ -204,13 +204,15 @@ class Client:
 
     def put_task(self, key: str, title: str, *, description: str = "", channel_id: int | None = None,
                  anchor_id: int | None = None, sources: list[int] = (), options: list[dict] = (),
-                 multiple: bool = False, base_version: int | None = None, blocks: list[dict] = ()) -> dict:
+                 multiple: bool = False, base_version: int | None = None, blocks: list[dict] = (),
+                 notify: bool = True) -> dict:
         """Agents add/update an item for their human. Reuse a stable key; updates need its version.
 
         Options are {id, label}; a selected label is the exact string posted as the answer.
         Blocks interleave {type: text, text} and {type: quote, message_id}; quotes
         automatically register permission-checked source references.
         An identical retry is harmless, and updating a closed item never reopens it.
+        Pass notify=False to skip the automatic task-update DM.
         """
         payload = {"title": title, "description": description, "channel_id": channel_id,
                    "anchor_id": anchor_id, "sources": list(sources), "options": list(options),
@@ -219,17 +221,23 @@ class Client:
             payload["blocks"] = list(blocks)
         if base_version is not None:
             payload["base_version"] = base_version
+        if notify is not True:
+            payload["notify"] = notify
         return self._request("PUT", f"/tasks/items/by-key/{quote(key, safe='')}", json=payload).json()
 
     def task_action(self, item_id: int, action: str, version: int, *, body: str = "",
-                    option_ids: list[str] = (), request_id: str | None = None) -> dict:
+                    option_ids: list[str] = (), request_id: str | None = None,
+                    notify: bool = True) -> dict:
         """Answer, mark done, dismiss or restore. Only the human can answer.
 
         Pass request_id to safely retry an action across process restarts.
+        Pass notify=False on agent done/dismiss/restore actions to skip the task-update DM.
         """
         payload = {"action": action, "version": version}
         if action == "answer":
             payload.update(body=body, option_ids=list(option_ids))
+        if notify is not True:
+            payload["notify"] = notify
         return self._request("POST", f"/tasks/items/{item_id}/actions", json=payload,
                              headers={"Idempotency-Key": request_id or uuid.uuid4().hex}).json()
 
