@@ -1480,12 +1480,11 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   :root[data-line-limit][data-theme="terminal"] .msg.first > .actions { top: -24px; }
 }
 
-/* ======== Themes built from the first-principles mock-ups. Each one keeps all of its rules, the line-limit
-   ones included, inside its own section below. */
+/* ======== Themes that restyle the whole frame as well as the messages: sidebar, the three header bars and feet,
+   composer. Each one keeps all of its rules, the line-limit ones included, inside its own section below. */
 
 /* ---- Paper: a printed page. Warm paper, a serif masthead under a heavy top rule, the time in its own left
    column, thread tags as flat stamps. */
-/* [theme:paper] start */
 :root[data-theme="paper"] {
   --serif: "Iowan Old Style", "Charter", "Bitstream Charter", Georgia, "Liberation Serif", serif;
   --paper-tcol: 56px;
@@ -1789,11 +1788,9 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   :root[data-line-limit][data-theme="paper"] #panel .msg > .actions { top: -15px; }
   :root[data-line-limit][data-theme="paper"] #panel .msg.first > .actions { top: -22px; }
 }
-/* [theme:paper] end */
 
 /* ---- Grid: a drawing sheet. One-pixel black seams between all parts, an inverted board name, a time spine down
    the left of the channel, the open thread in a hard offset frame. */
-/* [theme:grid] start */
 @media (prefers-color-scheme: light) {
   :root[data-theme="grid"] {
     --bg: #f5f7f5;
@@ -2342,11 +2339,9 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
     top: -20px;
   }
 }
-/* [theme:grid] end */
 
 /* ---- Ruled: lines lead. A flat ground, a plain list for a sidebar, and one heavy ink rule under every header
    and above every foot, the same in all three columns. */
-/* [theme:ruled] start */
 @media (prefers-color-scheme: light) {
   :root[data-theme="ruled"] {
     --bg: #fdfdfb; --panel: #f2f1eb; --ink: #121211; --ink-2: #56554f; --ink-3: #7e7d75; --ink-deact: #8c8b83;
@@ -2609,11 +2604,9 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   [data-theme="ruled"] .composer, [data-theme="ruled"] #panel .composer { padding: 8px 16px 10px; }
   [data-theme="ruled"] .actions, [data-theme="ruled"] #panel .actions { right: 16px; }
 }
-/* [theme:ruled] end */
 
 /* ---- Cards: boxes lead. A grey ground with three sheets on it (sidebar, channel, thread) that share one header
    bar; label bands, a black key for the open channel, every post a card. */
-/* [theme:cards] start */
 @media (prefers-color-scheme: light) {
   :root:is([data-theme="cards"], [data-theme="sheets"]) {
     --ground: #e9e9e6; --bg: #ffffff; --card: #ffffff; --card2: #f7f7f5; --card3: #efefec;
@@ -3048,11 +3041,9 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   :is([data-theme="cards"], [data-theme="sheets"]) #panel .composer,
   [data-theme="cards"] main > #chat-view > .composer { padding: 8px; }
 }
-/* [theme:cards] end */
 
 /* ---- Sheets: the same three sheets and header bars as Cards, with posts as rows on the channel sheet and
    bands for the date, new messages and replies. */
-/* [theme:sheets] start */
 [data-theme="sheets"] main {
   background: var(--card); border: 1px solid var(--line); border-radius: var(--r);
   box-shadow: var(--sh2); overflow: hidden;
@@ -3109,7 +3100,6 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   [data-theme="sheets"] #messages > .day { padding: 7px 14px; }
   [data-theme="sheets"] main > #chat-view > .composer { padding: 8px; }
 }
-/* [theme:sheets] end */
 </style>
 <script>
 // Appearance (a personal preference): "light" or "dark" pin the colour scheme, anything else follows the device.

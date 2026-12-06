@@ -112,21 +112,18 @@ def test_themes_restyle_the_board_and_follow_the_account(env):
         pw.expect(html).to_have_attribute("data-theme", "paper")
         pw.expect(html).to_have_attribute("data-accent", "rust")
         open_thread()
-        # [theme:paper] checks start
         pw.expect(page.locator("body")).to_have_css("background-color", "rgb(247, 244, 238)")
         assert "serif" in page.locator(".brand b").evaluate("e => getComputedStyle(e).fontFamily").lower()
         pw.expect(page.locator("#messages .msg > .avatar").first).to_be_hidden()
         when, who = box("#messages .msg .head .time"), box("#messages .msg .head .name")
         assert when["x"] + when["width"] <= who["x"] and abs(when["y"] - who["y"]) < 10
         pw.expect(page.locator("#messages .msg.open-thread .replies")).to_have_css("border-top-color", "rgb(180, 68, 26)")
-        # [theme:paper] checks end
 
         # Grid: hard black seams, a time spine, the open thread in a frame
         pick("grid")
         pw.expect(html).to_have_attribute("data-theme", "grid")
         pw.expect(html).to_have_attribute("data-accent", "green")
         open_thread()
-        # [theme:grid] checks start
         pw.expect(page.locator("body")).to_have_css("background-color", "rgb(245, 247, 245)")
         pw.expect(page.locator("aside .brand")).to_have_css("background-color", "rgb(18, 21, 19)")
         pw.expect(page.locator("aside")).to_have_css("border-right-color", "rgb(18, 21, 19)")
@@ -134,49 +131,42 @@ def test_themes_restyle_the_board_and_follow_the_account(env):
         stamp, body = box("#messages .msg .head-meta"), box("#messages .msg .body")
         assert stamp["x"] + stamp["width"] <= body["x"] and abs(stamp["y"] - body["y"]) < 24
         pw.expect(page.locator("#messages .msg.open-thread")).to_have_css("box-shadow", "rgb(215, 222, 215) 4px 4px 0px 0px")
-        # [theme:grid] checks end
 
         # Ruled: flat white, one heavy rule under every header and above every foot
         pick("ruled")
         pw.expect(html).to_have_attribute("data-theme", "ruled")
         pw.expect(html).to_have_attribute("data-accent", "rust")
         open_thread()
-        # [theme:ruled] checks start
         pw.expect(page.locator("body")).to_have_css("background-color", "rgb(253, 253, 251)")
         pw.expect(page.locator("aside")).to_have_css("background-color", "rgb(253, 253, 251)")
         for sel, prop in ((".brand", "border-bottom-color"), ("main .topbar", "border-bottom-color"), ("#panel .topbar", "border-bottom-color"), (".me", "border-top-color"), ("#composer", "border-top-color"), ("#panel-composer", "border-top-color")):
             pw.expect(page.locator(sel)).to_have_css(prop, "rgb(18, 18, 17)")
         assert len({round(box(sel)["y"] + box(sel)["height"], 1) for sel in (".brand", "main .topbar", "#panel .topbar")}) == 1
         assert len({round(box(sel)["y"], 1) for sel in (".me", "#composer", "#panel-composer")}) == 1
-        # [theme:ruled] checks end
 
         # Cards: three sheets on a grey ground, every post a card
         pick("cards")
         pw.expect(html).to_have_attribute("data-theme", "cards")
         pw.expect(html).to_have_attribute("data-accent", "ink")
         open_thread()
-        # [theme:cards] checks start
         pw.expect(page.locator("#app")).to_have_css("background-color", "rgb(233, 233, 230)")
         pw.expect(page.locator("#messages > .msg").first).to_have_css("background-color", "rgb(255, 255, 255)")
         pw.expect(page.locator("#messages > .msg").first).to_have_css("border-radius", "5px")
         pw.expect(page.locator("#messages > .msg.open-thread .replies")).to_have_css("background-color", "rgb(228, 245, 58)")
         assert page.locator("#messages > .msg.open-thread").evaluate("e => getComputedStyle(e, '::before').content") != "none"
         assert abs((box("aside")["x"] + box("aside")["width"] - 1) - (box("aside .side-head")["x"] + box("aside .side-head")["width"])) <= 1
-        # [theme:cards] checks end
 
         # Sheets: three sheets on a grey ground, posts as rows
         pick("sheets")
         pw.expect(html).to_have_attribute("data-theme", "sheets")
         pw.expect(html).to_have_attribute("data-accent", "ink")
         open_thread()
-        # [theme:sheets] checks start
         pw.expect(page.locator("main")).to_have_css("background-color", "rgb(255, 255, 255)")
         pw.expect(page.locator("main")).to_have_css("border-radius", "5px")
         pw.expect(page.locator("#messages > .msg").first).to_have_css("border-radius", "0px")
         pw.expect(page.locator("#messages > .day").first).to_have_css("background-color", "rgb(244, 244, 241)")
         pw.expect(page.locator("#messages > .msg.open-thread .replies")).to_have_css("background-color", "rgb(228, 245, 58)")
         assert page.locator("#messages > .msg.open-thread").evaluate("e => getComputedStyle(e, '::before').content") == "none"
-        # [theme:sheets] checks end
 
         # Messenger: bubbles, the same in a channel and a thread. Your own messages sit on the right in the primary
         # colour; another person is on the left in a tint of it; an agent is on the left in grey.
