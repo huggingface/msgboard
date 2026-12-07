@@ -228,7 +228,10 @@ mark { background: var(--ink); color: var(--bg); padding: 0 1px; }
 @keyframes flash { 0%, 30% { background: var(--hover); box-shadow: inset 3px 0 0 var(--ink); } 100% { background: transparent; box-shadow: inset 3px 0 0 transparent; } }
 .navlist button.active .draft { color: inherit; }
 .navlist li button.active, .navlist li button.active:hover { background: var(--select); color: var(--select-ink); }
-.navlist .count.soft { background: transparent; color: inherit; padding: 0; font-weight: 400; }
+.navlist li button.active .count { background: var(--select-ink); color: var(--select); }
+.navlist .count.soft { background: transparent; color: var(--ink-2); border: 1px solid var(--rule-2); padding: 2px 4px; font-weight: 400; }
+.navlist li button:hover .count.soft { color: var(--ink); }
+.navlist li button.active .count.soft { background: transparent; color: var(--select-ink); border-color: color-mix(in srgb, var(--select-ink) 45%, transparent); }
 #activity-list { margin-top: 8px; }
 .navlist button.active .glyph { color: var(--select-ink); opacity: .7; }
 .navlist button.archived .name { text-decoration: line-through; text-decoration-color: var(--ink-3); }
@@ -2472,6 +2475,7 @@ async function boot() {
   state.settingsSort = {};
   resetPinnedThreads();
   backStack.length = 0; paintBack();
+  tasksState.unread = 0; tasksState.openCount = 0;
   browseJoins.clear();
   renderMe();
   applyTabColor(state.me.prefs && state.me.prefs.tab_color);
@@ -5979,7 +5983,7 @@ function mountComposer(host, { placeholder, replyTo = () => null, targetChannel 
 const tasksState = {
   items: [], counts: { open: 0, archived: 0 }, orderVersion: 0, sort: "manual", direction: "asc",
   archived: false, request: 0, loading: false, signature: "", open: null, opening: 0,
-  unread: 0, badgeRequest: 0, pending: [], acceptNew: true, seenPending: new Set(), seenBusy: false,
+  unread: 0, openCount: 0, badgeRequest: 0, pending: [], acceptNew: true, seenPending: new Set(), seenBusy: false,
   dmSessions: new Map(), dmSession: null, dmLoading: false,
   busy: new Set(), movePending: false, agents: [], dmAgent: null, dmChannel: null, dmRequest: 0, dmRefreshRequest: 0, dmSignature: "", dmHidden: window.matchMedia("(max-width: 720px)").matches || store.get("tasks-dm-hidden") === "true",
 };
@@ -6057,6 +6061,9 @@ async function tasksRefresh() {
     if (signature !== q.signature) { q.signature = signature; tasksRenderList(); }
     $("tasks-count").textContent = `${data.counts.open} ${data.counts.open === 1 ? "item" : "items"}`;
     $("tasks-archived-count").textContent = `${data.counts.archived} archived`;
+    q.openCount = data.counts.open;
+    q.unread = Math.min(q.unread, q.openCount);
+    tasksPaintBadge();
     refreshTasksBadge();
     if (q.open) {
       let item = data.items.find((i) => String(i.id) === String(q.open.item.id));
@@ -6070,9 +6077,16 @@ async function tasksRefresh() {
   finally { if (request === q.request) q.loading = false; }
 }
 function tasksPaintBadge() {
-  const b = $("tasks-open"); b.classList.toggle("unread", tasksState.unread > 0);
+  const b = $("tasks-open"), open = tasksState.openCount, unread = open > 0 ? tasksState.unread : 0;
+  b.classList.toggle("unread", unread > 0);
   b.querySelector(".count")?.remove();
-  if (tasksState.unread) b.insertAdjacentHTML("beforeend", `<span class="count">${tasksState.unread > 99 ? "99+" : tasksState.unread}</span>`);
+  if (open > 0) {
+    const count = open > 99 ? "99+" : String(open);
+    b.insertAdjacentHTML("beforeend", `<span class="count${unread > 0 ? "" : " soft"}" aria-hidden="true">${count}</span>`);
+    b.setAttribute("aria-label", unread > 0 ? `Tasks, ${open} open, ${unread} unread` : `Tasks, ${open} open`);
+  } else {
+    b.removeAttribute("aria-label");
+  }
 }
 async function refreshTasksBadge() {
   if (!state.me || state.me.identity_type !== "user") return;
@@ -6080,7 +6094,9 @@ async function refreshTasksBadge() {
   try {
     const data = await api("GET", "/tasks/unread");
     if (state.me?.id !== principal || request !== tasksState.badgeRequest) return;
-    tasksState.unread = data.unread; tasksPaintBadge();
+    tasksState.unread = data.unread;
+    tasksState.openCount = data.open ?? data.unread;
+    tasksPaintBadge();
   } catch {} // retain the last good count while offline
 }
 function tasksListPresented() {
@@ -6106,14 +6122,20 @@ async function tasksMarkSeen(ids = []) {
   const batch = [...q.seenPending].slice(0, 200), principal = state.me.id;
   batch.forEach((id) => q.seenPending.delete(id)); q.seenBusy = true;
   // A late count read must not overwrite this acknowledgment.
-  q.badgeRequest++;
+  const request = ++q.badgeRequest;
   let failed = false;
   try {
-    await api("POST", "/tasks/read", { body: { ids: batch } });
+    const data = await api("POST", "/tasks/read", { body: { ids: batch } });
     if (state.me?.id !== principal) return;
     for (const item of q.items) if (batch.includes(item.id)) item.unread = false;
     for (const row of $("tasks-list").querySelectorAll(".tasks-row[data-qid]")) if (batch.includes(Number(row.dataset.qid))) { row.dataset.unread = "false"; row.querySelector(".tasks-new-dot")?.remove(); }
-    refreshTasksBadge();
+    if (request === q.badgeRequest) {
+      q.unread = data.unread;
+      q.openCount = data.open ?? q.openCount;
+      tasksPaintBadge();
+    } else {
+      refreshTasksBadge();
+    }
   } catch (e) {
     failed = true;
     if (state.me?.id === principal) {
@@ -6349,7 +6371,7 @@ function tasksUpdateItem(item, initial = false) {
       canSend: () => open.item.state === "open" && !open.item.destination_unavailable && !(open.item.channel && open.item.channel.archived),
       prepareSend: (payload) => ({ action: "answer", version: open.item.version, body: payload.body, option_ids: [...open.choices] }),
       sendMessage: (payload, key) => api("POST", `/tasks/items/${encodeURIComponent(item.id)}/actions`, { body: payload, headers: { "Idempotency-Key": key } }),
-      onSent: () => { store.del(tasksChoiceKey(item.id)); if (q.open === open) tasksCloseItem(); tasksRefresh(); tasksRefreshDm(); },
+      onSent: () => { store.del(tasksChoiceKey(item.id)); if (q.open === open) tasksCloseItem(); if (state.view === "tasks") { tasksRefresh(); tasksRefreshDm(); } else refreshTasksBadge(); },
       onSendError: (err) => { if (q.open === open) tasksError(err.status === 409 ? "This item changed. Your draft is kept. Review the refreshed item before sending again." : err, true); tasksRefresh(); },
     });
   }
@@ -6401,7 +6423,7 @@ async function tasksFinish(id, action) {
       catch (e) { if (attempt >= 3 || (e.status && e.status < 500 && e.status !== 429)) throw e; await sleep(Math.min(500 * 2 ** attempt, 4000)); }
     }
     if (q.open && q.open.item.id === item.id) tasksCloseItem();
-    $("tasks-error").classList.add("hidden"); await tasksRefresh();
+    $("tasks-error").classList.add("hidden"); if (state.view === "tasks") await tasksRefresh(); else refreshTasksBadge();
   } catch (e) {
     tasksError(e.status === 409 ? "This item changed. It has been refreshed; review it and try again." : e, !!q.open && q.open.item.id === item.id);
     await tasksRefresh();

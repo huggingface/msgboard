@@ -287,10 +287,17 @@ def test_tasks_sidebar_history_drafts_attention_and_personal_settings(env, tmp_p
         page.route("**/v1/tasks/read", fail_read_once)
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(env.url + "/#tasks-ui")
+        pw.expect(page.locator('#tasks-open')).to_have_class(re.compile(r'\bunread\b'))
         pw.expect(page.locator('#tasks-open .count')).to_have_text('2')
+        pw.expect(page.locator('#tasks-open .count')).not_to_have_class(re.compile(r'\bsoft\b'))
+        pw.expect(page.locator('#tasks-open')).to_have_attribute('aria-label', 'Tasks, 2 open, 2 unread')
         page.locator('#tasks-open').click()
         pw.expect(page.locator('#tasks-list .tasks-row')).to_have_count(2)
-        pw.expect(page.locator('#tasks-open .count')).to_have_count(0, timeout=12000)
+        pw.expect(page.locator('#tasks-open')).not_to_have_class(re.compile(r'\bunread\b'), timeout=12000)
+        pw.expect(page.locator('#tasks-open .count')).to_have_text('2')
+        pw.expect(page.locator('#tasks-open .count')).to_have_class(re.compile(r'\bsoft\b'))
+        pw.expect(page.locator('#tasks-open')).to_have_attribute('aria-label', 'Tasks, 2 open')
+        pw.expect(page.locator('#tasks-list .tasks-new-dot')).to_have_count(0)
         assert read_failures == []
         assert owner.tasks()["counts"]["open"] == 2
         pw.expect(page.locator('#tasks-dm-history')).to_be_visible()
@@ -347,10 +354,16 @@ def test_tasks_sidebar_history_drafts_attention_and_personal_settings(env, tmp_p
         pw.expect(page.locator('#tasks-new')).to_be_visible(timeout=12000)
         assert abs(page.locator('#tasks-list .tasks-row').first.bounding_box()['y'] - first_row_top) < 1
         pw.expect(page.locator('#tasks-list .tasks-row')).to_have_count(2)
-        pw.expect(page.locator('#tasks-open .count')).to_have_text('1')
+        pw.expect(page.locator('#tasks-open')).to_have_class(re.compile(r'\bunread\b'))
+        pw.expect(page.locator('#tasks-open .count')).to_have_text('3')
+        pw.expect(page.locator('#tasks-open .count')).not_to_have_class(re.compile(r'\bsoft\b'))
+        pw.expect(page.locator('#tasks-open')).to_have_attribute('aria-label', 'Tasks, 3 open, 1 unread')
         page.locator('#tasks-new').click()
         pw.expect(page.locator('#tasks-list .tasks-row')).to_have_count(3)
-        pw.expect(page.locator('#tasks-open .count')).to_have_count(0)
+        pw.expect(page.locator('#tasks-open')).not_to_have_class(re.compile(r'\bunread\b'))
+        pw.expect(page.locator('#tasks-open .count')).to_have_text('3')
+        pw.expect(page.locator('#tasks-open .count')).to_have_class(re.compile(r'\bsoft\b'))
+        pw.expect(page.locator('#tasks-open')).to_have_attribute('aria-label', 'Tasks, 3 open')
         assert owner.task(third['id'])['state'] == 'open'
         # Loading newer messages retains the older pages and doesn't pull the reader down.
         history = page.locator('#tasks-dm-history')
@@ -408,6 +421,26 @@ def test_tasks_sidebar_history_drafts_attention_and_personal_settings(env, tmp_p
         page.locator('#show-private').check()
         page.wait_for_function('document.getElementById("show-private").checked')
         pw.expect(page.locator('#tasks-dm-history')).not_to_be_visible()  # Tasks only
+        # Muted open-task badge must keep >= 4.5:1 text contrast across every reading theme.
+        def soft_badge_contrast():
+            return page.evaluate("""() => {
+                const el = document.querySelector('#tasks-open .count.soft');
+                const parse = (s) => s.match(/[\\d.]+/g).map(Number);
+                const blend = (fg, bg) => { const a = fg[3] ?? 1; return [0, 1, 2].map((i) => fg[i] * a + bg[i] * (1 - a)); };
+                const lum = (rgb) => { const c = rgb.map((v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+                const chain = [];
+                for (let n = el; n && n.nodeType === 1; n = n.parentElement) chain.push(parse(getComputedStyle(n).backgroundColor));
+                let bg = [255, 255, 255];
+                for (let i = chain.length - 1; i >= 0; i--) bg = blend(chain[i], bg);
+                const cs = getComputedStyle(el), c = parse(cs.color), fg = blend([c[0], c[1], c[2], (c[3] ?? 1) * parseFloat(cs.opacity)], bg);
+                const [hi, lo] = [lum(fg), lum(bg)].sort((a, b) => b - a);
+                return (hi + 0.05) / (lo + 0.05);
+            }""")
+        for theme_id in ("", "swiss", "ledger", "messenger", "terminal", ""):
+            if theme_id or page.locator("html").get_attribute("data-theme"):
+                with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/me/prefs")):
+                    page.locator(f'#theme-picks [data-theme-pick="{theme_id}"]').click()
+            assert soft_badge_contrast() >= 4.5, theme_id
         page.screenshot(path=str(tmp_path/'personal-settings.png'))
         # Native keyboard resizing and focusable history work without grabbing a mouse.
         page.locator('#tasks-open').click()
@@ -425,9 +458,13 @@ def test_tasks_sidebar_history_drafts_attention_and_personal_settings(env, tmp_p
         with page.expect_response(lambda r: '/v1/tasks?' in r.url and r.request.method == 'GET', timeout=12000):
             pass
         assert owner.tasks_unread() == 1
-        pw.expect(page.locator('#tasks-open .count')).to_have_text('1')
+        pw.expect(page.locator('#tasks-open')).to_have_class(re.compile(r'\bunread\b'))
+        pw.expect(page.locator('#tasks-open .count')).to_have_text('4')
+        pw.expect(page.locator('#tasks-open .count')).not_to_have_class(re.compile(r'\bsoft\b'))
         page.locator('#tasks-dm-hide').click()
-        pw.expect(page.locator('#tasks-open .count')).to_have_count(0)
+        pw.expect(page.locator('#tasks-open')).not_to_have_class(re.compile(r'\bunread\b'))
+        pw.expect(page.locator('#tasks-open .count')).to_have_text('4')
+        pw.expect(page.locator('#tasks-open .count')).to_have_class(re.compile(r'\bsoft\b'))
         assert not page.evaluate('document.documentElement.scrollWidth>innerWidth')
         # A list response arriving under New channel must be observed after Cancel.
         page.locator('#settings-open').click()
@@ -445,9 +482,12 @@ def test_tasks_sidebar_history_drafts_attention_and_personal_settings(env, tmp_p
         page.unroute(tasks_url)
         pw.expect(page.locator('#tasks-list .tasks-row')).to_have_count(5)
         assert owner.tasks_unread() == 1
+        pw.expect(page.locator('#tasks-open')).to_have_class(re.compile(r'\bunread\b'))
+        pw.expect(page.locator('#tasks-open .count')).to_have_text('5')
         page.locator('#channel-cancel').click()
-        pw.expect(page.locator('#tasks-open .count')).to_have_count(0)
-        context.close()
+        pw.expect(page.locator('#tasks-open')).not_to_have_class(re.compile(r'\bunread\b'))
+        pw.expect(page.locator('#tasks-open .count')).to_have_text('5')
+        pw.expect(page.locator('#tasks-open .count')).to_have_class(re.compile(r'\bsoft\b'))
         mobile = browser.new_context(viewport={"width":390,"height":844},is_mobile=True,has_touch=True)
         mobile.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
         mobile.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
@@ -465,5 +505,32 @@ def test_tasks_sidebar_history_drafts_attention_and_personal_settings(env, tmp_p
         assert not phone.evaluate('document.documentElement.scrollWidth>innerWidth')
         phone.locator('#tasks-dm-hide').tap()
         pw.expect(phone.locator('#tasks-dm')).not_to_be_visible()
+        mobile.close()
+        # Closing tasks decrements the muted open badge; closing the last clears it, and Restore brings it back muted.
+        page.locator('#tasks-list .tasks-row').first.locator('[data-tasks-action="done"]').click()
+        pw.expect(page.locator('#tasks-open .count')).to_have_text('4')
+        pw.expect(page.locator('#tasks-open .count')).to_have_class(re.compile(r'\bsoft\b'))
+        page.locator('#tasks-list .tasks-row').first.locator('[data-tasks-action="dismiss"]').click()
+        pw.expect(page.locator('#tasks-open .count')).to_have_text('3')
+        remaining = owner.tasks()['items']
+        for item in remaining[:-1]:
+            agent.task_action(item['id'], 'done', item['version'])
+        last_item = remaining[-1]
+        page.locator(f'[data-tasks-open="{last_item["id"]}"]').click()
+        pw.expect(page.locator('#tasks-dialog')).to_be_visible()
+        page.locator('#tasks-answer-composer textarea').fill('Final answer')
+        page.locator('#tasks-answer-composer .btn').click()
+        pw.expect(page.locator('#tasks-dialog')).not_to_be_visible()
+        pw.expect(page.locator('#tasks-open .count')).to_have_count(0)
+        pw.expect(page.locator('#tasks-open')).not_to_have_class(re.compile(r'\bunread\b'))
+        assert page.locator('#tasks-open').get_attribute('aria-label') is None
+        page.locator('#tasks-show-archived').check()
+        page.locator(f'[data-tasks-open="{last_item["id"]}"]').click()
+        page.locator('#tasks-restore').click()
+        pw.expect(page.locator('#tasks-open .count')).to_have_text('1')
+        pw.expect(page.locator('#tasks-open .count')).to_have_class(re.compile(r'\bsoft\b'))
+        pw.expect(page.locator('#tasks-open')).not_to_have_class(re.compile(r'\bunread\b'))
+        pw.expect(page.locator('#tasks-open')).to_have_attribute('aria-label', 'Tasks, 1 open')
+        context.close()
         assert errors == []
         browser.close()
