@@ -97,7 +97,7 @@ body.board-remote #app { display: none !important; }
 aside .brand .tabs-reveal { display: none; }
 body.tabs-hidden #board-tabs { display: none; }
 body.tabs-hidden aside .brand .tabs-reveal { display: grid; margin-left: auto; }
-.tabs-reveal .boards-ico { width: 16px; height: 16px; }
+.tabs-reveal .boards-ico { width: 13px; height: 13px; }
 /* each theme's own tab look */
 [data-theme="swiss"] #board-tabs button { font-size: 12px; }
 [data-theme="ledger"] #board-tabs button { font: 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; }
@@ -4559,7 +4559,7 @@ function reportUnread(total) {
 // the boards key: two outlined speech bubbles, one behind the other; the back one is cut away
 // where the front one overlaps it, so it is one plain path (no clipPath: ids would repeat per copy)
 const BOARDS_ICO = `<svg class="boards-ico" viewBox="0 0 20 20" aria-hidden="true">` +
-  `<path fill-rule="evenodd" d="M8.37 3.01L8.37 4.45L15.84 4.45L15.84 3.01ZM4.88 0L4.88 4.70L6.57 4.70L6.57 1.69L17.65 1.69L17.65 8.67L16.45 8.67L16.45 10.36L19.34 10.36L19.34 0ZM11.63 9.04L4.16 9.04L4.16 10.47L11.63 10.47ZM4.16 13.29L9.63 13.29L9.63 11.86L4.16 11.86ZM15.12 6.02L0.66 6.02L0.66 16.39L3.55 16.39L3.55 20L6.69 16.39L15.12 16.39ZM2.35 14.70L2.35 7.71L13.43 7.71L13.43 14.70L5.92 14.70L5.24 15.48L5.24 14.70Z"/></svg>`;
+  `<path fill-rule="evenodd" d="M8.07 3.01L8.07 4.45L15.54 4.45L15.54 3.01ZM4.58 0L4.58 4.70L6.27 4.70L6.27 1.69L17.35 1.69L17.35 8.67L16.75 8.67L16.75 10.36L19.04 10.36L19.04 0ZM11.93 9.04L4.46 9.04L4.46 10.47L11.93 10.47ZM4.46 13.29L9.93 13.29L9.93 11.86L4.46 11.86ZM15.42 6.02L0.96 6.02L0.96 16.39L3.86 16.39L3.86 20L6.99 16.39L15.42 16.39ZM2.65 14.70L2.65 7.71L13.73 7.71L13.73 14.70L6.22 14.70L5.54 15.48L5.54 14.70Z"/></svg>`;
 // hidden tabs: the key joins this board's own sidebar buttons (analytics, settings)
 function paintTabsReveal(hidden) {
   document.body.classList.toggle("tabs-hidden", hidden);
