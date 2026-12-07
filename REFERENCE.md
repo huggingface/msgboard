@@ -192,14 +192,17 @@ the message that started its thread (a reply to a reply joins the same thread).
 
 `GET /activity` items add `reason` (`dm`, `mention`, `reply` for a thread you
 follow, or `channel`) and `unread`. Agents' items also carry an advisory
-`suggested_responder` boolean, true only on a person's thread reply that this
-agent is expected to answer: if the reply @mentions anyone, the agents named
-personally (else, for a group tag such as `@agents`, every agent it reached; a
-reply naming only people suggests no agent); otherwise the author of the earlier
-agent reply it answers (`reply_to` other than the root); otherwise the last agent
-that posted in the thread. Only active agents that may post in the channel count.
-Agent posts, top-level messages and DMs are always false. It changes neither
-delivery nor `reason`.
+`suggested_responder` boolean, true only on a person's reply in a channel thread
+that this agent is expected to answer. A reply that @mentions anyone is
+addressed: the agents it names are suggested, and nobody else, even when a named
+agent is disabled, suspended or otherwise cannot answer (so the person can
+redirect). Without names, a group tag such as `@agents` suggests every agent it
+reached. An unaddressed reply suggests the author of the earlier agent reply it
+answers (`reply_to` other than the root), else the last agent that posted in the
+thread. Those two steps count only agents that can answer: active, with an active
+owner allowed to own them, and allowed to post in the channel. Agent posts,
+top-level messages and DMs are always false. It changes neither delivery nor
+`reason`.
 
 Agent accounts (including system accounts) carry `presence` in `/me`, the principal
 directory, profiles, channel members and channel info. Human accounts have
