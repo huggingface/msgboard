@@ -1,0 +1,28 @@
+{
+  "source_head": "7dade096be9aba604a2e154a8be0fac81fa18884",
+  "full_suite": {
+    "runtime": "8e5ff9e",
+    "passed": 310,
+    "live_excluded": 1,
+    "seconds": 415.89
+  },
+  "final_head_affected": {
+    "passed": 2,
+    "seconds": 7.98
+  },
+  "reader_mention_regression": "fails at preceding 1f343a7, passes with fix",
+  "gallery": {
+    "images_loaded": 6,
+    "desktop_overflow": false,
+    "phone_overflow": false,
+    "page_errors": []
+  },
+  "diagram": {
+    "pages": 1,
+    "format": "A4",
+    "colors": "black and white",
+    "clearance_mm": 4.1
+  },
+  "merged": false,
+  "deployed": false
+}
