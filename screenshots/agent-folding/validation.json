@@ -34,6 +34,20 @@
     "replay_seconds": 5.0,
     "base_replays": "three isolated passes"
   },
-  "merged": false,
-  "deployed": false
+  "merged": true,
+  "deployed": true,
+  "merged_source": "e493ae702c4adb5b9398116ca6e321ea28d28162",
+  "space_revision": "567b85853ead5555a724aefc390e9cda78962d45",
+  "live_checks": {
+    "desktop": true,
+    "phone": true,
+    "visible_first_last": true,
+    "hidden_middle_only": true,
+    "short_blocks_open": true,
+    "single_agent_four_replies": true,
+    "direct_links": true,
+    "page_errors": 0,
+    "overflow": false,
+    "preservation_verified": true
+  }
 }
