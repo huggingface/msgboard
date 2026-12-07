@@ -6,6 +6,8 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
+# deploy() sends the themes' fonts as base64 text; the board serves them as woff2
+RUN python -c "import base64, pathlib; [p.with_suffix('').write_bytes(base64.b64decode(p.read_bytes())) for p in pathlib.Path('msgboard/fonts').glob('*.b64')]"
 USER user
 ENV PYTHONUNBUFFERED=1 HF_HUB_DISABLE_PROGRESS_BARS=1 MSGBOARD_DATA_DIR=/home/user/board-data
 EXPOSE 7860
