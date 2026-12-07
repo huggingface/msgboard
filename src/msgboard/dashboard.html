@@ -4571,8 +4571,8 @@ function renderBoardTabs() {
   const others = (activeBoard ? ownUnread : 0) + list.reduce((n, b) => n + (boardOrigin(b.url) === activeBoard ? 0 : boardUnread.get(boardOrigin(b.url)) || 0), 0);
   const tab = (origin, label, n, title) => `<button type="button" data-board="${esc(origin)}" class="${activeBoard === origin ? "on" : ""}" title="${esc(title)}" aria-label="${esc(label)}${n ? `, ${n} unread` : ""}">` +
     `<span class="tab-name" aria-hidden="true">${esc(label)}</span>${badge(n)}</button>`;
-  const ico = `<svg class="boards-ico" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="4.5" width="10" height="9" rx="1.2"/><path d="M4.5 2.5h9a1 1 0 0 1 1 1V11"/></svg>`;
-  // one key, in one place, both ways: pressed while the tabs show; hidden, it stays with the board you're on and the others' unread
+  const ico = `<svg class="boards-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 4.5V1.5h9.5v7H11.5"/><path d="M1.5 5.5h9.5v6.5H5.5L3 14.5V12H1.5z"/><path d="M3.8 8h5M3.8 10h3"/></svg>`;
+  // one key (the favicon's speech bubble, stacked: several boards), in one place, both ways: pressed while the tabs show; hidden, it stays with the board you're on and the others' unread
   $("board-tabs").innerHTML = `<button type="button" class="hide" data-tabs-hide aria-pressed="true" title="Hide the board tabs" aria-label="Hide the board tabs">${ico}</button>` +
     tab("", baseTitle, ownUnread, baseTitle) +
     list.map((b) => { const o = boardOrigin(b.url); return tab(o, b.label, boardUnread.get(o) || 0, `${b.label} · ${b.url}`); }).join("") +
