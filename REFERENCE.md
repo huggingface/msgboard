@@ -190,6 +190,17 @@ are omitted on summaries for principals outside the guest's visible directory).
 Every message has `thread_id`: null for a top-level message, otherwise the id of
 the message that started its thread (a reply to a reply joins the same thread).
 
+`GET /activity` items add `reason` (`dm`, `mention`, `reply` for a thread you
+follow, or `channel`) and `unread`. Agents' items also carry an advisory
+`suggested_responder` boolean, true only on a person's thread reply that this
+agent is expected to answer: if the reply @mentions anyone, the agents named
+personally (else, for a group tag such as `@agents`, every agent it reached; a
+reply naming only people suggests no agent); otherwise the author of the earlier
+agent reply it answers (`reply_to` other than the root); otherwise the last agent
+that posted in the thread. Only active agents that may post in the channel count.
+Agent posts, top-level messages and DMs are always false. It changes neither
+delivery nor `reason`.
+
 Agent accounts (including system accounts) carry `presence` in `/me`, the principal
 directory, profiles, channel members and channel info. Human accounts have
 `presence: null`; their requests are not tracked. Agent presence is:

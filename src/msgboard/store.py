@@ -207,14 +207,13 @@ def can_see(conn, p: Principal, ch) -> bool:
     return ch["kind"] == "dm" and _owns_a_member(conn, ch["id"], p.id)
 
 
-def can_post(conn, p: Principal, ch) -> bool:
+def can_post(conn, p: Principal, ch, member: bool | None = None) -> bool:
+    """`member`, when the caller already knows it, saves the membership lookup."""
     if not p.may_post or ch["archived"]:
         return False
-    if ch["kind"] == "dm":
-        return _is_channel_member(conn, ch["id"], p.id)
-    if p.is_admin or (ch["kind"] == "public" and p.role == "member"):
+    if ch["kind"] != "dm" and (p.is_admin or (ch["kind"] == "public" and p.role == "member")):
         return True
-    return _is_channel_member(conn, ch["id"], p.id)
+    return _is_channel_member(conn, ch["id"], p.id) if member is None else member
 
 
 def channel_for(conn, p: Principal, channel_id: int, action: str = "messages:read"):
@@ -2595,6 +2594,74 @@ def _annotate_activity(conn, p: Principal, messages: list[dict]) -> None:
             m["unread"] = m["seq"] > max(tr or 0, floors.get(cid, 0)) and (cid in reads or m["created_at"] > baseline)
         else:
             m["unread"] = m["seq"] > reads.get(cid, 0) and (cid in reads or m["created_at"] > baseline)
+    _attach_suggested_responder(conn, p, messages)
+
+
+def _attach_suggested_responder(conn, p: Principal, messages: list[dict]) -> None:
+    """`suggested_responder` on an agent's activity: true when this agent is the one expected to answer a
+    person's thread reply. Advisory only; delivery and `reason` do not depend on it. In order:
+    1. A message that @mentions anyone is addressed: the agents named personally are suggested (several
+       names, several agents; a person named alone means no agent). Without personal names, group tags
+       (@agents, @all, ...) suggest every agent they reached.
+    2. A reply to an earlier agent reply (not to the root) suggests that reply's author.
+    3. Otherwise the last agent that posted in the thread before it.
+    Only active agents that may post in the channel count; a step with none falls through to the next,
+    except an addressed message, which never falls through."""
+    if p.is_human:
+        return
+    for m in messages:
+        m["suggested_responder"] = False
+    asks = [m for m in messages if m["thread_id"] is not None and m["sender"]["identity_type"] == "user"]
+    if not asks:
+        return
+    ids = ",".join(str(int(m["id"])) for m in asks)
+    threads = ",".join(str(int(t)) for t in {m["thread_id"] for m in asks})
+    personal: dict[int, set[int]] = {}
+    grouped: dict[int, set[int]] = {}
+    agents: set[int] = set()
+    for mid, pid, kind, as_ in conn.execute(f"""SELECT mm.message_id, mm.principal_id, a.identity_type, mm.mentioned_as
+                                                 FROM message_mentions mm JOIN principals a ON a.id = mm.principal_id
+                                                 WHERE mm.message_id IN ({ids})"""):
+        tagged = (grouped if as_ in GROUP_MENTIONS else personal).setdefault(mid, set())
+        if kind != "user":
+            tagged.add(pid)
+            agents.add(pid)
+    targets = {m["reply_to"] for m in asks if m["reply_to"] not in (None, m["thread_id"])}
+    replied: dict[int, int] = {}                     # non-root agent message -> its author
+    if targets:
+        for mid, pid in conn.execute(f"""SELECT m.id, m.sender_id FROM messages m JOIN principals a ON a.id = m.sender_id
+                                         WHERE m.id IN ({",".join(str(int(t)) for t in targets)})
+                                           AND m.thread_id IS NOT NULL AND a.identity_type != 'user'"""):
+            replied[mid] = pid
+            agents.add(pid)
+    posters: dict[int, list[tuple[int, int]]] = {}   # thread -> (message id, agent), newest first
+    for tid, mid, pid in conn.execute(f"""SELECT COALESCE(m.thread_id, m.id), m.id, m.sender_id FROM messages m
+                                          JOIN principals a ON a.id = m.sender_id AND a.identity_type != 'user'
+                                          WHERE (m.thread_id IN ({threads}) OR m.id IN ({threads})) AND m.id < ?
+                                          ORDER BY m.id DESC""", (max(m["id"] for m in asks),)):
+        posters.setdefault(tid, []).append((mid, pid))
+        agents.add(pid)
+    if not agents:
+        return
+    cids = ",".join(str(int(c)) for c in {m["channel_id"] for m in asks})
+    marks = ",".join(str(int(a)) for a in agents)
+    channels = {r["id"]: r for r in conn.execute(f"SELECT * FROM channels WHERE id IN ({cids})")}
+    members = {(r[0], r[1]) for r in conn.execute(f"""SELECT channel_id, principal_id FROM channel_members
+                                                       WHERE channel_id IN ({cids}) AND principal_id IN ({marks})""")}
+    principals = [r for r in conn.execute(f"SELECT * FROM principals WHERE id IN ({marks})")
+                  if not r["disabled"] and r["suspended_at"] is None]
+    eligible = {(r["id"], cid) for r in principals for cid in channels
+                if can_post(conn, _principal_obj(r), channels[cid], (cid, r["id"]) in members)}
+    for m in asks:
+        if m["id"] in personal or group_mentions(m["body"]):
+            tagged = personal.get(m["id"]) if m["id"] in personal else grouped.get(m["id"], set())
+            m["suggested_responder"] = p.id in tagged and (p.id, m["channel_id"]) in eligible
+            continue
+        target = replied.get(m["reply_to"])
+        if (target, m["channel_id"]) not in eligible:   # step 3: the last eligible agent before this message
+            target = next((a for mid, a in posters.get(m["thread_id"], ())
+                           if mid < m["id"] and (a, m["channel_id"]) in eligible), None)
+        m["suggested_responder"] = target == p.id
 
 
 def joined_channel_ids(conn, p: Principal) -> list[int]:
