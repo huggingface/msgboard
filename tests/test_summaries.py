@@ -17,7 +17,7 @@ def test_shared_summary_delivery_versions_and_retries(env):
     _, token, sam = env.human('sam')
     _, _, thom = env.human('thom')
     _, _, outsider = env.human('outsider')
-    aid, _, agent = env.agent('summarizer', owner=sam)
+    aid, agent_token, agent = env.agent('summarizer', owner=sam)
     _, _, wrong = env.agent('other', owner=sam)
     cid = sam.create_channel('work', private=True)['id']
     for c in [thom, agent, wrong]:
@@ -46,6 +46,15 @@ def test_shared_summary_delivery_versions_and_retries(env):
     shared = thom.summaries(cid, root['id'])['summaries'][0]
     assert shared['body'] == body and shared['agent']['id'] == aid['id']
     assert 'instructions' not in shared  # personal prompt is not part of shared attribution
+    # Summarize reuses a ready cache; only an explicit Refresh asks the agent again.
+    assert sam.request_summary(cid, root['id'], request_id='cached')['id'] == job['id']
+    assert len([m for m in agent.activity_page(0)['messages'] if m['reason'] == 'dm']) == 1
+    refreshed = sam.request_summary(cid, root['id'], refresh=True)
+    assert refreshed['id'] != job['id']
+    with env.http(agent_token) as h:
+        r = h.post(f'/summary-requests/{refreshed["id"]}/result',
+                   json={'body': body, 'model': None, 'error': None})
+        assert r.status_code == 200, r.text
     with pytest.raises(BoardError) as e:
         outsider.summaries(cid, root['id'])
     assert e.value.status == 404
@@ -136,6 +145,26 @@ def test_invalidated_pending_requests_release_capacity(env):
     assert replacement['id'] != deleted_source_job['id']
     assert agent.complete_summary(current['id'], 'Current result')['status'] == 'ready'
     assert agent.complete_summary(more[0]['id'], 'Other result')['status'] == 'ready'
+
+
+def test_requester_access_is_rechecked_before_agent_receives_source(env):
+    sid, token, sam = env.human('sam')
+    aid, _, agent = env.agent('summarizer', owner=sam)
+    cid = env.op.create_channel('private-source', private=True)['id']
+    for pid in [sid['id'], aid['id']]:
+        env.op.add_member(cid, pid)
+    root = env.op.post(cid, 'Private source')
+    configure(env, token, aid['id'], 'Private personal instructions')
+    job = sam.request_summary(cid, root['id'])
+    assert agent.summary_request(job['id'])['instructions'] == 'Private personal instructions'
+    env.op.remove_member(cid, sid['id'])
+    # This is not simply the agent losing membership: it can still read the source channel.
+    assert agent.read(cid)['messages'][0]['id'] == root['id']
+    for action in [lambda: agent.summary_request(job['id']),
+                   lambda: agent.complete_summary(job['id'], 'Late result')]:
+        with pytest.raises(BoardError) as e:
+            action()
+        assert e.value.status == 404
 
 
 def test_summary_preferences_owner_eligibility_and_restart(env):

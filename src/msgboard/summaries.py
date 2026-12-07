@@ -9,13 +9,26 @@ import json
 
 from . import store
 from .errors import ApiError, bad_request, conflict, forbidden, not_found
-from .tasks import _current, _integer, _object, _principal, _snapshot, _text
+from .tasks import _current, _integer, _snapshot, _text
+from .tasks import _principal as _authenticated
 
 MAX_MESSAGES = 1000
 MAX_SOURCE_BYTES = 300_000
 MAX_PROMPT = 2000
 MAX_SUMMARY = 8000
 REQUEST_SECONDS = 600
+
+
+def _principal(conn, p, now, *, write=False):
+    p = _authenticated(conn, p, now)
+    if write and not p.is_human and not p.may_post:
+        raise forbidden("read-only agents cannot complete summaries")
+    return p
+
+
+def _object(payload, allowed):
+    if not isinstance(payload, dict) or set(payload) - allowed:
+        raise bad_request("unsupported summary fields or invalid request body")
 
 
 def _id(value, name):
@@ -36,6 +49,11 @@ def agent(conn, owner, agent_id, channel=None):
     if channel is not None and not store.can_see(conn, a, channel):
         raise forbidden("the selected agent cannot read this thread")
     return a
+
+
+def _assignment(conn, row):
+    owner = _current(conn, row["requester_id"])
+    return agent(conn, owner, row["agent_id"], store.channel_for(conn, owner, row["channel_id"]))
 
 
 def agents(conn, p, now, channel_id=None):
@@ -165,7 +183,13 @@ def request(conn, p, cid, tid, payload, request_key, now):
     scope_key = "thread" if scope == "thread" else f"block:{ids[0]}"
     versions = _versions(source_rows.values())
     prefs = store.get_prefs(conn, p.id)
-    a = agent(conn, p, prefs.get("summary_agent_id"), ch)
+    if prefs.get("summary_agent_id") is None:
+        raise ApiError(400, "summary_agent_unset", "Choose a summarizer in Personal settings first.")
+    try:
+        a = agent(conn, p, prefs["summary_agent_id"], ch)
+    except ApiError as exc:
+        raise conflict("summary_agent_unavailable", "The selected summarizer is unavailable or cannot read this thread. "
+                       "Choose an eligible agent in Personal settings.") from exc
     instructions = prefs.get("summary_prompt", "")
     cache_key = _hash([1, tid, scope, ids, versions, a.id, instructions])
     conn.execute("UPDATE summary_requests SET status = 'expired' WHERE status = 'pending' AND expires_at <= ?", (now,))
@@ -223,6 +247,8 @@ def _detail(conn, p, jid, now):
     if row is None or p.id not in (row["agent_id"], row["requester_id"]):
         raise not_found("summary request not found")
     _thread(conn, p, row["channel_id"], row["thread_id"])
+    if p.id == row["agent_id"]:
+        _assignment(conn, row)
     rows = _rows(conn, json.loads(row["versions"]))
     item = _view(conn, row, rows, now)
     item["instructions"] = row["instructions"]
@@ -237,10 +263,9 @@ def result(conn, p, jid, payload, now):
     if row is None or p.is_human or p.id != row["agent_id"]:
         raise not_found("summary request not found")
     _thread(conn, p, row["channel_id"], row["thread_id"])
-    owner = _current(conn, row["requester_id"])
-    agent(conn, owner, p.id, store.channel_for(conn, owner, row["channel_id"]))
+    _assignment(conn, row)
     _object(payload, {"body", "model", "error"})
-    error = _text(payload["error"], "error", 500) if "error" in payload else None
+    error = _text(payload["error"], "error", 500) if payload.get("error") is not None else None
     body = None if error else _text(payload.get("body"), "body", MAX_SUMMARY, check_controls=True)
     model = _text(payload["model"], "model", 128) if payload.get("model") is not None else None
     rows = _rows(conn, json.loads(row["versions"]))

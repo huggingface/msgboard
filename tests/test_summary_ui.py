@@ -6,6 +6,7 @@ import os
 import pytest
 
 from .test_file_previews import _serve_pinned_cdn
+from .test_summaries import configure
 
 pw = pytest.importorskip('playwright.sync_api')
 
@@ -107,4 +108,99 @@ def test_summary_settings_thread_block_sharing_and_phone(env, tmp_path):
         phone_ctx.close()
         reader_ctx.close()
         ctx.close()
+        browser.close()
+
+
+def test_block_errors_and_cancel_stay_with_their_scope(env):
+    _, token, sam = env.human('sam')
+    aid, _, agent = env.agent('summarizer', owner=sam)
+    cid = sam.create_channel('summary-errors', private=True)['id']
+    sam.add_member(cid, aid['id'])
+    root = sam.post(cid, 'A question')
+    replies = [agent.post(cid, f'Update {n}', reply_to=root['id']) for n in range(4)]
+    key = f'block:{replies[1]["id"]}'
+    with pw.sync_playwright() as w:
+        browser = w.chromium.launch(executable_path=os.environ.get('PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH'))
+        ctx = browser.new_context()
+        ctx.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
+        page = ctx.new_page()
+        _serve_pinned_cdn(page)
+        page.goto(env.url + '/#summary-errors')
+        page.locator(f'#messages .replies[data-thread="{root["id"]}"]').click()
+        action = page.locator(f'[data-summary-action="{key}"]')
+        card = page.locator(f'[data-summary-card="{key}"]')
+        action.click()
+        pw.expect(card).to_contain_text('Choose a summarizer')
+        pw.expect(card.get_by_role('button', name='Personal settings')).to_be_visible()
+        pw.expect(page.locator('[data-summary-card="thread"]')).to_have_count(0)
+        configure(env, token, aid['id'])
+        pending = [sam.request_summary(cid, sam.post(cid, f'Other question {n}')['id']) for n in range(3)]
+        page.reload()
+        page.locator(f'#messages .replies[data-thread="{root["id"]}"]').click()
+        action.click()
+        pw.expect(card).to_contain_text('wait for or cancel')
+        pw.expect(card.locator('[data-summary-config]')).to_have_count(0)
+        pw.expect(page.locator('[data-summary-card="thread"]')).to_have_count(0)
+        for job in pending:
+            sam.cancel_summary(job['id'])
+        action.click()
+        pw.expect(card).to_contain_text('Waiting for')
+        pw.expect(card).not_to_contain_text('wait for or cancel')
+        card.get_by_role('button', name='Cancel', exact=True).click()
+        pw.expect(card).to_contain_text('Request cancelled.')
+        pw.expect(card.locator('[data-summary-config]')).to_have_count(0)
+        action.click()
+        pw.expect(card).to_contain_text('Waiting for')
+        card.get_by_role('button', name='Cancel', exact=True).click()
+        pw.expect(card).to_contain_text('Request cancelled.')
+        sam.remove_member(cid, aid['id'])
+        action.click()
+        pw.expect(card).to_contain_text('summarizer is unavailable or cannot read')
+        pw.expect(card.get_by_role('button', name='Personal settings')).to_be_visible()
+        pw.expect(page.locator('[data-summary-card="thread"]')).to_have_count(0)
+        browser.close()
+
+
+def test_summarize_before_initial_read_reuses_cache_but_refresh_does_not(env):
+    _, token, sam = env.human('sam')
+    aid, _, agent = env.agent('summarizer', owner=sam)
+    cid = sam.create_channel('summary-cache')['id']
+    root = sam.post(cid, 'A question')
+    agent.post(cid, 'An answer', reply_to=root['id'])
+    configure(env, token, aid['id'])
+    job = sam.request_summary(cid, root['id'])
+    agent.complete_summary(job['id'], 'The shared cached result')
+    held = []
+    with pw.sync_playwright() as w:
+        browser = w.chromium.launch(executable_path=os.environ.get('PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH'))
+        ctx = browser.new_context()
+        ctx.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
+        page = ctx.new_page()
+        _serve_pinned_cdn(page)
+        path = f'/threads/{root["id"]}/summaries'
+
+        def hold_first_read(route):
+            if route.request.method == 'GET' and not held:
+                held.append((route, route.fetch()))
+            else:
+                route.continue_()
+
+        page.route('**' + path, hold_first_read)
+        page.goto(env.url + '/#summary-cache')
+        with page.expect_request(lambda r: r.method == 'GET' and r.url.endswith(path)):
+            page.locator(f'#messages .replies[data-thread="{root["id"]}"]').click()
+        pw.expect(page.locator('#panel-summarize')).to_have_text('Summarize thread')
+        with page.expect_response(lambda r: r.request.method == 'POST' and r.url.endswith(path)) as saved:
+            page.locator('#panel-summarize').click()
+        assert saved.value.request.post_data_json['refresh'] is False
+        assert saved.value.json()['id'] == job['id']
+        pw.expect(page.locator('[data-summary-card="thread"]')).to_contain_text('The shared cached result')
+        assert len([m for m in agent.activity_page(0)['messages'] if m['reason'] == 'dm']) == 1
+        held[0][0].fulfill(response=held[0][1])
+        with page.expect_response(lambda r: r.request.method == 'POST' and r.url.endswith(path)) as refreshed:
+            page.locator('#panel-summarize').click()
+        assert refreshed.value.request.post_data_json['refresh'] is True
+        assert refreshed.value.json()['id'] != job['id']
+        pw.expect(page.locator('[data-summary-card="thread"]')).to_contain_text('Waiting for')
+        assert len([m for m in agent.activity_page(0)['messages'] if m['reason'] == 'dm']) == 2
         browser.close()

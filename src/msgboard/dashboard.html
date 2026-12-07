@@ -9259,7 +9259,8 @@ function summaryButtonHTML(key) {
 }
 function sharedSummaryHTML(key, currentIds = null) {
   const panel = state.panel, items = summaryItems(key), attempt = items[0], ready = items.find((s) => s.status === "ready");
-  if (!attempt && !(key === "thread" && panel.summaryError)) return "";
+  const error = panel.summaryErrors?.get(key);
+  if (!attempt && !error) return "";
   const title = key === "thread" ? "Thread summary" : "Block summary", pending = summaryPending(key);
   let content = "", meta = "";
   if (ready && !panel.hiddenSummaries?.has(key)) {
@@ -9269,11 +9270,11 @@ function sharedSummaryHTML(key, currentIds = null) {
   }
   const labels = { pending: `Waiting for ${attempt ? nameOf(attempt.agent) : "agent"}…`, failed: attempt?.error || "Agent could not summarize. Try again.",
     expired: "The agent did not return a result in time. Try again.", cancelled: "Request cancelled.", invalidated: "Source changed. Summarize again." };
-  const notice = key === "thread" && panel.summaryError ? panel.summaryError : pending ? labels.pending : attempt?.status !== "ready" ? labels[attempt.status] : "";
+  const notice = error?.message || (pending ? labels.pending : attempt && attempt.status !== "ready" ? labels[attempt.status] : "");
   const cancel = pending?.requested_by?.id === state.me.id ? `<button type="button" class="linkish" data-summary-cancel="${pending.id}">Cancel</button>` : "";
   const hide = ready ? `<button type="button" class="linkish" data-summary-hide="${key}">${panel.hiddenSummaries?.has(key) ? "Show summary" : "Hide summary"}</button>` : "";
   return `<section class="shared-summary" data-summary-card="${key}" aria-label="${title}"><div class="shared-summary-head"><b>${title}</b>${hide}</div>${content}
-    ${notice ? `<p class="small" role="status">${esc(notice)} ${cancel}${panel.summaryError ? ' <button class="linkish" data-summary-config>Personal settings</button>' : ""}</p>` : ""}
+    ${notice ? `<p class="small" role="status">${esc(notice)} ${cancel}${error?.settings ? ' <button class="linkish" data-summary-config>Personal settings</button>' : ""}</p>` : ""}
     ${meta ? `<div class="small">${meta}</div>` : ""}</section>`;
 }
 async function refreshThreadSummaries(panel) {
@@ -9303,9 +9304,11 @@ async function refreshThreadSummaries(panel) {
 async function requestThreadSummary(key) {
   const panel = state.panel, user = state.me.id;
   if (panel?.type !== "thread" || panel.summaryBusy) return;
+  panel.summaryErrors ||= new Map();
   if (!state.me.prefs?.summary_agent_id) {
-    panel.summaryError = "Choose a summarizer in Personal settings first."; renderThread(false, true);
-    $("panel-scroll").querySelector('[data-summary-card="thread"]')?.scrollIntoView({ block: "nearest" }); return;
+    panel.summaryErrors.set(key, { message: "Choose a summarizer in Personal settings first.", settings: true });
+    renderThread(false, true);
+    $("panel-scroll").querySelector(`[data-summary-card="${CSS.escape(key)}"]`)?.scrollIntoView({ block: "nearest" }); return;
   }
   let ids = null;
   if (key !== "thread") {
@@ -9313,8 +9316,9 @@ async function requestThreadSummary(key) {
     if (!run) return;
     ids = run.slice(1, -1).map((m) => m.id);
   }
-  panel.summaryBusy = true; panel.summaryError = ""; panel.summaryRead = (panel.summaryRead || 0) + 1;
-  const body = { scope: ids ? "block" : "thread", ...(ids ? { message_ids: ids } : {}), refresh: true };
+  panel.summaryBusy = true; panel.summaryErrors.delete(key); panel.summaryRead = (panel.summaryRead || 0) + 1;
+  const body = { scope: ids ? "block" : "thread", ...(ids ? { message_ids: ids } : {}),
+    refresh: summaryItems(key).some((s) => s.status === "ready") };
   panel.summaryKeys ||= new Map();
   const fingerprint = JSON.stringify(body), previous = panel.summaryKeys.get(key);
   const requestKey = previous?.fingerprint === fingerprint ? previous.id : crypto.randomUUID();
@@ -9327,7 +9331,10 @@ async function requestThreadSummary(key) {
     panel.summaryKeys.delete(key);
     panel.summaries = [item, ...(panel.summaries || []).filter((s) => s.id !== item.id)];
     panel.hiddenSummaries?.delete(key);
-  } catch (e) { if (state.panel === panel && state.me.id === user) panel.summaryError = e.message; }
+  } catch (e) {
+    if (state.panel === panel && state.me.id === user) panel.summaryErrors.set(key, {
+      message: e.message, settings: ["summary_agent_unset", "summary_agent_unavailable"].includes(e.code) });
+  }
   finally {
     panel.summaryBusy = false;
     if (state.panel === panel && state.me.id === user) {
@@ -9350,9 +9357,15 @@ function bindSummaryControls() {
     renderThread(false, true);
   });
   box.querySelectorAll("[data-summary-cancel]").forEach((b) => b.onclick = async () => {
+    const key = b.closest("[data-summary-card]").dataset.summaryCard;
     b.disabled = true;
     try { await api("DELETE", `/summary-requests/${b.dataset.summaryCancel}`); }
-    catch (e) { if (state.panel === panel) panel.summaryError = e.message; }
+    catch (e) {
+      if (state.panel === panel) {
+        panel.summaryErrors ||= new Map(); panel.summaryErrors.set(key, { message: e.message, settings: false });
+        renderThread(false, true);
+      }
+    }
     if (state.panel === panel) refreshThreadSummaries(panel);
   });
 }
