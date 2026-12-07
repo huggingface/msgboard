@@ -88,6 +88,47 @@ body.board-remote #app { display: none !important; }
 #board-tabs button:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
 #board-tabs .count { font: 11px/16px var(--mono); background: var(--ink); color: var(--bg); padding: 0 5px; }
 #board-tabs .add { color: var(--ink-3); font-size: 16px; }
+/* hide: the bar folds into a hairline with a small handle in the middle; the handle shows the other boards' unread */
+#board-tabs .hide { margin-left: auto; border-right: 0; border-left: 1px solid var(--rule); color: var(--ink-3); font-size: 12px; }
+#board-tabs .reveal { display: none; }
+body.tabs-hidden #board-tabs { height: 5px; overflow: visible; position: relative; z-index: 7; }
+body.tabs-hidden #board-tabs > button:not(.reveal) { display: none; }
+body.tabs-hidden #board-tabs .reveal { display: flex; position: absolute; top: 4px; left: 50%; transform: translateX(-50%); height: 20px; padding: 0 10px; gap: 6px;
+  font-size: 11px; background: var(--panel); color: var(--ink-2); border: 1px solid var(--rule-2); border-top: 0; border-radius: 0 0 5px 5px; box-shadow: 0 2px 4px rgba(0,0,0,.06); }
+body.tabs-hidden #board-tabs .reveal .count { font-size: 10px; line-height: 14px; }
+/* each theme's own tab look */
+[data-theme="swiss"] #board-tabs button { font-size: 12px; }
+[data-theme="ledger"] #board-tabs button { font: 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; }
+[data-theme="terminal"] #board-tabs { background: var(--bg); }
+[data-theme="terminal"] #board-tabs button.on { background: none; color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); }
+[data-theme="terminal"] #board-tabs button.on::before { content: ">"; color: var(--ink-3); }
+[data-theme="terminal"] #board-tabs .count { background: none; color: var(--accent); padding: 0; }
+[data-theme="terminal"] #board-tabs .count::before { content: "["; } [data-theme="terminal"] #board-tabs .count::after { content: "]"; }
+[data-theme="messenger"] #board-tabs { height: 40px; padding: 5px 8px; gap: 4px; border-bottom-color: var(--rule); }
+[data-theme="messenger"] #board-tabs button { border: 0; border-radius: 999px; padding: 0 14px; }
+[data-theme="messenger"] #board-tabs button.on { background: var(--accent); color: var(--on-accent); box-shadow: none; }
+[data-theme="messenger"] #board-tabs button.on .count { background: var(--on-accent); color: var(--accent); }
+[data-theme="messenger"] #board-tabs .count { border-radius: 999px; background: var(--accent); }
+[data-theme="messenger"] #board-tabs .hide { border-left: 0; }
+[data-theme="paper"] #board-tabs button { font-family: var(--serif); font-size: 15px; }
+[data-theme="paper"] #board-tabs button.on { box-shadow: inset 0 -2px 0 var(--accent); }
+[data-theme="paper"] #board-tabs .count { background: var(--accent); color: var(--on-accent); font-family: var(--mono); }
+[data-theme="grid"] #board-tabs { border-bottom: 2px solid var(--ink); }
+[data-theme="grid"] #board-tabs button { border-right-color: var(--ink); }
+[data-theme="grid"] #board-tabs button.on { background: var(--ink); color: var(--bg); box-shadow: none; }
+[data-theme="grid"] #board-tabs button.on .count { background: var(--accent); color: var(--on-accent); }
+[data-theme="ruled"] #board-tabs { background: var(--bg); border-bottom: 2px solid var(--ink); }
+[data-theme="ruled"] #board-tabs button { border-right: 0; }
+[data-theme="ruled"] #board-tabs button.on { background: none; box-shadow: inset 0 -3px 0 var(--accent); }
+[data-theme="ruled"] #board-tabs .count { background: var(--accent); color: var(--on-accent); }
+[data-theme="cards"] #board-tabs { background: var(--ground); border-bottom: 0; height: 40px; padding: 8px 8px 0; gap: 6px; }
+[data-theme="cards"] #board-tabs button { border: 1px solid transparent; border-bottom: 0; border-radius: 5px 5px 0 0; }
+[data-theme="cards"] #board-tabs button.on { background: var(--card); border-color: var(--line); box-shadow: var(--sh1); }
+[data-theme="cards"] #board-tabs .count { border-radius: 3px; }
+[data-theme="cards"] #board-tabs .hide { border-left: 0; }
+:root[data-theme="cards"] body.tabs-hidden #board-tabs { height: 5px; padding: 0; }
+:root[data-theme="messenger"] body.tabs-hidden #board-tabs { height: 5px; padding: 0; }
+
 #board-frames { flex: 1; min-height: 0; position: relative; }
 #board-frames iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--bg); }
 .boards-add { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
@@ -4511,13 +4552,19 @@ function renderBoardTabs() {
   const list = boardList();
   document.body.classList.toggle("with-tabs", list.length > 0);
   $("board-tabs").classList.toggle("hidden", !list.length);
+  document.body.classList.toggle("tabs-hidden", list.length > 0 && store.get("tabs-hidden") === "1");
   if (!list.length) { if (activeBoard) showBoard(""); $("board-frames").classList.add("hidden"); return; }
   if (activeBoard && !list.some((b) => boardOrigin(b.url) === activeBoard)) return showBoard("");
   const badge = (n) => (n ? `<span class="count">${n > 99 ? "99+" : n}</span>` : "");
+  // the handle of a hidden bar names the board you're on and counts the unread on the others
+  const here = activeBoard ? (list.find((b) => boardOrigin(b.url) === activeBoard)?.label || "") : baseTitle;
+  const others = (activeBoard ? ownUnread : 0) + list.reduce((n, b) => n + (boardOrigin(b.url) === activeBoard ? 0 : boardUnread.get(boardOrigin(b.url)) || 0), 0);
   $("board-tabs").innerHTML = `<button type="button" data-board="" class="${activeBoard ? "" : "on"}">${esc(baseTitle)}${badge(ownUnread)}</button>` +
     list.map((b) => { const o = boardOrigin(b.url);
       return `<button type="button" data-board="${esc(o)}" class="${activeBoard === o ? "on" : ""}" title="${esc(b.url)}">${esc(b.label)}${badge(boardUnread.get(o) || 0)}</button>`; }).join("") +
-    `<button type="button" class="add" data-board-add title="Add a board" aria-label="Add a board">+</button>`;
+    `<button type="button" class="add" data-board-add title="Add a board" aria-label="Add a board">+</button>` +
+    `<button type="button" class="hide" data-tabs-hide title="Hide the board tabs" aria-label="Hide the board tabs">⌃</button>` +
+    `<button type="button" class="reveal" data-tabs-show aria-label="Show the board tabs${others ? `, ${others} unread on other boards` : ""}">${esc(here)}${badge(others)} <span aria-hidden="true">⌄</span></button>`;
 }
 function tellFrames() {
   for (const [o, f] of boardFrames) f.contentWindow?.postMessage({ type: "msgboard:active", active: o === activeBoard }, o);
@@ -4540,6 +4587,9 @@ function showBoard(origin) {
   tellFrames(); renderBoardTabs();
 }
 $("board-tabs").addEventListener("click", (e) => {
+  if (e.target.closest("[data-tabs-hide], [data-tabs-show]")) {
+    store.set("tabs-hidden", e.target.closest("[data-tabs-hide]") ? "1" : "0"); renderBoardTabs(); return;
+  }
   const b = e.target.closest("[data-board], [data-board-add]"); if (!b) return;
   if (b.hasAttribute("data-board-add")) { showBoard(""); openSettings(); return; }
   showBoard(b.dataset.board);
