@@ -1,5 +1,5 @@
 {
-  "source_head": "67665bb698511aea047fb56f4ff51fe175eb4d99",
+  "source_head": "0226323e8676511625d3133e1d49ea3af88128a1",
   "current_request": 8646,
   "block_minimum": 4,
   "visible": "first and last reply; all shorter blocks",
@@ -22,7 +22,18 @@
     "colors": "black and white",
     "clearance_mm": 7.8
   },
-  "full_suite": "see final PR validation; old distinct-only run is not evidence for this head",
+  "full_suite": {
+    "runtime": "67665bb",
+    "passed": 309,
+    "failed": 1,
+    "live_excluded": 1,
+    "seconds": 413.76,
+    "failure": "DM label geometry measured before visibility",
+    "resolution": "one test visibility wait; geometry assertions unchanged",
+    "replay_passed": 1,
+    "replay_seconds": 5.0,
+    "base_replays": "three isolated passes"
+  },
   "merged": false,
   "deployed": false
 }
