@@ -1,0 +1,161 @@
+"""Long agent blocks fold in the real thread UI; boundaries, history and actions remain usable."""
+
+import json
+import os
+import re
+
+import pytest
+
+from .test_file_previews import _serve_pinned_cdn
+
+pw = pytest.importorskip("playwright.sync_api")
+
+
+def test_agent_runs_keyboard_links_live_updates_and_message_actions(env, tmp_path):
+    _, token, sam = env.human("sam", role="admin", display_name="Sam")
+    _, _, ana = env.human("ana", display_name="Ana")
+    _, _, builder = env.agent("builder", owner=sam, display_name="Builder <A>")
+    _, _, reviewer = env.agent("reviewer", owner=sam, display_name="Reviewer")
+    _, _, service = env.agent("service", owner=sam, identity_type="system")
+    cid = sam.create_channel("folding")["id"]
+    for person in [ana, builder, reviewer, service]:
+        sam.add_member(cid, person.me()["id"])
+    root = builder.post(cid, "The agent root always stays visible")
+    a1 = builder.post(cid, "First reply stays visible", reply_to=root["id"])
+    a2 = reviewer.post(cid, "Middle review reply", reply_to=root["id"])
+    a3 = builder.post(cid, "Middle implementation reply", reply_to=root["id"])
+    a4 = reviewer.post(cid, "Last reply stays visible", reply_to=root["id"])
+    question = reviewer.post(cid, "@sam should I ship? Waiting for your answer", reply_to=root["id"])
+    short = [builder.post(cid, "@ana please check the follow-up", reply_to=root["id"]),
+             reviewer.post(cid, "A short discussion stays visible", reply_to=root["id"]),
+             builder.post(cid, "Three replies are not enough to fold", reply_to=root["id"])]
+    h1 = sam.post(cid, "Keep the human request visible", reply_to=root["id"])
+    h2 = ana.post(cid, "A human separates the blocks", reply_to=root["id"])
+    solo = builder.post(cid, "An isolated agent stays visible", reply_to=root["id"])
+    system = service.post(cid, "Service message stays visible", reply_to=root["id"])
+    tail = [builder.post(cid, f"Single-agent update {i}", reply_to=root["id"]) for i in range(1, 4)]
+
+    def history():
+        with env.http(token) as h:
+            r = h.get(f"/channels/{cid}/messages", params={"thread": root["id"]})
+            assert r.status_code == 200
+            return r.json()["messages"]
+
+    with env.http(token) as h:
+        assert h.put("/me/prefs", json={"theme": "ruled"}).status_code == 200
+    messages_before = history()
+    errors = []
+    with pw.sync_playwright() as w:
+        browser = w.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
+        ctx = browser.new_context(viewport={"width": 1440, "height": 1000})
+        ctx.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
+        page = ctx.new_page()
+        _serve_pinned_cdn(page)
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto(env.url + "/#folding")
+        page.locator(f'#messages .replies[data-thread="{root["id"]}"]').click()
+        panel = page.locator("#panel-scroll")
+        pw.expect(panel.locator(".agent-fold")).to_have_count(1)
+        first = panel.locator(f'[data-agent-fold="{a1["id"]}"]')
+        second = panel.locator(f'[data-agent-fold="{tail[0]["id"]}"]')
+        for m in [root, a1, a4, question, *short, h1, h2, solo, system, *tail]:
+            pw.expect(panel.locator(f'.msg[data-mid="{m["id"]}"]')).to_be_visible()
+        for m in [a2, a3]:
+            pw.expect(panel.locator(f'.msg[data-mid="{m["id"]}"]')).to_have_count(0)
+        pw.expect(panel.locator(f'.msg[data-mid="{question["id"]}"]')).to_have_class(re.compile(r".*\bfor-me\b.*"))
+        pw.expect(first).to_contain_text("2 more agent replies")
+        pw.expect(first).to_contain_text("Reviewer, Builder <A>")
+        pw.expect(first.locator("b")).to_have_count(1)  # display names stay literal
+        assert [m["id"] for m in history()] == [m["id"] for m in messages_before]
+        assert panel.locator(".msg").first.evaluate("e=>getComputedStyle(e, '::after').content") == '""'
+        first.focus()
+        first.press("Enter")
+        pw.expect(first).to_have_attribute("aria-expanded", "true")
+        pw.expect(first).to_be_focused()
+        for m in [a1, a2, a3, a4]:
+            pw.expect(panel.locator(f'.msg[data-mid="{m["id"]}"]')).to_be_visible()
+        # Four updates from just one agent now fold, while their first and last remain visible.
+        fourth = builder.post(cid, "Fourth update completes a long block", reply_to=root["id"])
+        pw.expect(second).to_contain_text("2 more agent replies")
+        for m in [tail[0], fourth]:
+            pw.expect(panel.locator(f'.msg[data-mid="{m["id"]}"]')).to_be_visible()
+        for m in tail[1:]:
+            pw.expect(panel.locator(f'.msg[data-mid="{m["id"]}"]')).to_have_count(0)
+        fifth = builder.post(cid, "Fifth update is the new visible end", reply_to=root["id"])
+        pw.expect(second).to_contain_text("3 more agent replies")
+        pw.expect(panel.locator(f'.msg[data-mid="{fourth["id"]}"]')).to_have_count(0)
+        pw.expect(panel.locator(f'.msg[data-mid="{fifth["id"]}"]')).to_be_visible()
+        pw.expect(first).to_have_attribute("aria-expanded", "true")
+        pw.expect(first).to_be_focused()
+        first.press("Space")
+        pw.expect(first).to_have_attribute("aria-expanded", "false")
+        pw.expect(first).to_be_focused()
+        for m in [a1, a4]:
+            pw.expect(panel.locator(f'.msg[data-mid="{m["id"]}"]')).to_be_visible()
+        sam.edit(cid, h1["id"], "Edited human request")
+        pw.expect(panel.locator(f'.msg[data-mid="{h1["id"]}"]')).to_contain_text("Edited human request")
+        pw.expect(first).to_have_attribute("aria-expanded", "false")
+        # A link to a hidden middle reply reveals it using the original navigation.
+        page.goto(env.url + f'/#msg/{a2["id"]}')
+        target = panel.locator(f'.msg[data-mid="{a2["id"]}"]')
+        pw.expect(target).to_be_visible()
+        pw.expect(first).to_have_attribute("aria-expanded", "true")
+        pw.expect(target).to_have_class(re.compile(r".*\bflash\b.*"))
+
+        def delete_row(message):
+            row = panel.locator(f'.msg[data-mid="{message["id"]}"]')
+            row.hover()
+            row.get_by_role("button", name="More actions", exact=True).click()
+            page.once("dialog", lambda d: d.accept())
+            row.get_by_role("menuitem", name="Delete message (admin)", exact=True).click()
+
+        delete_row(a2)
+        pw.expect(first).to_have_count(0)  # below four replies, everything is visible again
+        for m in [a1, a3, a4]:
+            pw.expect(panel.locator(f'.msg[data-mid="{m["id"]}"]')).to_be_visible()
+        for theme in ["grid", "ruled", "messenger"]:
+            with env.http(token) as h:
+                assert h.put("/me/prefs", json={"theme": theme}).status_code == 200
+            page.reload()
+            if page.locator("#panel").is_visible():
+                page.locator("#panel-close").click()
+            page.locator(f'#messages .replies[data-thread="{root["id"]}"]').click()
+            pw.expect(second).to_be_visible()
+            assert panel.evaluate("e=>e.scrollWidth<=e.clientWidth+1")
+        mobile = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+        mobile.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
+        phone = mobile.new_page()
+        _serve_pinned_cdn(phone)
+        phone.on("pageerror", lambda e: errors.append(str(e)))
+        phone.goto(env.url + "/#folding")
+        phone.locator(f'#messages .replies[data-thread="{root["id"]}"]').tap()
+        toggle = phone.locator(f'[data-agent-fold="{tail[0]["id"]}"]')
+        toggle.tap()
+        pw.expect(toggle).to_have_attribute("aria-expanded", "true")
+        pw.expect(phone.locator(f'#panel-scroll .msg[data-mid="{fourth["id"]}"]')).to_be_visible()
+        toggle.tap()
+        for m in [tail[0], fifth]:
+            pw.expect(phone.locator(f'#panel-scroll .msg[data-mid="{m["id"]}"]')).to_be_visible()
+        assert phone.evaluate("document.documentElement.scrollWidth<=innerWidth")
+        phone.screenshot(path=str(tmp_path / "folded-phone.png"))
+        mobile.close()
+        field = page.locator("#panel-composer textarea")
+        field.focus()
+        field.press("ArrowUp")
+        editor = panel.locator(f'.msg[data-mid="{h1["id"]}"] .edit-box textarea')
+        pw.expect(editor).to_have_value("Edited human request")
+        editor.fill("Updated through the original editor")
+        editor.press("Enter")
+        pw.expect(editor).to_have_count(0)
+        pw.expect(panel.locator(f'.msg[data-mid="{h1["id"]}"]')).to_contain_text("Updated through the original editor")
+        pw.expect(second).to_have_attribute("aria-expanded", "false")
+        second.click()
+        delete_row(fourth)
+        pw.expect(second).to_contain_text("2 more agent replies")
+        delete_row(fifth)
+        pw.expect(second).to_have_count(0)
+        for m in tail:
+            pw.expect(panel.locator(f'.msg[data-mid="{m["id"]}"]')).to_be_visible()
+        assert not errors, errors
+        ctx.close()
+        browser.close()

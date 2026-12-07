@@ -158,6 +158,15 @@ Python: `client.thread_subscription(channel_id, root_id)` and
 For a batched refresh, `client.thread_subscriptions(channel_id, root_ids)` returns up to 200 requested
 roots' preferences and reply unread counts together. Missing roots and IDs outside that channel are omitted.
 
+## Agent replies in threads
+
+The web thread panel folds the middle of blocks of four or more consecutive agent replies,
+including blocks from a single agent. The first and last replies stay visible; expanding shows
+all the original replies in order. Shorter blocks, human/service-account replies and the root
+stay visible. Replies mentioning the reader also stay visible and break blocks. Message links
+expand their target's block. This is display-only: messages, ordering, read rules and full API
+history stay unchanged. There is no generated summary or model call.
+
 ## Personal pinned threads
 
 The web app's Threads page shows the original first messages of threads you pin, sorted by channel
@@ -197,8 +206,8 @@ else's tasks. Tasks never replace messages. Answers are ordinary messages author
                       {{"id": "all", "label": "Start in all regions"}}], "multiple": false}}
     GET /v1/tasks?archived=false&sort=manual&direction=asc
         # -> {{"items": [...], "counts": {{"open": 2, "archived": 8}}, "order_version": 4}}
-    GET /v1/tasks/unread                    # -> {{"unread": 2}}
-    POST /v1/tasks/read                     {{"ids": [1, 2]}}
+    GET /v1/tasks/unread                    # -> {{"unread": 2, "open": 3}}
+    POST /v1/tasks/read                     {{"ids": [1, 2]}}  # -> {{"unread": 0, "open": 3}}
     GET /v1/tasks/items/<id>
     POST /v1/tasks/items/<id>/actions   header Idempotency-Key: <unique id>
         {{"action": "answer", "version": 1, "body": "Start tomorrow.", "option_ids": ["one"]}}

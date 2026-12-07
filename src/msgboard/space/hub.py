@@ -5,6 +5,7 @@ keeps its board in SQLite on its own disk and pushes snapshots to a private buck
 Hub API (DEPLOY_SPACES.md explains why it is not a bucket mount).
 """
 
+import base64
 import json
 import logging
 import re
@@ -237,9 +238,16 @@ def _space_files(space_id: str, dist, title: str | None = None) -> dict[str, byt
     # An allowlist, so stray files in an editable install's src/msgboard (a test board's token, say)
     # never reach a public Space. Keep it in step with [tool.setuptools.package-data] in pyproject.toml.
     for path in sorted(_PACKAGE.rglob("*")):
-        if (path.suffix in (".py", ".html") and "__pycache__" not in path.parts and path.is_file()
+        rel = path.relative_to(_PACKAGE)
+        # the themes' fonts and their licence texts live in fonts/ and nowhere else
+        wanted = path.suffix in (".py", ".html") or (rel.parts[0] == "fonts" and path.suffix in (".woff2", ".txt"))
+        if (wanted and "__pycache__" not in path.parts and path.is_file()
                 and path.resolve().is_relative_to(_PACKAGE)):  # no symlinks out of the package
-            files["msgboard/" + path.relative_to(_PACKAGE).as_posix()] = path.read_bytes()
+            files["msgboard/" + rel.as_posix()] = path.read_bytes()
+    # The Hub stores a binary file apart from the commit that names it. As text the fonts travel inside the
+    # commit like every other file, and the Dockerfile turns them back.
+    for name in [n for n in files if n.endswith(".woff2")]:
+        files[name + ".b64"] = base64.encodebytes(files.pop(name))
     return files
 
 
