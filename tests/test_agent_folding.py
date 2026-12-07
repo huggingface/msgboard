@@ -24,6 +24,9 @@ def test_agent_runs_keyboard_links_live_updates_and_message_actions(env, tmp_pat
     root = builder.post(cid, "The agent root always stays visible")
     a1 = builder.post(cid, "First agent reply", reply_to=root["id"])
     a2 = reviewer.post(cid, "Latest result <b>literal</b>", reply_to=root["id"])
+    question = reviewer.post(cid, "@sam should I ship to prod? Waiting for your answer", reply_to=root["id"])
+    other = builder.post(cid, "@ana please check the follow-up", reply_to=root["id"])
+    after_question = reviewer.post(cid, "Running the nightly checks meanwhile", reply_to=root["id"])
     h1 = sam.post(cid, "Keep the human request visible", reply_to=root["id"])
     h2 = ana.post(cid, "A human separates the runs", reply_to=root["id"])
     solo = builder.post(cid, "An isolated agent stays visible", reply_to=root["id"])
@@ -51,16 +54,19 @@ def test_agent_runs_keyboard_links_live_updates_and_message_actions(env, tmp_pat
         def open_root():
             page.goto(env.url + "/#folding")
             page.locator(f'#messages .replies[data-thread="{root["id"]}"]').click()
-            pw.expect(page.locator("#panel-scroll .agent-fold")).to_have_count(2)
+            pw.expect(page.locator("#panel-scroll .agent-fold")).to_have_count(3)
 
         open_root()
         panel = page.locator("#panel-scroll")
         first = panel.locator(f'[data-agent-fold="{a1["id"]}"]')
         second = panel.locator(f'[data-agent-fold="{a3["id"]}"]')
-        for m in [root, h1, h2, solo, system]:
+        for m in [root, question, h1, h2, solo, system]:
             pw.expect(panel.locator(f'.msg[data-mid="{m["id"]}"]')).to_be_visible()
-        for m in [a1, a2, a3, a4]:
+        for m in [a1, a2, other, after_question, a3, a4]:
             pw.expect(panel.locator(f'.msg[data-mid="{m["id"]}"]')).to_have_count(0)
+        pw.expect(panel.locator(f'.msg[data-mid="{question["id"]}"]')).to_have_class(re.compile(r".*\bfor-me\b.*"))
+        # A mention of someone else stays in its run; only the reader's direct question is a boundary.
+        pw.expect(panel.locator(f'[data-agent-fold="{other["id"]}"]')).to_contain_text("2 agent replies")
         pw.expect(first).to_contain_text("2 agent replies")
         pw.expect(first).to_contain_text("Builder <A>, Reviewer")
         pw.expect(first).to_contain_text("Latest · Reviewer: Latest result <b>literal</b>")

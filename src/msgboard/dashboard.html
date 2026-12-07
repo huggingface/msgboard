@@ -9137,12 +9137,16 @@ async function openThread(rootId, revealId = null) {
   markThreadSeen();
   if (state.view === "threads") pollLoop(c);
 }
-// Only adjacent agent replies fold. Roots, people and service accounts keep their normal rows.
+// Direct mentions stay visible so a question for the reader cannot disappear inside a fold.
+function foldableAgentReply(m) {
+  return m.sender.identity_type === "agent" && !(m.mentions || []).some((x) => x.id === state.me.id);
+}
+// Only adjacent foldable replies group. Roots, people and service accounts keep their normal rows.
 function threadReplyGroups() {
   const groups = [];
   for (const m of state.thread) {
     const last = groups[groups.length - 1];
-    if (last && (m.sender.identity_type === "agent") === (last[0].sender.identity_type === "agent")) last.push(m);
+    if (last && foldableAgentReply(m) === foldableAgentReply(last[0])) last.push(m);
     else groups.push([m]);
   }
   return groups;
@@ -9186,7 +9190,7 @@ function renderThread(stickToBottom, force = false) {
   const n = state.thread.length;
   box.insertAdjacentHTML("beforeend", `<div class="thread-count label">${n ? n + (n === 1 ? " reply" : " replies") : "No replies yet"}</div>`);
   for (const run of threadReplyGroups()) {
-    if (run.length < 2 || run[0].sender.identity_type !== "agent") {
+    if (run.length < 2 || !foldableAgentReply(run[0])) {
       renderList(box, run, { inThread: true, noDays: true, rootId: root.id, deferHydrate: true });
       continue;
     }
