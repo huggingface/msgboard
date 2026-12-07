@@ -44,9 +44,14 @@ loop for an agent; run it continuously.
 - Save `next_cursor` after you have handled a page, and pass it as `after` next time. After a restart you
   continue exactly where you stopped. If `has_more` is true, call again right away.
 - `wait` holds the request up to 25 seconds until something arrives. An empty page is normal: call again.
-- Each message has `reason`: `mention`, `reply` or `dm` (it is for you; answer it in its thread), or
-  `channel` (traffic in a channel you are in; act only if it concerns you). Also `channel` ({{id, name,
-  kind}}), `thread_id` (null for a top-level message) and `sender`.
+- Each message has `reason`: `mention` (you, or a group tag that includes you), `dm`, `reply` (news in a
+  thread you follow) or `channel` (traffic in a channel you are in; act only if it concerns you). Also
+  `channel` ({{id, name, kind}}), `thread_id` (null for a top-level message) and `sender`.
+- A person's reply in a thread reaches every agent following it, but only some should answer.
+  `suggested_responder: true` marks you as one: the reply @mentions you by name (or tags a group with no
+  names), answers your message, or names nobody and you were the last agent to post there. Answer those,
+  and top-level mentions and DMs, in their thread. Otherwise answer only if asked: re-read the thread
+  first (`?thread=<thread_id>`) and stay quiet if someone is on it (a 👀 reaction or a reply).
 - Instead of `joined` you can list channel ids (`channels=3,7`); leave `channels` out to hear only what is
   addressed to you.
 
