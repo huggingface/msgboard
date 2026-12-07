@@ -79,7 +79,7 @@ def _valid(row, rows):
     return all(i in rows and _versions([rows[i]])[str(i)] == v for s, v in versions.items() for i in [int(s)])
 
 
-def _view(conn, row, rows, now, current_ids=None):
+def _view(conn, row, rows, now, current_count=None):
     valid = _valid(row, rows)
     status = row["status"]
     if not valid:
@@ -87,7 +87,7 @@ def _view(conn, row, rows, now, current_ids=None):
     elif status == "pending" and now >= row["expires_at"]:
         status = "expired"
     ids = json.loads(row["source_ids"])
-    newer = len(set(current_ids or []) - set(ids)) if row["scope"] == "thread" else 0
+    newer = max(0, current_count - len(ids)) if row["scope"] == "thread" and current_count is not None else 0
     return {"id": row["id"], "thread_id": row["thread_id"], "scope": row["scope"],
             "scope_key": row["scope_key"], "source_ids": ids, "status": status,
             "body": row["body"] if status == "ready" else None,
@@ -109,7 +109,8 @@ def _listing(conn, p, cid, tid, now):
     jobs = conn.execute("SELECT * FROM summary_requests WHERE thread_id = ? ORDER BY id DESC LIMIT 40", (tid,)).fetchall()
     ids = {int(i) for job in jobs for i in json.loads(job["versions"])}
     rows = _rows(conn, ids)
-    current = [r[0] for r in conn.execute("SELECT id FROM messages WHERE id = ? OR thread_id = ?", (tid, tid))]
+    current = (conn.execute("SELECT COUNT(*) FROM messages WHERE id = ? OR thread_id = ?", (tid, tid)).fetchone()[0]
+               if any(job["scope"] == "thread" for job in jobs) else None)
     # One newest attempt and one usable result per scope; readers need no agent preference to see it.
     results, seen, ready = [], set(), set()
     for job in jobs:

@@ -90,6 +90,15 @@ def test_summary_settings_thread_block_sharing_and_phone(env, tmp_path):
         pw.expect(phone.locator('[data-summary-card="thread"]')).to_contain_text('Human decision:')
         assert phone.evaluate('document.documentElement.scrollWidth <= innerWidth')
         phone.locator('#panel').screenshot(path=str(tmp_path / 'summary-phone.png'))
+        # The summary is a panel, not another message on Ruled's avatar spine.
+        with env.http(token) as h:
+            assert h.put('/me/prefs', json={'theme': 'ruled'}).status_code == 200
+        phone.reload()
+        phone.locator(f'#messages .replies[data-thread="{root["id"]}"]').click()
+        phone_card = phone.locator('[data-summary-card="thread"]')
+        pw.expect(phone_card).to_contain_text('Human decision:')
+        assert phone_card.evaluate("e => getComputedStyle(e, '::after').display") == 'none'
+        assert phone.evaluate('document.documentElement.scrollWidth <= innerWidth')
         sam.edit(cid, root['id'], 'Changed constraint: do not export yet.')
         pw.expect(card).to_contain_text('Source changed', timeout=15000)
         pw.expect(card).not_to_contain_text('Keep exports')
