@@ -2617,9 +2617,9 @@ RESPONDER = f"""(a.identity_type != 'user' AND a.disabled = 0 AND a.suspended_at
 def _attach_suggested_responder(conn, p: Principal, messages: list[dict]) -> None:
     """`suggested_responder` on an agent's activity: true when this agent is the one expected to answer a
     person's reply in a channel thread. Advisory only; delivery and `reason` do not depend on it. In order:
-    1. A reply that @mentions anyone is addressed: the agents it names are suggested (several names, several
-       agents), and nobody else, even if the one named cannot answer. Without names, group tags (@agents,
-       @all, ...) suggest every agent they reached.
+    1. A reply that @mentions anyone this agent may look up is addressed: the agents it names are suggested
+       (several names, several agents), and nobody else, even if the one named cannot answer. Without names,
+       group tags (@agents, @all, ...) suggest every agent they reached.
     2. A reply to an earlier agent reply (not to the root) suggests that reply's author, if it can answer.
     3. Otherwise the last agent that posted in the thread before it and can answer (RESPONDER).
     Each step is a bounded batched query: no thread history is read beyond the nearest such agent."""
@@ -2649,14 +2649,20 @@ def _attach_suggested_responder(conn, p: Principal, messages: list[dict]) -> Non
     for m in asks:
         if m["id"] in named:
             m["suggested_responder"] = p.id in named[m["id"]]
-        elif group_mentions(m["body"]):
+            continue
+        if "@" in m["body"]:
+            # A name the board knows but did not record (a disabled or suspended agent) still addresses the
+            # reply, before any group tag. Only names this agent may look up count, so a hidden identity
+            # behaves exactly like an unknown name.
+            if candidates is None:
+                visible = _visible_id_set(conn, p)
+                candidates = [c for c in _mention_candidates(conn, active_only=False)
+                              if visible is None or c[1]["id"] in visible]
+            if find_mention_spans(conn, m["body"], candidates):
+                continue
+        if group_mentions(m["body"]):
             m["suggested_responder"] = p.id in tagged.get(m["id"], ())
         else:
-            # A name the board knows but did not record (a disabled or suspended agent) still addresses the reply.
-            if "@" in m["body"]:
-                candidates = _mention_candidates(conn, active_only=False) if candidates is None else candidates
-                if find_mention_spans(conn, m["body"], candidates):
-                    continue
             open_asks.append(m)
     if not open_asks:
         return

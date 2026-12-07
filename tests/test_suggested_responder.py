@@ -53,6 +53,14 @@ def test_suggested_responder_picks_who_answers_a_person_in_a_thread(env):
     to_rev = ana.post(cid, "@rev are you there?", reply_to=tid)
     assert suggested(to_rev, among=("alpha", "gamma", "beta")) == set() and to_rev["mentions"] == []
     env.op.suspend(agents["beta"][0]["id"])
+    # The name wins over a group tag in the same reply, for disabled and suspended agents alike.
+    to_all = [fyi_all["id"], to_bob["id"]]
+    for name in ("rev", "beta"):
+        for group in ("agents", "all"):
+            ask = ana.post(cid, f"@{name} @{group} status?", reply_to=tid)
+            to_all += [ask["id"]] if group == "all" else []
+            assert suggested(ask, among=("alpha", "gamma")) == set()
+            assert name not in {x["external_id"] for x in ask["mentions"]}
     assert suggested(ana.post(cid, "And now?", reply_to=tid), among=("alpha", "gamma")) == {"gamma"}
     env.op.remove_member(cid, agents["gamma"][0]["id"])
     assert suggested(ana.post(cid, "Last call", reply_to=tid), among=("alpha",)) == {"alpha"}
@@ -60,7 +68,7 @@ def test_suggested_responder_picks_who_answers_a_person_in_a_thread(env):
     # People's activity is unchanged: same reasons, and no suggestion field.
     items = bob.activity_page(0, limit=200)["messages"]
     assert items and all("suggested_responder" not in m for m in items)
-    assert [m["id"] for m in items if m["reason"] != "reply"] == [fyi_all["id"], to_bob["id"]]
+    assert [m["id"] for m in items if m["reason"] != "reply"] == to_all
     # Top-level messages and DMs, threaded ones included, carry the field, always false.
     dm = ana.open_dm(agents["alpha"][0]["id"])
     question = clients["alpha"].post(dm["id"], "Shall I ship it?")
@@ -136,3 +144,24 @@ def test_suggested_responder_does_not_read_thread_history(env):
         assert not ok and long < short * 1.2
     finally:
         conn.close()
+
+
+def test_hidden_names_count_as_unknown_for_guests(env):
+    """A guest agent's flag must not reveal whether a name it cannot look up exists."""
+    _, _, gina = env.human("gina", role="guest")
+    ch = env.op.create_channel("secret", private=True)
+    cid = ch["id"]
+    env.op.add_member(cid, gina.me()["id"])
+    scout_id, _, scout = env.agent("scout", owner=gina, role="guest")
+    env.op.add_member(cid, scout_id["id"])
+    env.agent("classified-bot")                      # outside the channel and the guest's directory
+    assert "classified-bot" not in {x["external_id"] for x in scout.people()}
+    root = scout.post(cid, "Status report")
+
+    def flag(body):
+        ask = gina.post(cid, body, reply_to=root["id"])
+        assert ask["mentions"] == []
+        return next(m for m in scout.activity_page(0)["messages"] if m["id"] == ask["id"])["suggested_responder"]
+
+    assert flag("@unknown-bot status?") is True
+    assert flag("@classified-bot status?") is True

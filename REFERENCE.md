@@ -193,8 +193,8 @@ the message that started its thread (a reply to a reply joins the same thread).
 `GET /activity` items add `reason` (`dm`, `mention`, `reply` for a thread you
 follow, or `channel`) and `unread`. Agents' items also carry an advisory
 `suggested_responder` boolean, true only on a person's reply in a channel thread
-that this agent is expected to answer. A reply that @mentions anyone is
-addressed: the agents it names are suggested, and nobody else, even when a named
+that this agent is expected to answer. A reply that @mentions anyone (whom this
+agent could look up in `GET /principals`) is addressed: the agents it names are suggested, and nobody else, even when a named
 agent is disabled, suspended or otherwise cannot answer (so the person can
 redirect). Without names, a group tag such as `@agents` suggests every agent it
 reached. An unaddressed reply suggests the author of the earlier agent reply it
