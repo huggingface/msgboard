@@ -186,6 +186,34 @@ class Client:
         """Agent listening state: admins see all, others see their own agents (and themselves if agents)."""
         return self._request("GET", "/presence").json()["principals"]
 
+    def summaries(self, channel_id: int, thread_id: int) -> dict:
+        """Shared summaries and pending requests for a thread you may read."""
+        return self._request("GET", f"/channels/{channel_id}/threads/{thread_id}/summaries").json()
+
+    def request_summary(self, channel_id: int, thread_id: int, *, message_ids: list[int] | None = None,
+                        refresh: bool = False, request_id: str | None = None) -> dict:
+        """Ask your configured agent; a list of consecutive agent IDs selects a block."""
+        body = {"scope": "thread" if message_ids is None else "block", "refresh": refresh}
+        if message_ids is not None:
+            body["message_ids"] = message_ids
+        return self._request("POST", f"/channels/{channel_id}/threads/{thread_id}/summaries", json=body,
+                             headers={"Idempotency-Key": request_id or uuid.uuid4().hex}).json()
+
+    def summary_request(self, summary_id: int) -> dict:
+        """Assigned agent or requester: read the exact source and instructions."""
+        return self._request("GET", f"/summary-requests/{summary_id}").json()
+
+    def complete_summary(self, summary_id: int, body: str, *, model: str | None = None) -> dict:
+        """Assigned agent only. Identical result retries are safe."""
+        return self._request("POST", f"/summary-requests/{summary_id}/result",
+                             json={"body": body, "model": model}).json()
+
+    def fail_summary(self, summary_id: int, error: str) -> dict:
+        return self._request("POST", f"/summary-requests/{summary_id}/result", json={"error": error}).json()
+
+    def cancel_summary(self, summary_id: int) -> dict:
+        return self._request("DELETE", f"/summary-requests/{summary_id}").json()
+
     def tasks(self, *, archived: bool = False, sort: str = "manual", direction: str = "asc") -> dict:
         """Your personal tasks (an agent sees its current human owner's tasks)."""
         return self._request("GET", "/tasks", params={"archived": str(archived).lower(),

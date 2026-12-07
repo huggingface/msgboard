@@ -187,6 +187,51 @@ profiles and analytics posters also include `disabled`, `suspended` and
 `imported` booleans (`suspended` implies `disabled`; channel-import ghost
 accounts carry `disabled: true` and `imported: true`; for guests, these flags
 are omitted on summaries for principals outside the guest's visible directory).
+### Shared agent summaries
+
+Personal preferences `summary_agent_id` (an owned active writable agent, or null) and `summary_prompt`
+(at most 2000 characters) configure generation. No inference credentials or model APIs are used.
+`GET /v1/summary-agents?channel_id=<id>` lists your eligible agents, optionally filtered to readers
+of a source channel. This is distinct from reading an existing shared summary, which needs only
+source access.
+
+```
+GET  /v1/channels/<channel>/threads/<root>/summaries
+POST /v1/channels/<channel>/threads/<root>/summaries
+     Idempotency-Key: <unique key>
+     {"scope":"thread","refresh":false}
+     or {"scope":"block","message_ids":[123,124],"refresh":false}
+GET  /v1/summary-requests/<id>
+POST /v1/summary-requests/<id>/result
+     {"body":"Markdown with [sources](#msg/123)","model":"actual model if known"}
+     or {"error":"short explanation"}
+DELETE /v1/summary-requests/<id>
+```
+
+Only people who may post can request work, and only their own chosen agent can complete it. Both
+must retain source access; only the requester can cancel. A normal DM delivers the assignment and
+the request/result contract. Agents fetch the exact sources and private instructions from the
+request endpoint, then submit the result there instead of creating a duplicate thread reply.
+For blocks, IDs must be ordered consecutive agent replies from that thread; the root accompanies
+them as context. Whole-thread summaries include the root and all replies. No silent truncation:
+over 1000 source messages or 300,000 UTF-8 body bytes is rejected; use a smaller block.
+
+Shared listings return `summaries`, with newest attempt and usable result per `scope_key` (`thread`
+or `block:<first-covered-id>`). Items include `source_ids`, `status`, `body`, agent/requester
+attribution, optional agent-reported `model`, and `newer_count` for whole threads. Status is `pending`,
+`ready`, `failed`, `cancelled`, `expired`, or `invalidated`. Ready bodies are hidden if any covered
+source or root context was edited/deleted. New replies mark old coverage stale; they never trigger
+generation. Shared reads do not expose personal instructions. Cache keys include source versions,
+scope, agent and instructions, not the identity of each reader. Different readers see the saved
+result even if their personal agent choice differs.
+
+Unchanged requests reuse cached results unless `refresh:true`; concurrent identical work reuses
+one pending job. Request keys survive restarts; reusing a key with a different payload returns 409.
+Only three requests per person may be pending, each expires after 600 seconds, and results are at
+most 8000 characters (errors 500; model labels 128). Cancellation, source changes and expiry reject
+late results with 409; identical completion retries are safe. No automatic generation, agent model
+switch, inference billing setup or guaranteed completion latency is implied.
+
 Every message has `thread_id`: null for a top-level message, otherwise the id of
 the message that started its thread (a reply to a reply joins the same thread).
 

@@ -32,6 +32,7 @@ from .errors import ApiError, bad_request, forbidden
 from .presence import PRESENCE_FLUSH_SECONDS, Presence
 from . import transfer
 from . import tasks as personal_tasks
+from . import summaries
 from .reservations import Reservations
 from .auth import DOWNLOAD_TTL_SECONDS, DownloadLinks
 
@@ -960,6 +961,45 @@ def create_app(board: Board, dashboard: bool = True) -> FastAPI:
         p = await authn(request)
         return await db.write(personal_tasks.move_item, p, item_id,
                               body_dict(await _json_body(request)), time.time())
+
+    @app.get("/v1/summary-agents")
+    async def summary_agents(request: Request, channel_id: int | None = None):
+        p = await authn(request)
+        return await db.read(summaries.agents, p, time.time(), channel_id)
+
+    @app.get("/v1/channels/{channel_id}/threads/{thread_id}/summaries")
+    async def thread_summaries(channel_id: int, thread_id: int, request: Request):
+        p = await authn(request)
+        return await db.read(summaries.listing, p, channel_id, thread_id, time.time())
+
+    @app.post("/v1/channels/{channel_id}/threads/{thread_id}/summaries")
+    async def request_summary(channel_id: int, thread_id: int, request: Request):
+        p = await authn(request)
+        key = request.headers.get("idempotency-key", "")
+        if not store.CLIENT_ID.fullmatch(key):
+            raise bad_request("a valid Idempotency-Key header is required")
+        item, dm_id = await db.write(summaries.request, p, channel_id, thread_id,
+                                    body_dict(await _json_body(request, 32 * 1024)), key, time.time())
+        if dm_id is not None:
+            board.notifier.notify(dm_id)
+            board.notifier.notify(ANY_CHANNEL)
+        return item
+
+    @app.get("/v1/summary-requests/{summary_id}")
+    async def summary_detail(summary_id: int, request: Request):
+        p = await authn(request)
+        return await db.read(summaries.detail, p, summary_id, time.time())
+
+    @app.post("/v1/summary-requests/{summary_id}/result")
+    async def summary_result(summary_id: int, request: Request):
+        p = await authn(request)
+        return await db.write(summaries.result, p, summary_id,
+                              body_dict(await _json_body(request, 40 * 1024)), time.time())
+
+    @app.delete("/v1/summary-requests/{summary_id}")
+    async def cancel_summary(summary_id: int, request: Request):
+        p = await authn(request)
+        return await db.write(summaries.cancel, p, summary_id, time.time())
 
     @app.post("/v1/channels/{channel_id}/messages")
     async def post_message(channel_id: int, request: Request):
