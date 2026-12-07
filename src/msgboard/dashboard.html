@@ -91,13 +91,16 @@ body.board-remote #app { display: none !important; }
 /* hide: one toggle at the start of the bar, above the sidebar. Hidden, the bar folds into a hairline and the same
    corner keeps a small handle that names the board you're on and counts the other boards' unread */
 #board-tabs .hide { color: var(--ink-3); padding: 0 11px; }
-#board-tabs .hide:hover, #board-tabs .reveal:hover { color: var(--ink); }
-#board-tabs .boards-ico { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linejoin: round; flex: none; }
-#board-tabs .reveal { display: none; }
-body.tabs-hidden #board-tabs { height: 17px; overflow: visible; }
-body.tabs-hidden #board-tabs > button:not(.reveal) { display: none; }
-body.tabs-hidden #board-tabs .reveal { display: flex; height: 100%; padding: 0 10px; gap: 6px; border: 0; font-size: 10.5px; color: var(--ink-3); }
-body.tabs-hidden #board-tabs .reveal .count { font-size: 9.5px; line-height: 13px; }
+#board-tabs .hide:hover { color: var(--ink); }
+.boards-ico { width: 15px; height: 15px; fill: currentColor; flex: none; display: block; }
+/* hidden: no bar at all; the same key sits in the sidebar's top corner (each board draws its own), with ⌄ to open */
+aside .brand .tabs-reveal { display: none; }
+body.tabs-hidden #board-tabs { display: none; }
+body.tabs-hidden aside .brand .tabs-reveal { display: flex; align-items: center; gap: 3px; flex: none; margin: 0 9px 0 -4px; padding: 4px; border: 0; background: none; color: var(--ink-3); cursor: pointer; }
+body.tabs-hidden aside .brand .tabs-reveal:hover { color: var(--ink); }
+.tabs-reveal .chev { width: 9px; height: 9px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+.tabs-reveal .count { font: 10px/14px var(--mono); background: var(--ink); color: var(--bg); padding: 0 4px; margin-left: 1px; }
+.brand .tabs-reveal + b { margin-right: auto; }
 /* each theme's own tab look */
 [data-theme="swiss"] #board-tabs button { font-size: 12px; }
 [data-theme="ledger"] #board-tabs button { font: 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; }
@@ -135,9 +138,12 @@ body.tabs-hidden #board-tabs .reveal .count { font-size: 9.5px; line-height: 13p
 [data-theme="cards"] #board-tabs > button { box-shadow: var(--sh1); }
 [data-theme="cards"] #board-tabs > button.on { box-shadow: none; }
 /* hidden: only the boards key stays, as a one-segment card */
-:root[data-theme="cards"] body.tabs-hidden #board-tabs { height: 36px; padding: 8px 10px 0; }
-:root[data-theme="cards"] body.tabs-hidden #board-tabs .reveal { height: 26px; padding: 0 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--card); box-shadow: var(--sh1); font-size: 11.5px; color: var(--ink-2); }
-:root[data-theme="messenger"] body.tabs-hidden #board-tabs { height: 17px; padding: 0; }
+[data-theme="cards"] .tabs-reveal .count, [data-theme="messenger"] .tabs-reveal .count { border-radius: 7px; }
+[data-theme="terminal"] .tabs-reveal .count { background: none; color: var(--accent); padding: 0; }
+/* Grid's sidebar header is a black block: the key takes its ink */
+[data-theme="grid"] body.tabs-hidden aside .brand .tabs-reveal { color: var(--grid-brand-ink); opacity: .75; }
+[data-theme="grid"] body.tabs-hidden aside .brand .tabs-reveal:hover { opacity: 1; }
+[data-theme="grid"] .tabs-reveal .count { background: var(--grid-brand-ink); color: var(--grid-brand-bg); }
 
 #board-frames { flex: 1; min-height: 0; position: relative; }
 #board-frames iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--bg); }
@@ -4558,26 +4564,41 @@ function reportUnread(total) {
   if (EMBED_PARENT && total !== lastReported) { lastReported = total; window.parent.postMessage({ type: "msgboard:unread", count: total }, EMBED_PARENT); }
   if (!EMBED_PARENT && boardList().length) renderBoardTabs();
 }
+// the boards key: the favicon (a white speech bubble on a dark square) with a second square behind it
+const BOARDS_ICO = `<svg class="boards-ico" viewBox="0 0 20 20" aria-hidden="true"><path opacity=".45" d="M6 0h14v14h-5V5H6z"/>` +
+  `<path fill-rule="evenodd" d="M0 6h14v14H0zM1.75 8.6h10.5v6.6H6.1l-2.4 2.4v-2.4H1.75z"/><path d="M3.5 10.4h7v1.1h-7zM3.5 12.3h4.4v1.1H3.5z"/></svg>`;
+// hidden tabs: the key with ⌄ in this board's own sidebar corner, with the unread waiting on the other boards
+function paintTabsReveal(hidden, others) {
+  document.body.classList.toggle("tabs-hidden", hidden);
+  const brand = document.querySelector("aside .brand"); if (!brand) return;
+  let b = brand.querySelector(".tabs-reveal");
+  if (!b) {
+    b = document.createElement("button"); b.type = "button"; b.className = "tabs-reveal"; b.title = "Show the board tabs";
+    b.onclick = () => (EMBED_PARENT ? window.parent.postMessage({ type: "msgboard:show-tabs" }, EMBED_PARENT) : setTabsHidden(false));
+    brand.prepend(b);
+  }
+  b.setAttribute("aria-label", `Show the board tabs${others ? `, ${others} unread on other boards` : ""}`);
+  b.innerHTML = BOARDS_ICO + `<svg class="chev" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5l3 3 3-3"/></svg>` + (others ? `<span class="count">${others > 99 ? "99+" : others}</span>` : "");
+}
+function setTabsHidden(hidden) { store.set("tabs-hidden", hidden ? "1" : "0"); renderBoardTabs(); }
 function renderBoardTabs() {
   const list = boardList();
   document.body.classList.toggle("with-tabs", list.length > 0);
   $("board-tabs").classList.toggle("hidden", !list.length);
-  document.body.classList.toggle("tabs-hidden", list.length > 0 && store.get("tabs-hidden") === "1");
-  if (!list.length) { if (activeBoard) showBoard(""); $("board-frames").classList.add("hidden"); return; }
+  const hidden = list.length > 0 && store.get("tabs-hidden") === "1";
+  if (!list.length) { paintTabsReveal(false, 0); if (activeBoard) showBoard(""); $("board-frames").classList.add("hidden"); return; }
   if (activeBoard && !list.some((b) => boardOrigin(b.url) === activeBoard)) return showBoard("");
   const badge = (n) => (n ? `<span class="count">${n > 99 ? "99+" : n}</span>` : "");
-  // the handle of a hidden bar names the board you're on and counts the unread on the others
-  const here = activeBoard ? (list.find((b) => boardOrigin(b.url) === activeBoard)?.label || "") : baseTitle;
-  const others = (activeBoard ? ownUnread : 0) + list.reduce((n, b) => n + (boardOrigin(b.url) === activeBoard ? 0 : boardUnread.get(boardOrigin(b.url)) || 0), 0);
+  // unread waiting everywhere except on a given board (the host's own board is "")
+  const elsewhere = (origin) => (origin ? ownUnread : 0) + list.reduce((n, b) => n + (boardOrigin(b.url) === origin ? 0 : boardUnread.get(boardOrigin(b.url)) || 0), 0);
+  paintTabsReveal(hidden, elsewhere(""));
+  for (const [o, f] of boardFrames) f.contentWindow?.postMessage({ type: "msgboard:tabs", hidden, others: elsewhere(o) }, o);
   const tab = (origin, label, n, title) => `<button type="button" data-board="${esc(origin)}" class="${activeBoard === origin ? "on" : ""}" title="${esc(title)}" aria-label="${esc(label)}${n ? `, ${n} unread` : ""}">` +
     `<span class="tab-name" aria-hidden="true">${esc(label)}</span>${badge(n)}</button>`;
-  const ico = `<svg class="boards-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 4.5V1.5h9.5v7H11.5"/><path d="M1.5 5.5h9.5v6.5H5.5L3 14.5V12H1.5z"/><path d="M3.8 8h5M3.8 10h3"/></svg>`;
-  // one key (the favicon's speech bubble, stacked: several boards), in one place, both ways: pressed while the tabs show; hidden, it stays with the board you're on and the others' unread
-  $("board-tabs").innerHTML = `<button type="button" class="hide" data-tabs-hide aria-pressed="true" title="Hide the board tabs" aria-label="Hide the board tabs">${ico}</button>` +
+  $("board-tabs").innerHTML = `<button type="button" class="hide" data-tabs-hide aria-pressed="true" title="Hide the board tabs" aria-label="Hide the board tabs">${BOARDS_ICO}</button>` +
     tab("", baseTitle, ownUnread, baseTitle) +
     list.map((b) => { const o = boardOrigin(b.url); return tab(o, b.label, boardUnread.get(o) || 0, `${b.label} · ${b.url}`); }).join("") +
-    `<button type="button" class="add" data-board-add title="Add a board" aria-label="Add a board">+</button>` +
-    `<button type="button" class="reveal" data-tabs-show title="Show the board tabs" aria-pressed="false" aria-label="Show the board tabs${others ? `, ${others} unread on other boards` : ""}">${ico}<span class="tab-name">${esc(here)}</span>${badge(others)}</button>`;
+    `<button type="button" class="add" data-board-add title="Add a board" aria-label="Add a board">+</button>`;
 }
 function tellFrames() {
   for (const [o, f] of boardFrames) f.contentWindow?.postMessage({ type: "msgboard:active", active: o === activeBoard }, o);
@@ -4589,7 +4610,7 @@ function showBoard(origin) {
     const f = document.createElement("iframe"), u = new URL(b.url);
     u.searchParams.set("embed", location.origin);
     f.src = u.href; f.title = b.label; f.setAttribute("allow", "clipboard-write");
-    f.addEventListener("load", tellFrames);
+    f.addEventListener("load", () => { tellFrames(); renderBoardTabs(); });
     boardFrames.set(activeBoard, f); $("board-frames").appendChild(f);
   }
   for (const [o, f] of boardFrames) f.hidden = o !== activeBoard;
@@ -4600,9 +4621,7 @@ function showBoard(origin) {
   tellFrames(); renderBoardTabs();
 }
 $("board-tabs").addEventListener("click", (e) => {
-  if (e.target.closest("[data-tabs-hide], [data-tabs-show]")) {
-    store.set("tabs-hidden", e.target.closest("[data-tabs-hide]") ? "1" : "0"); renderBoardTabs(); return;
-  }
+  if (e.target.closest("[data-tabs-hide]")) return setTabsHidden(true);
   const b = e.target.closest("[data-board], [data-board-add]"); if (!b) return;
   if (b.hasAttribute("data-board-add")) { showBoard(""); openSettings(); return; }
   showBoard(b.dataset.board);
@@ -4614,10 +4633,14 @@ window.addEventListener("message", (e) => {
     if (embedActive) { markSeen(); markThreadSeen(); tasksMarkDmRead(); }
     return;
   }
+  if (EMBED_PARENT && e.source === window.parent && e.origin === EMBED_PARENT && d.type === "msgboard:tabs") {
+    paintTabsReveal(!!d.hidden, Number.isInteger(d.others) && d.others > 0 ? d.others : 0); return;
+  }
   const f = boardFrames.get(e.origin);
   if (f && e.source === f.contentWindow && d.type === "msgboard:unread" && Number.isInteger(d.count) && d.count >= 0) {
     boardUnread.set(e.origin, d.count); renderBoardTabs();
   }
+  if (f && e.source === f.contentWindow && d.type === "msgboard:show-tabs") setTabsHidden(false);
 });
 function renderBoardsPrefs() {
   const list = (state.me.prefs && state.me.prefs.boards) || [];
