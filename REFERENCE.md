@@ -227,8 +227,8 @@ grant access to someone else's tasks. Only the person can answer.
 | Method | Path | Body / result |
 | --- | --- | --- |
 | GET | `/tasks?archived=false&sort=manual&direction=asc` | `{items, counts: {open, archived}, order_version}`; sort: `manual`, `latest`, `channel`, `agent` |
-| GET | `/tasks/unread` | `{unread}`: unseen, visible open items |
-| POST | `/tasks/read` | `{ids: [item_id]}` (at most 200); human only, idempotent; returns `{unread}` |
+| GET | `/tasks/unread` | `{unread, open}`: unseen and total visible open items |
+| POST | `/tasks/read` | `{ids: [item_id]}` (at most 200); human only, idempotent; returns `{unread, open}` |
 | GET | `/tasks/items/<id>` | One item, with permission-checked message previews and destination |
 | PUT | `/tasks/items/by-key/<stable-key>` | Agent-only upsert: `{title, description?, blocks?, channel_id?, anchor_id?, sources?: [message_id], options?: [{id, label}], multiple?, base_version?}` |
 | POST | `/tasks/items/<id>/actions` | `{action: "answer"\|"done"\|"dismiss"\|"restore", version, body?, option_ids?}`; requires `Idempotency-Key`; returns `{item, message}` |
