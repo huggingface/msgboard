@@ -103,6 +103,41 @@ def test_blocks_cancellation_failure_and_source_access(env):
     assert e.value.status == 404
 
 
+def test_invalidated_pending_requests_release_capacity(env):
+    _, token, sam = env.human('sam')
+    aid, _, agent = env.agent('summarizer', owner=sam)
+    cid = sam.create_channel('edited-summaries')['id']
+    root = sam.post(cid, 'Initial request')
+    configure(env, token, aid['id'])
+    invalidated = []
+    for n in range(3):
+        invalidated.append(sam.request_summary(cid, root['id']))
+        sam.edit(cid, root['id'], f'Updated request {n}')
+        assert sam.summaries(cid, root['id'])['summaries'][0]['status'] == 'invalidated'
+    # Three edited-away attempts must not block the fourth, without waiting ten minutes.
+    current = sam.request_summary(cid, root['id'])
+    for job in invalidated:
+        with pytest.raises(BoardError) as e:
+            agent.complete_summary(job['id'], 'Obsolete result')
+        assert e.value.status == 409
+        assert agent.summary_request(job['id'])['messages'] == []
+    # Still-valid pending work continues to count, including requests in other threads.
+    extra = [sam.post(cid, f'Other question {n}') for n in range(3)]
+    more = [sam.request_summary(cid, m['id']) for m in extra[:2]]
+    with pytest.raises(BoardError) as e:
+        sam.request_summary(cid, extra[2]['id'])
+    assert e.value.status == 429
+    # A covered deletion also frees capacity without cancelling unrelated valid work.
+    reply = agent.post(cid, 'An update', reply_to=extra[2]['id'])
+    sam.cancel_summary(more[1]['id'])
+    deleted_source_job = sam.request_summary(cid, extra[2]['id'])
+    env.op.delete_message(cid, reply['id'])
+    replacement = sam.request_summary(cid, extra[2]['id'])
+    assert replacement['id'] != deleted_source_job['id']
+    assert agent.complete_summary(current['id'], 'Current result')['status'] == 'ready'
+    assert agent.complete_summary(more[0]['id'], 'Other result')['status'] == 'ready'
+
+
 def test_summary_preferences_owner_eligibility_and_restart(env):
     _, token, sam = env.human('sam')
     aid, agent_token, agent = env.agent('summarizer', owner=sam)

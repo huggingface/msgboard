@@ -389,7 +389,8 @@ def update_prefs(conn, p: Principal, changes, now: float) -> dict:
                  "summary_agent_id", "summary_prompt"}
     if not isinstance(changes, dict) or set(changes) - supported:
         raise bad_request("supported preferences: channel_order, channel_groups, show_private, hide_archived, hidden_dms, "
-                          "tab_color, theme, theme_colors, line_limit, appearance, hide_unjoined")
+                          "tab_color, theme, theme_colors, line_limit, appearance, hide_unjoined, "
+                          "summary_agent_id, summary_prompt")
     prefs = get_prefs(conn, p.id)
     if "summary_agent_id" in changes or "summary_prompt" in changes:
         from . import summaries

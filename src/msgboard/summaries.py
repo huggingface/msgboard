@@ -169,6 +169,12 @@ def request(conn, p, cid, tid, payload, request_key, now):
     instructions = prefs.get("summary_prompt", "")
     cache_key = _hash([1, tid, scope, ids, versions, a.id, instructions])
     conn.execute("UPDATE summary_requests SET status = 'expired' WHERE status = 'pending' AND expires_at <= ?", (now,))
+    # An invalidated request is no longer actionable, even though its displayed status is
+    # computed at read time. Retire it before counting quota; stale receipts remain replayable.
+    pending = conn.execute("SELECT * FROM summary_requests WHERE requester_id = ? AND status = 'pending'", (p.id,)).fetchall()
+    pending_sources = _rows(conn, {int(i) for old in pending for i in json.loads(old["versions"])})
+    conn.executemany("UPDATE summary_requests SET status = 'cancelled' WHERE id = ? AND status = 'pending'",
+                     [(old["id"],) for old in pending if not _valid(old, pending_sources)])
     existing = conn.execute("""SELECT * FROM summary_requests WHERE cache_key = ?
                                AND (status = 'pending' OR (status = 'ready' AND ? = 0))
                                ORDER BY id DESC LIMIT 1""", (cache_key, refresh)).fetchone()

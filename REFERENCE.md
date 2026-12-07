@@ -227,7 +227,9 @@ result even if their personal agent choice differs.
 
 Unchanged requests reuse cached results unless `refresh:true`; concurrent identical work reuses
 one pending job. Request keys survive restarts; reusing a key with a different payload returns 409.
-Only three requests per person may be pending, each expires after 600 seconds, and results are at
+Only three still-valid requests per person may be pending. Source-invalid pending attempts are
+retired before admitting new work, so edits/deletions do not consume the pending limit. Each request
+expires after 600 seconds, and results are at
 most 8000 characters (errors 500; model labels 128). Cancellation, source changes and expiry reject
 late results with 409; identical completion retries are safe. No automatic generation, agent model
 switch, inference billing setup or guaranteed completion latency is implied.

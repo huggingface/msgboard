@@ -9279,6 +9279,7 @@ function sharedSummaryHTML(key, currentIds = null) {
 async function refreshThreadSummaries(panel) {
   if (state.panel !== panel || panel?.type !== "thread") return;
   clearTimeout(summaryTimer);
+  if (document.hidden) return;
   const user = state.me.id, read = panel.summaryRead = (panel.summaryRead || 0) + 1;
   try {
     const data = await api("GET", `/channels/${panel.root.channel_id}/threads/${panel.root.id}/summaries`);
@@ -9293,7 +9294,7 @@ async function refreshThreadSummaries(panel) {
   } catch (e) {
     if (state.panel === panel && (e.status === 403 || e.status === 404)) { panel.summaries = []; renderThread(false, true); }
   } finally {
-    if (state.panel === panel && state.me.id === user && panel.summaryRead === read) {
+    if (state.panel === panel && state.me.id === user && panel.summaryRead === read && !document.hidden) {
       clearTimeout(summaryTimer);
       summaryTimer = setTimeout(() => refreshThreadSummaries(panel), panel.summaryDirty ? 1000 : panel.summaries?.some((s) => s.status === "pending") ? 2000 : 10000);
     }
@@ -9356,6 +9357,10 @@ function bindSummaryControls() {
   });
 }
 $("panel-summarize").onclick = () => requestThreadSummary("thread");
+document.addEventListener("visibilitychange", () => {
+  clearTimeout(summaryTimer);
+  if (!document.hidden && state.panel?.type === "thread") refreshThreadSummaries(state.panel);
+});
 
 $("members-open").onclick = () => openMembers();
 
