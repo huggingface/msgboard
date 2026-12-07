@@ -142,7 +142,7 @@ MAX_GUIDELINES = 20_000
 
 
 def get_settings(conn) -> dict:
-    values = dict(conn.execute("SELECT key, value FROM settings WHERE key NOT IN ('reads_since', 'mentions_v2', 'mentions_v3')").fetchall())
+    values = dict(conn.execute("SELECT key, value FROM settings WHERE key NOT IN ('reads_since', 'mentions_v2', 'mentions_v3', 'mentions_v4')").fetchall())
     return {"allow_private_channels": values.get("allow_private_channels", "true") == "true",
             "channel_docs": values.get("channel_docs", "true") == "true",
             "guidelines": values.get("guidelines", ""),
@@ -1976,48 +1976,87 @@ def _mention_candidates(conn, active_only: bool = True) -> list:
 
 
 _mention_markdown = MarkdownIt("commonmark").enable("table")
+_CONTAINERS = re.compile(r"^(?:[ ]*(?:[-*+]|\d{1,9}[.)])[ ]+|[ ]*>[ ]?)*")
+
+
+def _wary(body: str) -> str:
+    """`body` rewritten the way the dashboard's renderer (marked) reads two things CommonMark reads differently:
+    a tab is four spaces wherever it is (so "> \\t@x" and "- \\t@x" are indented code), and the lines after a
+    quoted line, up to a blank line, stay in the quote (so a quoted fence keeps unquoted lines as code)."""
+    out, prefix = [], ""
+    for line in body.replace("\t", "    ").split("\n"):
+        if not line.strip():
+            prefix = ""
+        else:
+            containers = _CONTAINERS.match(line).group(0)
+            quoted = containers[:containers.rfind(">") + 1]
+            if quoted.count(">") < prefix.count(">"):          # a lazy line: give it the quote it continues
+                line = prefix + line[len(quoted):].lstrip(" >")
+            elif quoted:
+                prefix = re.sub(r"[-*+]|\d{1,9}[.)]", lambda m: " " * len(m.group(0)), quoted) + " "
+        out.append(line)
+    return "\n".join(out)
+
+
+def _text_runs(body: str) -> list[str]:
+    """The contiguous runs of text `body` renders to outside code: inline code spans, fenced (``` or ~~~) and
+    indented code blocks are left out, and any markup or line break ends a run, so a name never spans one.
+    Raw HTML stays text, as the dashboard shows it. Unclosed backticks and escaped ones (\\`) stay text."""
+    runs: list[str] = []
+    for t in _mention_markdown.parse(body):
+        if t.type == "html_block":
+            runs.append(t.content)
+        elif t.type == "inline":
+            run = []
+            for c in t.children:
+                if c.type == "text":
+                    run.append(c.content)
+                    continue
+                runs.append("".join(run))
+                run = [c.content] if c.type == "html_inline" else []
+            runs.append("".join(run))
+    return [r for r in runs if "@" in r]
 
 
 @lru_cache(maxsize=256)
-def _prose(body: str) -> str:
-    """`body` as markdown renders it, without code: inline code spans, fenced (``` or ~~~) and indented code
-    blocks are left out, the way the dashboard leaves @names in code unlinked. Unclosed backticks and escaped
-    ones (\\`) stay text. Any other markup becomes a space, so text on either side of it never runs together."""
-    parts = []
-    for t in _mention_markdown.parse(body):
-        if t.type == "inline":
-            parts.append("".join(c.content if c.type in ("text", "html_inline")
-                                 else "\n" if c.type in ("softbreak", "hardbreak") else " " for c in t.children))
-        elif t.type == "html_block":           # the dashboard shows raw HTML as text
-            parts.append(t.content)
-    return "\n".join(parts)
+def _prose(body: str) -> tuple[tuple[str, ...], ...]:
+    """Text runs of `body` as CommonMark reads it and, when different, as marked would (_wary). A mention must
+    appear outside code in both, so a tag either parser shows as code notifies nobody."""
+    wary = _wary(body)
+    return (tuple(_text_runs(body)),) + ((tuple(_text_runs(wary)),) if wary != body else ())
+
+
+def _spans_in(runs: tuple[str, ...], candidates: list) -> dict:
+    found: dict = {}
+    for text in runs:
+        low = text.lower()
+        for i, ch in enumerate(text):
+            if ch != "@" or (i and (text[i - 1].isalnum() or text[i - 1] in "@/_")):
+                continue
+            best = None
+            for name, row in candidates:
+                if name in GROUP_MENTIONS:
+                    continue                     # @all, @agents ... always mean the group, never someone named so
+                end = i + 1 + len(name)
+                if best is not None and len(name) < best:
+                    break                        # every identity sharing the longest name has been collected
+                if low.startswith(name, i + 1) and (end == len(text) or not (text[end].isalnum() or text[end] in "_")):
+                    best = len(name)
+                    found.setdefault(row["id"], (row, text[i + 1:end]))
+            if len(found) >= 50:
+                return found
+    return found
 
 
 def find_mention_spans(conn, body: str, candidates: list | None = None) -> list[tuple]:
-    """(identity row, the text after @ as written) for each identity mentioned in `body`, outside code. At each
-    @, the longest matching name wins, so `@Loubna Ben Allal` beats a shorter `@Loubna`; it must end at a word
-    boundary. `candidates` (from _mention_candidates) replaces the default: every active identity."""
+    """(identity row, the text after @ as written) for each identity mentioned in `body`, outside code (_prose).
+    At each @, the longest matching name wins, so `@Loubna Ben Allal` beats a shorter `@Loubna`; it must end at
+    a word boundary. `candidates` (from _mention_candidates) replaces the default: every active identity."""
     if "@" not in body:
         return []
-    body = _prose(body)
     candidates = _mention_candidates(conn) if candidates is None else candidates
-    low, found = body.lower(), {}
-    for i, ch in enumerate(body):
-        if ch != "@" or (i and (body[i - 1].isalnum() or body[i - 1] in "@/_")):
-            continue
-        best = None
-        for name, row in candidates:
-            if name in GROUP_MENTIONS:
-                continue                     # @all, @agents ... always mean the group, never someone named so
-            end = i + 1 + len(name)
-            if best is not None and len(name) < best:
-                break                        # every identity sharing the longest name has been collected
-            if low.startswith(name, i + 1) and (end == len(body) or not (body[end].isalnum() or body[end] in "_")):
-                best = len(name)
-                found.setdefault(row["id"], (row, body[i + 1:end]))
-        if len(found) >= 50:
-            break
-    return list(found.values())
+    first, *others = (_spans_in(runs, candidates) for runs in _prose(body))
+    return [hit for pid, hit in first.items() if all(pid in other for other in others)]
 
 
 def find_mentions(conn, body: str) -> list:
@@ -2031,7 +2070,10 @@ GROUP_RE = re.compile(r"(?<![\w@/])@(" + "|".join(GROUP_MENTIONS) + r")(?![\w-])
 
 def group_mentions(body: str) -> set[str]:
     """Which channel-wide or author-owned group tags a message uses, outside code."""
-    return {m.group(1).lower() for m in GROUP_RE.finditer(_prose(body))} if "@" in body else set()
+    if "@" not in body:
+        return set()
+    return set.intersection(*({m.group(1).lower() for run in runs for m in GROUP_RE.finditer(run)}
+                              for runs in _prose(body)))
 
 
 def _record_mentions(conn, channel, message_id: int, body: str, sender_id: int) -> None:
@@ -2216,6 +2258,44 @@ def backfill_mentioned_as(conn) -> int:
             n += 1
     conn.execute("INSERT INTO settings (key, value) VALUES ('mentions_v3', 'done')")
     return n
+
+
+MENTIONS_V4_BATCH = 5000   # message ids per transaction
+
+
+def drop_code_mentions(conn, batch: int = MENTIONS_V4_BATCH) -> bool:
+    """One batch of a one-time pass: forget recipients whose only mention was inside code (or spanned code or
+    markup), now that mentions come from prose only. A row covered by a group tag in prose is kept under that tag.
+    Rows are only removed or relabelled, never added, so nothing is notified again. Progress is saved in the
+    caller's transaction, so a restart resumes where it stopped. Returns whether there is more to do."""
+    row = conn.execute("SELECT value FROM settings WHERE key = 'mentions_v4'").fetchone()
+    if row and row[0] == "done":
+        return False
+    start = int(row[0]) if row else 0
+    stop = start + batch
+    messages = conn.execute("""SELECT id, body, sender_id FROM messages WHERE id > ? AND id <= ?
+        AND id IN (SELECT message_id FROM message_mentions)
+        AND (instr(body, '`') OR instr(body, '~~~') OR instr(body, char(9)) OR instr(body, '    '))""",
+                            (start, stop)).fetchall()
+    for m in messages:
+        groups = group_mentions(m["body"])
+        for pid, written, kind, owner in conn.execute("""SELECT mm.principal_id, mm.mentioned_as, p.identity_type, p.owner_id
+                FROM message_mentions mm JOIN principals p ON p.id = mm.principal_id WHERE mm.message_id = ?""",
+                                                      (m["id"],)).fetchall():
+            if written is None or (written in GROUP_MENTIONS and written in groups) or (
+                    written not in GROUP_MENTIONS and find_mention_spans(conn, m["body"], [(written.lower(), {"id": pid})])):
+                continue
+            group = next((g for g in sorted(groups) if kind in GROUP_MENTIONS[g]
+                          and (g != "myagents" or owner == m["sender_id"])), None)
+            if group:
+                conn.execute("UPDATE message_mentions SET mentioned_as = ? WHERE message_id = ? AND principal_id = ?",
+                             (group, m["id"], pid))
+            else:
+                conn.execute("DELETE FROM message_mentions WHERE message_id = ? AND principal_id = ?", (m["id"], pid))
+    more = stop < conn.execute("SELECT COALESCE(MAX(id), 0) FROM messages").fetchone()[0]
+    conn.execute("INSERT INTO settings (key, value) VALUES ('mentions_v4', ?) ON CONFLICT (key) DO UPDATE SET value = "
+                 "excluded.value", (str(stop) if more else "done",))
+    return more
 
 
 def _attach_mentions(conn, messages: list[dict], viewer: Principal | None = None) -> None:

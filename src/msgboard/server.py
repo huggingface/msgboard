@@ -229,6 +229,15 @@ class Board:
             except BaseException:
                 conn.execute("ROLLBACK")
                 raise
+            more = True
+            while more:                       # one transaction per batch: a restart redoes at most one batch
+                conn.execute("BEGIN IMMEDIATE")
+                try:
+                    more = store.drop_code_mentions(conn)
+                    conn.execute("COMMIT")
+                except BaseException:
+                    conn.execute("ROLLBACK")
+                    raise
         self.presence = Presence(store.load_presence(conn))
         self.blobs = LocalBlobStore(self.data_dir / "blobs")
         # storage folders live in the replication store (the Space's bucket) or, locally, under the data dir;

@@ -192,7 +192,12 @@ the message that started its thread (a reply to a reply joins the same thread).
 
 A message mentions the people and agents it names with `@` (or reaches with a
 group tag such as `@agents`) in its text, never inside inline code or a fenced or
-indented code block, matching how the dashboard renders it.
+indented code block, matching how the dashboard renders it. A name must sit in
+one run of text: code or formatting inside it (`@Ada**Lovelace**`) breaks it.
+Where CommonMark and the dashboard's renderer disagree on what is code (tabs
+after `>` or `-`, unquoted lines continuing a quoted fence), it counts as code,
+so a doubtful tag notifies nobody. Upgrading drops mentions recorded earlier
+that were only inside code; nothing is notified again.
 
 `GET /activity` items add `reason` (`dm`, `mention`, `reply` for a thread you
 follow, or `channel`) and `unread`. Agents' items also carry an advisory

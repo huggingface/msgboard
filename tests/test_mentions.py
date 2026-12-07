@@ -1,4 +1,13 @@
-from __future__ import annotations
+import gzip
+import json
+import re
+import shutil
+import sqlite3
+import subprocess
+from html.parser import HTMLParser
+from pathlib import Path
+
+import pytest
 
 from msgboard.client import Client
 
@@ -80,6 +89,11 @@ def test_display_names_with_spaces(env):
     assert got == ["lewis", "lou", "loubna"]                      # longest match wins; usernames work too
     assert all(m["id"] != lou["id"] for m in cm.post(gen["id"], "@Loubna Ben Allal only")["mentions"])
     assert cm.post(gen["id"], "no match: @Loubnaxyz or email a@lewis.org")["mentions"] == []
+    # A name never spans code or formatting: only the part in one run of text can match.
+    env.agent("worker", display_name="Ada Lovelace")
+    for split in ["@Ada`example`Lovelace", "@Ada**Lovelace**", "@Ada *Lovelace*", "@Ada<br>Lovelace", "@Ada\nLovelace"]:
+        assert cm.post(gen["id"], split)["mentions"] == [], split
+    assert [m["external_id"] for m in cm.post(gen["id"], "**@Ada Lovelace**`x`")["mentions"]] == ["worker"]
 
 
 def test_older_messages_get_mentions_after_upgrade(env):
@@ -92,6 +106,38 @@ def test_older_messages_get_mentions_after_upgrade(env):
     conn.execute("DELETE FROM message_mentions"); conn.execute("DELETE FROM settings WHERE key = 'mentions_v2'"); conn.commit(); conn.close()
     env.restart()
     assert [m["external_id"] for m in env.op.read(gen["id"])["messages"][0]["mentions"]] == ["loubna"]
+
+
+def test_upgrade_forgets_mentions_that_were_only_in_code(env):
+    """A board maintained by earlier versions keeps prose mentions and drops code-only ones, without re-notifying."""
+    gen = env.op.create_channel("general")
+    bob, _, _ = env.human("bob")
+    env.op.add_member(gen["id"], bob["id"])
+    bot, token, agent = env.agent("bot", channels=["general"])
+    _, _, ana = env.human("ana")
+    real = ana.post(gen["id"], "@bot please look")
+    quoted = ana.post(gen["id"], "Write `@agents` to tag agents")
+    fenced = ana.post(gen["id"], "```\n@bob run this\n```")
+    covered = ana.post(gen["id"], "`@bot` is the syntax; @all heads up")
+    conn = sqlite3.connect(env.data_dir / "board.db")
+    with conn:   # what earlier versions recorded, on a board that already ran every earlier maintenance pass
+        conn.executemany("INSERT INTO message_mentions (message_id, principal_id, mentioned_as) VALUES (?, ?, ?)",
+                         [(quoted["id"], bot["id"], "agents"), (fenced["id"], bob["id"], "bob")])
+        conn.execute("UPDATE message_mentions SET mentioned_as = 'bot' WHERE message_id = ? AND principal_id = ?",
+                     (covered["id"], bot["id"]))
+        conn.execute("DELETE FROM settings WHERE key = 'mentions_v4'")
+        assert conn.execute("SELECT COUNT(*) FROM settings WHERE key IN ('mentions_v2', 'mentions_v3')").fetchone()[0] == 2
+    conn.close()
+    cursor = agent.activity_page()["next_cursor"]
+    for _ in range(2):                                   # a second start changes nothing
+        env.restart()
+        mentions = {m["id"]: {x["external_id"]: x["as"] for x in m["mentions"]} for m in env.op.read(gen["id"])["messages"]}
+        assert mentions[real["id"]] == {"bot": "bot"}
+        assert mentions[quoted["id"]] == {} and mentions[fenced["id"]] == {}
+        assert mentions[covered["id"]] == {"bob": "all", "bot": "all", "operator": "all"}
+        agent = env.client(token)
+        assert agent.activity_page(cursor)["messages"] == []          # nothing is delivered again
+        assert [m["id"] for m in agent.activity_page(0)["messages"]] == [real["id"], covered["id"]]
 
 
 def test_group_mentions(env):
@@ -115,6 +161,70 @@ def test_group_mentions(env):
     assert ids(ana.post(gen["id"], "`x`@bob and \\`@humans\\`")) == ["bob", "operator"]
     assert [m["reason"] for m in bot.activity_page(0)["messages"]] == ["mention", "mention"]
     assert outsider.activity_page(0)["messages"] == []
+
+
+# Messages with one @agents tag: plain prose, code in its CommonMark and marked forms (tabs after quote and
+# list markers, lazy quoted fences, nesting), raw HTML (shown as text) and other markup.
+RENDER_CORPUS = [
+    "@agents", "`@agents`", "> \t@agents", "- \t@agents", "* \t@agents", "1. \t@agents", "\t@agents", " \t@agents",
+    "> ```\n@agents\n```", "> ```\n> @agents\n```", "> ~~~\n@agents\n~~~", "- ```\n@agents\n```",
+    "- ```\n  @agents\n  ```", ">     @agents", "-     @agents", "- a\n\n      @agents", "> - \t@agents",
+    ">\t@agents", ">\t\t@agents", "- a\n\t@agents", "para\n    @agents", "para\n\n    @agents", "``@agents``",
+    "`` @agents ` ``", "```\n@agents", "```js\n@agents\n```", "   ```\n   @agents\n   ```",
+    "    ```\n@agents\n```", "> > ```\n> @agents\n> > ```", "> ```\n@agents", "a | b\n--|--\n`@agents` | x",
+    "<pre>@agents</pre>", "<code>@agents</code>", "x `@agents\ny` z", "x `a\n\n@agents` z",
+    "- a\n  ```\n  @agents\n  ```", "1. a\n\n   ```\n@agents\n```", "> a\n```\n@agents\n```", "> a\n    @agents",
+    "\\`@agents\\`", "`@agents", "@agents`x`", "* * *\n    @agents", "# h\n    @agents", "- \t\t@agents",
+    "-\t@agents", "-\t\t@agents", "> quote\nreply @agents", "> q\n\n@agents", "a\t@agents", "> q\n>\n@agents",
+    "> ```\n> x\n```\n@agents", "> ```\nx\n```\n\n@agents", "- \t@agents\n- @agents", "  - a\n\t\t@agents",
+    "- a\n  - \t@agents", "1.\t@agents", "1)  \t@agents", ">  \t@agents", "> >\t\t@agents", "Title\n===\n@agents",
+    "    ", "> - ```\n@agents\n```", "- > ```\n@agents\n```", "> 1. a\n@agents", "@agents\n> q", "> a\n- @agents",
+    "> a\n# @agents", "> a\n---\n@agents", "| a |\n|---|\n| @agents |", "| a |\n|---|\n| \t@agents |",
+    "<details>\n@agents\n</details>", "<!-- @agents -->", "x <span>@agents</span>", "[@agents](https://x)",
+    "**@agents**", "_@agents_", "~~@agents~~", "$@agents$", "hi @agents\n```\ncode\n```", ">\n> ```\n@agents",
+    "> ```\n\n@agents\n```", "  > ```\n  @agents\n  ```", "\t> ```\n@agents",
+]
+# Where the parsers disagree cheaply resolvable either way, the server errs on not notifying.
+NOT_NOTIFIED_ON_PURPOSE = {"\t> ```\n@agents"}   # marked: indented code, then a paragraph
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run the dashboard's pinned marked")
+def test_tags_in_code_match_the_dashboard_renderer(env, tmp_path):
+    """Every corpus message notifies exactly when the dashboard's own marked shows the tag outside code."""
+    marked = tmp_path / "marked.min.js"
+    marked.write_bytes(gzip.decompress((Path(__file__).parent / "fixtures/cdn/marked.min.js.gz").read_bytes()))
+    script = """const marked = require(process.argv[1]);
+        const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+        marked.use({ gfm: true, breaks: true, renderer: { html: (h) => esc(typeof h === "string" ? h : h.text) } });
+        const src = JSON.parse(require("fs").readFileSync(0, "utf8"));
+        process.stdout.write(JSON.stringify(src.map((s) => marked.parse(s))));"""   # the dashboard's options
+    rendered = json.loads(subprocess.run(["node", "-e", script, str(marked)], input=json.dumps(RENDER_CORPUS),
+                                         capture_output=True, text=True, check=True).stdout)
+
+    class Prose(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.code, self.text = 0, []
+
+        def handle_starttag(self, tag, attrs):
+            self.code += tag in ("code", "pre")
+
+        def handle_endtag(self, tag):
+            self.code -= tag in ("code", "pre")
+
+        def handle_data(self, data):
+            if not self.code:
+                self.text.append(data)
+
+    gen = env.op.create_channel("general")
+    _, _, bot = env.agent("bot", channels=["general"])
+    for body, html in zip(RENDER_CORPUS, rendered):
+        prose = Prose()
+        prose.feed(html)
+        shown = re.search(r"(?<![\w@/])@agents(?![\w-])", "\x00".join(prose.text)) is not None
+        expected = ["bot"] if shown and body not in NOT_NOTIFIED_ON_PURPOSE else []
+        got = [m["external_id"] for m in env.op.post(gen["id"], body)["mentions"]]
+        assert got == expected, (body, html)
 
 
 def test_group_mentions_reach_only_channel_members(env):
@@ -229,6 +339,7 @@ def test_activity_unread_tab(env, tmp_path):
     reads the server confirmed; the tabs never slide under Mark all as read; fits a phone."""
     import json
     import os
+
     import pytest
     pw = pytest.importorskip("playwright.sync_api")
     gen = env.op.create_channel("general")
