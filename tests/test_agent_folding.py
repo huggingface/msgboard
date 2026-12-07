@@ -22,9 +22,9 @@ def test_agent_runs_keyboard_links_live_updates_and_message_actions(env, tmp_pat
     for person in [ana, builder, reviewer, service]:
         sam.add_member(cid, person.me()["id"])
     root = builder.post(cid, "The agent root always stays visible")
-    h1 = sam.post(cid, "Keep the human request visible", reply_to=root["id"])
     a1 = builder.post(cid, "First agent reply", reply_to=root["id"])
     a2 = reviewer.post(cid, "Latest result <b>literal</b>", reply_to=root["id"])
+    h1 = sam.post(cid, "Keep the human request visible", reply_to=root["id"])
     h2 = ana.post(cid, "A human separates the runs", reply_to=root["id"])
     solo = builder.post(cid, "An isolated agent stays visible", reply_to=root["id"])
     system = service.post(cid, "Service message stays visible", reply_to=root["id"])
@@ -36,6 +36,8 @@ def test_agent_runs_keyboard_links_live_updates_and_message_actions(env, tmp_pat
             assert r.status_code == 200
             return r.json()["messages"]
 
+    with env.http(token) as h:
+        assert h.put("/me/prefs", json={"theme": "ruled"}).status_code == 200
     messages_before = history()
     errors = []
     with pw.sync_playwright() as w:
@@ -64,6 +66,7 @@ def test_agent_runs_keyboard_links_live_updates_and_message_actions(env, tmp_pat
         pw.expect(first).to_contain_text("Latest · Reviewer: Latest result <b>literal</b>")
         pw.expect(first.locator("b")).to_have_count(1)  # reply text is a literal preview
         assert [m["id"] for m in history()] == [m["id"] for m in messages_before]
+        assert panel.locator(".msg").first.evaluate("e=>getComputedStyle(e, '::after').content") == '""'
         page.screenshot(path=str(tmp_path / "folded.png"))
         # Native keyboard activation retains focus even through a real long-poll redraw.
         first.focus()

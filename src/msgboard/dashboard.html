@@ -2650,13 +2650,13 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme="ruled"] #panel .msg > .avatar { width: 28px; height: 28px; position: relative; z-index: 1; }
 [data-theme="ruled"] #panel .msg .body { font-size: 14px; line-height: 1.58; }
 [data-theme="ruled"] #panel .msg > .gutter { position: relative; z-index: 1; background: var(--bg); }
-[data-theme="ruled"] #panel-scroll:has(> .thread-count + .msg) > .msg > .avatar { box-shadow: 0 0 0 4px var(--bg); }
-[data-theme="ruled"] #panel-scroll:has(> .thread-count + .msg) > :not(:last-child)::after {
+[data-theme="ruled"] #panel-scroll:has(> .thread-count + :is(.msg, .agent-fold)) > .msg > .avatar { box-shadow: 0 0 0 4px var(--bg); }
+[data-theme="ruled"] #panel-scroll:has(> .thread-count + :is(.msg, .agent-fold)) > :not(:last-child)::after {
   content: ""; position: absolute; left: 35.25px; top: 0; bottom: 0; width: 0; border-top: 0;
   border-left: 1.5px solid var(--accent); pointer-events: none;
 }
-[data-theme="ruled"] #panel-scroll:has(> .thread-count + .msg) > .msg:first-child::after { top: 22px; }
-[data-theme="ruled"] #panel-scroll:has(> .thread-count + .msg) > .msg:last-child::before {
+[data-theme="ruled"] #panel-scroll:has(> .thread-count + :is(.msg, .agent-fold)) > .msg:first-child::after { top: 22px; }
+[data-theme="ruled"] #panel-scroll:has(> .thread-count + :is(.msg, .agent-fold)) > .msg:last-child::before {
   content: ""; position: absolute; left: 35.25px; top: 0; height: 28px; width: 0;
   border-left: 1.5px solid var(--accent); pointer-events: none;
 }
@@ -2668,8 +2668,8 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   content: ""; flex: 1; order: 2; height: 1px;
   background: linear-gradient(90deg, var(--rule-2) 1px, transparent 1px) 0 0 / 4px 1px repeat-x;
 }
-[data-theme="ruled"] #panel-scroll:not(:has(> .thread-count + .msg)) > .thread-count { padding-left: 22px; }
-[data-theme="ruled"] #panel-scroll:not(:has(> .thread-count + .msg)) > .thread-count::after { display: none; }
+[data-theme="ruled"] #panel-scroll:not(:has(> .thread-count + :is(.msg, .agent-fold))) > .thread-count { padding-left: 22px; }
+[data-theme="ruled"] #panel-scroll:not(:has(> .thread-count + :is(.msg, .agent-fold))) > .thread-count::after { display: none; }
 
 /* other screens: consistent flat rules */
 [data-theme="ruled"] .act.unread .why { background: transparent; color: var(--accent); border-color: var(--accent); }
@@ -2703,8 +2703,8 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   [data-theme="ruled"] .msg > .avatar, [data-theme="ruled"] #panel .msg > .avatar { width: 30px; height: 30px; }
   [data-theme="ruled"] #messages .msg.first:has(.replies) > .content::before { left: -27.5px; top: 36px; width: 19px; }
   [data-theme="ruled"] #messages .msg.open-thread.first:has(.replies) > .content::before { left: -27.75px; }
-  [data-theme="ruled"] #panel-scroll:has(> .thread-count + .msg) > :not(:last-child)::after,
-  [data-theme="ruled"] #panel-scroll:has(> .thread-count + .msg) > .msg:last-child::before { left: 30.25px; }
+  [data-theme="ruled"] #panel-scroll:has(> .thread-count + :is(.msg, .agent-fold)) > :not(:last-child)::after,
+  [data-theme="ruled"] #panel-scroll:has(> .thread-count + :is(.msg, .agent-fold)) > .msg:last-child::before { left: 30.25px; }
   [data-theme="ruled"] .thread-count { padding: 12px 16px 6px 58px; }
   [data-theme="ruled"] .composer, [data-theme="ruled"] #panel .composer { padding: 8px 16px 10px; }
   [data-theme="ruled"] .actions, [data-theme="ruled"] #panel .actions { right: 16px; }
