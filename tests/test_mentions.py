@@ -115,7 +115,7 @@ def test_finding_code_takes_linear_time():
 
     patterns = ["> ```\n@agents\n", ">     a\n@agents\n", "> - ```\n@agents\n", "```x` @agents\nx\n",
                 "``` `x` `\n@agents\n", "![`a`](u) `b` @agents ", "````\na\n````\n@agents\n", "` `` ``` @agents ",
-                "> # a\nb\n", "| `a` | b | `c\\|` | @agents |\n"]
+                "> # a\nb\n", "> > # a\n> b\n", "| `a` | b | `c\\|` | @agents |\n"]
 
     def cost(pattern: str, size: int) -> float:
         best = float("inf")
@@ -240,6 +240,7 @@ def test_group_mentions(env):
     # Code next to a mention, in a table or after a quote too costly to parse, hides only itself.
     assert ids(ana.post(gen["id"], "| a | b |\n|---|---|\n| `x` | @bob | `ignored` |")) == ["bob"]
     assert ids(ana.post(gen["id"], ("> x\nx\n" * 160) + "\n@bob `example` @humans")) == ["bob", "operator"]
+    assert ids(ana.post(gen["id"], "> > ```\n> # @bob `x`")) == ["bob"]     # a heading ends the inner quote
     assert [m["reason"] for m in bot.activity_page(0)["messages"]] == ["mention", "mention"]
     assert outsider.activity_page(0)["messages"] == []
 
@@ -247,7 +248,8 @@ def test_group_mentions(env):
 # Messages with one @agents tag: plain prose, code in its CommonMark and marked forms (tabs after quote and
 # list markers, lazy quoted fences, nesting, a backtick in a fence's info string, longer fences), raw HTML
 # (shown as text), backticks in image alt text and link titles, tables (cells past the header's count are not
-# shown), other markup, two of these joined, and quotes too costly to parse, followed by ordinary text.
+# shown), other markup, two of these joined, quotes too costly to parse followed by ordinary text, and nested
+# quotes ended by a new block.
 RENDER_CORPUS = [
     "@agents", "`@agents`", "> \t@agents", "- \t@agents", "* \t@agents", "1. \t@agents", "\t@agents", " \t@agents",
     "> ```\n@agents\n```", "> ```\n> @agents\n```", "> ~~~\n@agents\n~~~", "- ```\n@agents\n```",
@@ -279,6 +281,11 @@ RENDER_CORPUS = [
     "> | `a` | b |\n> |---|---|\n> | @agents | `d` |", "| a | b |\n|---|---|\n| `x | @agents` |",
     "> # x\nx\n```\n\n@agents `x`\n```\n@agents", ("> x\nx\n" * 160) + "\n@agents `example`",
     ("> # x\nx\n" * 2000) + "```\n\n@agents `x`\n```\n@agents", ("> ```\nx\n" * 2000) + "\n@agents `x`",
+    "<div>\n" + ("> x\nx\n" * 160) + "```\n\n@agents", "<div>\n" + ("> # x\nx\n" * 2000) + "```\n\n@agents `x`",
+    ("> > # x\n> x\n" * 1500) + "```\n\n@agents `x`\n```\n@agents", "> > # x\n> y\n@agents",
+    *[quote + tail for quote in ("> > ```\n> ", "> > > ```\n> > ", "> > ```\n")
+      for tail in ("# @agents", "- @agents", "1. @agents", "---\n> @agents", "***\n> @agents", "@agents",
+                   "```\n> @agents\n> ```")],
 ]
 # Where the two readings disagree, a tag counts as code and notifies nobody, even if marked shows it as text.
 NOT_NOTIFIED_ON_PURPOSE = {

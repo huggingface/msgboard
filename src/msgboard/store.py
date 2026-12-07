@@ -2002,7 +2002,8 @@ _RUN = re.compile(r"`+")
 def _wary(body: str) -> tuple[str, list[int]]:
     """`body` rewritten the way the dashboard's renderer (marked) reads two things CommonMark reads differently:
     a tab is four spaces wherever it is (so "> \\t@x" and "- \\t@x" are indented code), and the lines after a
-    quoted line, up to a blank line, stay in the quote (so a quoted fence keeps unquoted lines as code).
+    quoted line, up to a blank line, stay in the quote (so a quoted fence keeps unquoted lines as code), unless
+    what follows the line's own quote markers starts a new block: then only the deeper quotes end.
     Also returns, for each character of the rewrite (and its end), its offset in `body`."""
     text, where, prefix, at = [], [], "", 0
     for raw in body.split("\n"):
@@ -2016,15 +2017,15 @@ def _wary(body: str) -> tuple[str, list[int]]:
         else:
             containers = _CONTAINERS.match(line).group(0)
             quoted = containers[:containers.rfind(">") + 1]
-            if quoted.count(">") < prefix.count(">") and _ENDS_QUOTE.match(line) and (
-                    not _ENDS_QUOTE.match(line).group(1) or at + len(raw) < len(body)):
-                prefix = ""                                    # marked ends the quote at a new block
-            elif quoted.count(">") < prefix.count(">"):        # a lazy line: give it the quote it continues
-                rest = line[len(quoted):]
+            inner = line[len(quoted) + (line[len(quoted):len(quoted) + 1] == " " if quoted else 0):]
+            new_block = _ENDS_QUOTE.match(inner)               # after the quote markers this line keeps
+            if quoted.count(">") < prefix.count(">") and not (
+                    new_block and (not new_block.group(1) or at + len(raw) < len(body))):
+                rest = line[len(quoted):]                      # a lazy line: give it the quote it continues
                 cut = len(quoted) + len(rest) - len(rest.lstrip(" >"))
                 line, offsets = prefix + line[cut:], [at] * len(prefix) + offsets[cut:]
-            elif quoted:
-                prefix = re.sub(r"[-*+]|\d{1,9}[.)]", lambda m: " " * len(m.group(0)), quoted) + " "
+            else:                                              # its own quotes; marked ends any deeper one
+                prefix = re.sub(r"[-*+]|\d{1,9}[.)]", lambda m: " " * len(m.group(0)), quoted) + " " if quoted else ""
         if at:
             text.append("\n")
             where.append(at - 1)                               # the newline before this line
@@ -2121,26 +2122,25 @@ def _bad_fence_code(body: str, code: list) -> list[tuple[int, int]]:
 
 
 LAZY_QUOTE_BUDGET = 50_000   # quote starts x lines markdown-it may rescan; about 50 ms
-_FENCE_LINE = re.compile(r"(?:`{3,}[^`]*|~{3,}.*)")
 
 
 def _costly_runs(body: str) -> list[tuple[int, int]]:
     """The blank-line-free runs of `body` too costly for markdown-it, as (start, end) offsets. It rescans every
-    unquoted line after a block quote, up to the next blank line, each time a quote starts, so many quotes with
-    unquoted lines between them cost quadratic time. The costliest runs are picked until the rest fits the
-    budget; a body within it has none."""
-    runs, total, start, quotes, lazy, lines, was_quote, offset = [], 0, 0, 0, False, 0, False, 0
+    line after a block quote that the line is not in, up to the next blank line, each time a quote starts, so many
+    quotes with such lines between them cost quadratic time. The costliest runs are picked until the rest fits
+    the budget; a body within it has none."""
+    runs, total, start, quotes, lazy, lines, depth, offset = [], 0, 0, 0, False, 0, 0, 0
     for line in body.split("\n") + [""]:
         if not line.strip():
             if lazy:
                 runs.append((quotes * lines, start, max(start, offset - 1)))
                 total += quotes * lines
-            start, quotes, lazy, lines, was_quote = offset + len(line) + 1, 0, False, 0, False
+            start, quotes, lazy, lines, depth = offset + len(line) + 1, 0, False, 0, 0
         else:
-            quoted = ">" in _CONTAINERS.match(line).group(0)
-            quotes += quoted and not was_quote
-            lazy |= was_quote and not quoted
-            lines, was_quote = lines + 1, quoted
+            now = _CONTAINERS.match(line).group(0).count(">")
+            quotes += max(0, now - depth)          # quotes this line opens
+            lazy |= now < depth                    # a line outside a quote the line before was in
+            lines, depth = lines + 1, now
         offset += len(line) + 1
     picked = []
     for cost, a, b in sorted(runs, reverse=True):
@@ -2152,22 +2152,18 @@ def _costly_runs(body: str) -> list[tuple[int, int]]:
 
 
 def _defuse(body: str, runs: list[tuple[int, int]]) -> str:
-    """`body` with each run's text replaced, character for character, by plain words that keep the run's shape:
-    quote and list markers and indentation stay, and unquoted fence lines stay whole, so a fence the run leaves
-    open still covers what follows it. Quotes then end in a paragraph, which markdown-it parses in linear time."""
+    """`body` with the quoted lines of each run replaced, character for character, by their quote markers and the
+    letter x, so every quote ends in a paragraph, which markdown-it parses in linear time. Unquoted lines stay as
+    written: a quote ends before any of them that starts a block, so fences and HTML blocks open and close on
+    them as in `body`. Only the run's own text changes."""
     out, last = [], 0
     for a, b in runs:
         out.append(body[last:a])
         lines = []
         for line in body[a:b].split("\n"):
-            containers = _CONTAINERS.match(line).group(0)
-            rest = line[len(containers):]
-            text = rest.lstrip(" \t")
-            if ">" in containers:
-                depth = containers.count(">")
+            depth = _CONTAINERS.match(line).group(0).count(">")
+            if depth:
                 line = ">" * depth + " " + "x" * (len(line) - depth - 1) if len(line) > depth + 1 else "x" * len(line)
-            elif not _FENCE_LINE.fullmatch(text):
-                line = containers + rest[:len(rest) - len(text)] + "x" * len(text)
             lines.append(line)
         out.append("\n".join(lines))
         last = b
