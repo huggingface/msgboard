@@ -4,6 +4,7 @@ import re
 import shutil
 import sqlite3
 import subprocess
+import time
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -108,8 +109,31 @@ def test_older_messages_get_mentions_after_upgrade(env):
     assert [m["external_id"] for m in env.op.read(gen["id"])["messages"][0]["mentions"]] == ["loubna"]
 
 
+def test_finding_code_takes_linear_time():
+    """Adversarial bodies: eight times the text costs about eight times the work, never its square."""
+    from msgboard.store import group_mentions
+
+    patterns = ["> ```\n@agents\n", ">     a\n@agents\n", "> - ```\n@agents\n", "```x` @agents\nx\n",
+                "``` `x` `\n@agents\n", "![`a`](u) `b` @agents ", "````\na\n````\n@agents\n", "` `` ``` @agents "]
+
+    def cost(pattern: str, size: int) -> float:
+        best = float("inf")
+        for attempt in range(3):                     # a new body each time: results are cached by body
+            body = f"{attempt} " + (pattern * (size // len(pattern) + 1))[:size]
+            start = time.perf_counter()
+            group_mentions(body)
+            best = min(best, time.perf_counter() - start)
+        return best
+
+    for pattern in patterns:
+        small, large = cost(pattern, 1024), cost(pattern, 8192)
+        assert large < max(small, 0.001) * 24 and large < 2, (pattern, small, large)
+
+
 def test_upgrade_forgets_mentions_that_were_only_in_code(env):
     """A board maintained by earlier versions keeps prose mentions and drops code-only ones, without re-notifying."""
+    from msgboard import db, store
+
     gen = env.op.create_channel("general")
     bob, _, _ = env.human("bob")
     env.op.add_member(gen["id"], bob["id"])
@@ -120,13 +144,24 @@ def test_upgrade_forgets_mentions_that_were_only_in_code(env):
     fenced = ana.post(gen["id"], "```\n@bob run this\n```")
     covered = ana.post(gen["id"], "`@bot` is the syntax; @all heads up")
     worker, _, _ = env.agent("worker", display_name="Ada Lovelace", channels=["general"])
+    ada, _, _ = env.agent("ada", display_name="Ada", channels=["general"])
     alias = ana.post(gen["id"], "`@Ada Lovelace` please @worker review")
     unlabelled = ana.post(gen["id"], "`@bob` and @bot")
+    prefix = ana.post(gen["id"], "`@Ada` please @Ada Lovelace review")
+    link = db.connect(env.data_dir / "board.db")
+    link.execute("BEGIN IMMEDIATE")
+    store.set_hf_username(link, bob["id"], "bob-hf", time.time())        # what linking Hugging Face does
+    link.execute("COMMIT")
+    linked = ana.post(gen["id"], "@bob-hf please check `example`")
+    link.execute("BEGIN IMMEDIATE")
+    store.set_hf_username(link, bob["id"], None, time.time())            # and unlinking
+    link.execute("COMMIT")
+    link.close()
     conn = sqlite3.connect(env.data_dir / "board.db")
     with conn:   # what earlier versions recorded, on a board that already ran every earlier maintenance pass
         conn.executemany("INSERT INTO message_mentions (message_id, principal_id, mentioned_as) VALUES (?, ?, ?)",
                          [(quoted["id"], bot["id"], "agents"), (fenced["id"], bob["id"], "bob"),
-                          (unlabelled["id"], bob["id"], None)])
+                          (unlabelled["id"], bob["id"], None), (prefix["id"], ada["id"], "Ada")])
         conn.executemany("UPDATE message_mentions SET mentioned_as = ? WHERE message_id = ? AND principal_id = ?",
                          [("bot", covered["id"], bot["id"]), ("Ada Lovelace", alias["id"], worker["id"]),
                           (None, unlabelled["id"], bot["id"])])
@@ -142,6 +177,8 @@ def test_upgrade_forgets_mentions_that_were_only_in_code(env):
         assert mentions[covered["id"]] == {"bob": "all", "bot": "all", "operator": "all"}
         assert mentions[alias["id"]] == {"worker": "worker"}           # the name in prose, not the stored one
         assert mentions[unlabelled["id"]] == {"bot": "bot"}            # unlabelled rows are checked too
+        assert mentions[prefix["id"]] == {"worker": "Ada Lovelace"}    # names compete as in a new post
+        assert mentions[linked["id"]] == {"bob": "bob-hf"}             # a name the recipient no longer has
         agent = env.client(token)
         assert agent.activity_page(cursor)["messages"] == []          # nothing is delivered again
         assert [m["id"] for m in agent.activity_page(0)["messages"]] == [real["id"], covered["id"], unlabelled["id"]]
@@ -204,8 +241,8 @@ def test_group_mentions(env):
 
 
 # Messages with one @agents tag: plain prose, code in its CommonMark and marked forms (tabs after quote and
-# list markers, lazy quoted fences, nesting, a backtick in a fence's info string), raw HTML (shown as text),
-# other markup, and two of these joined (each occurrence is judged where it is).
+# list markers, lazy quoted fences, nesting, a backtick in a fence's info string, longer fences), raw HTML
+# (shown as text), backticks in image alt text and link titles, other markup, and two of these joined.
 RENDER_CORPUS = [
     "@agents", "`@agents`", "> \t@agents", "- \t@agents", "* \t@agents", "1. \t@agents", "\t@agents", " \t@agents",
     "> ```\n@agents\n```", "> ```\n> @agents\n```", "> ~~~\n@agents\n~~~", "- ```\n@agents\n```",
@@ -228,6 +265,11 @@ RENDER_CORPUS = [
     "```js `bad`\n@agents\n\n```", "> \t@agents\n\n> ```\n> x\n```\n@agents",
     "> ```\n> x\n```\n@agents\n\n> \t@agents", "``` `x`\n@agents\n```\n@agents", "- \t@agents\n\n@agents",
     "~~~ `x`\n@agents\n~~~", "````js `x`\n@agents\n````", "```js `bad`\n@agents ``` @agents",
+    "@agents `x` and ![`y`](url)", "@agents `x`", "@agents `x` [l](u \"`t`\")", "[l](u '`t`') @agents `x`",
+    "![a `b` c](u) @agents", "````js\na\n````\n@agents\n````js\nb\n````",
+    "````\na\n````\n\n@agents\n\n````\nb\n````", "````\na\n````\n@agents `x`\n````\nb\n````",
+    "| a | b |\n|---|---|\n| `x` ![`y`](u) | @agents |", "> @agents `x` ![`y`](u)", "- @agents ![`y`](u) `z`",
+    "[`code` @agents](u)", "`@agents` [x](u \"`\")",
 ]
 # Where the two readings disagree, a tag counts as code and notifies nobody, even if marked shows it as text.
 NOT_NOTIFIED_ON_PURPOSE = {

@@ -17,6 +17,7 @@ Access model (Slack-like):
 
 from __future__ import annotations
 
+import bisect
 import hashlib
 import json
 import re
@@ -27,6 +28,7 @@ from functools import lru_cache
 from urllib.parse import unquote, urlsplit
 
 from markdown_it import MarkdownIt
+from markdown_it.rules_inline import backtick as _backtick_rule
 
 from . import auth
 from . import analytics as analyticsmod
@@ -1975,10 +1977,22 @@ def _mention_candidates(conn, active_only: bool = True) -> list:
                    for name in _mention_names(row, tuple(former.get(row["id"], ())))), key=lambda c: -len(c[0]))
 
 
+def _backticks_with_spans(state, silent: bool) -> bool:
+    """markdown-it's own code-span rule, recording where each span starts and ends in the inline source."""
+    start, count = state.pos, len(state.tokens)
+    found = _backtick_rule(state, silent)
+    if found and not silent and len(state.tokens) > count and state.tokens[-1].type == "code_inline":
+        state.tokens[-1].meta = {"span": (start, state.pos)}
+    return found
+
+
 _mention_markdown = MarkdownIt("commonmark").enable("table")
+_mention_markdown.inline.ruler.at("backticks", _backticks_with_spans)
 _CONTAINERS = re.compile(r"^(?:[ ]*(?:[-*+]|\d{1,9}[.)])[ ]+|[ ]*>[ ]?)*")
-_BAD_FENCE = re.compile(r"^ {0,3}(`{3,})[^`\n]*`", re.MULTILINE)    # a backtick in the info string: not a fence
+# A whole run of three or more backticks with a backtick after it on the line: not a fence, for either parser.
+_BAD_FENCE = re.compile(r"^ {0,3}(`{3,})(?!`)[^`\n]*`", re.MULTILINE)
 _BLANK_LINE = re.compile(r"\n[ \t]*\n")
+_RUN = re.compile(r"`+")
 
 
 def _wary(body: str) -> tuple[str, list[int]]:
@@ -2014,81 +2028,119 @@ def _wary(body: str) -> tuple[str, list[int]]:
     return "".join(text), where
 
 
-def _code_spans(text: str, base: int = 0) -> list[tuple[int, int]]:
-    """CommonMark code spans in one paragraph of `text`: a run of n backticks up to the next run of exactly n
-    (an unmatched run is literal text), with backslash-escaped backticks outside code staying text."""
-    spans, i, n = [], 0, len(text)
-    while i < n:
-        if text[i] == "\\":
-            i += 2
-            continue
-        if text[i] != "`":
-            i += 1
-            continue
-        j = i
-        while j < n and text[j] == "`":
-            j += 1
-        k, close = j, None
-        while k < n and close is None:
-            if text[k] != "`":
-                k += 1
-                continue
-            m = k
-            while m < n and text[m] == "`":
-                m += 1
-            close, k = (m if m - k == j - i else None), m
-        if close is None:
-            i = j
-        else:
-            spans.append((base + i, base + close))
-            i = close
-    return spans
-
-
 def _block_code(text: str) -> list[tuple[int, int]]:
-    """Code in `text` as CommonMark (markdown-it) parses it, as character ranges of `text`."""
+    """Code in `text` as CommonMark (markdown-it) parses it, as character ranges of `text`: fenced and indented
+    blocks by their lines, and inline code spans exactly. A span's backticks are found in the source by order:
+    the inline source of a paragraph (or of each cell in a table row) drops only container markers and
+    indentation, never a backtick, so its k-th backtick is the k-th backtick on the paragraph's lines."""
     starts = [0]
     for line in text.split("\n"):
         starts.append(starts[-1] + len(line) + 1)
     at = lambda line: min(starts[line], len(text))
-    ranges, inline = [], {}
+    ranges, paragraphs = [], {}
     for t in _mention_markdown.parse(text):
         if t.type in ("fence", "code_block") and t.map:
             ranges.append((at(t.map[0]), at(t.map[1])))
         elif t.type == "inline" and t.map:
-            key = tuple(t.map)              # table cells share their row's lines
-            inline[key] = inline.get(key, 0) + sum(c.type == "code_inline" for c in t.children)
-    for (first, last), count in inline.items():
-        if count:
-            found = _code_spans(text[at(first):at(last)], at(first))
-            # The lines hold container markers too; if the spans found there are not the parser's, the whole
-            # paragraph counts as code.
-            ranges.extend(found if len(found) == count else [(at(first), at(last))])
+            paragraphs.setdefault(tuple(t.map), []).append(t)    # table cells share their row's lines
+    for (first, last), tokens in paragraphs.items():
+        spans, skipped = [], 0
+        for t in tokens:
+            marks = [i for i, ch in enumerate(t.content) if ch == "`"]
+            for c in t.children:
+                if c.type == "code_inline" and c.meta.get("span"):
+                    a, b = c.meta["span"]
+                    spans.append((skipped + bisect.bisect_left(marks, a), skipped + bisect.bisect_left(marks, b) - 1))
+            skipped += len(marks)
+        if not spans:
+            continue
+        source = [at(first) + m.start() for m in re.finditer("`", text[at(first):at(last)])]
+        if len(source) == skipped:
+            ranges.extend((source[a], source[b] + 1) for a, b in spans)
+        else:                                       # not expected; still mask only between the outer backticks
+            ranges.append((source[0], source[-1] + 1))
     return ranges
+
+
+def _bad_fence_code(body: str, code: list) -> list[tuple[int, int]]:
+    """marked's reading of a fence whose info string has a backtick: no fence, so its backticks open inline code
+    up to the next run of exactly as many backticks before a blank line. Linear: runs and blank lines are
+    indexed once, and each such line looks up its closing run."""
+    if "```" not in body:
+        return []
+    runs: dict[int, list[int]] = {}
+    for run in _RUN.finditer(body):
+        runs.setdefault(run.end() - run.start(), []).append(run.start())
+    blanks = [m.start() for m in _BLANK_LINE.finditer(body)]
+    merged = _merge(code)
+    out = []
+    for fence in _BAD_FENCE.finditer(body):
+        start, width = fence.start(1), fence.end(1) - fence.start(1)
+        if _in_code(merged, start, start + 1):
+            continue                                # a line inside a real code block is only code text
+        stop = blanks[i] if (i := bisect.bisect_right(blanks, start)) < len(blanks) else len(body)
+        same = runs[width]
+        j = bisect.bisect_right(same, start)
+        if j < len(same) and same[j] < stop:
+            out.append((start, same[j] + width))
+    return out
+
+
+LAZY_QUOTE_BUDGET = 50_000   # quote starts x lines markdown-it may rescan; about 50 ms
+
+
+def _commonmark_cut(body: str) -> int:
+    """Where to stop the CommonMark parse. markdown-it rescans every unquoted line after a block quote, up to the
+    next blank line, each time a quote starts, so many quotes with unquoted lines between them cost quadratic
+    time. Past the budget, the parse stops before the first blank-line-free run that has such lines, and the
+    rest counts as code (the prefix ends at a blank line, so its parse is exact)."""
+    cost, start, first, quotes, lazy, lines, was_quote, offset = 0, 0, None, 0, False, 0, False, 0
+    for line in body.split("\n") + [""]:
+        if not line.strip():
+            if lazy:
+                first = start if first is None else first
+                cost += quotes * lines
+            start, quotes, lazy, lines, was_quote = offset + len(line) + 1, 0, False, 0, False
+        else:
+            containers = _CONTAINERS.match(line).group(0)
+            quoted = ">" in containers
+            quotes += quoted and not was_quote
+            lazy |= was_quote and not quoted
+            lines, was_quote = lines + 1, quoted
+        offset += len(line) + 1
+    return min(first, len(body)) if first is not None and cost > LAZY_QUOTE_BUDGET else len(body)
+
+
+def _merge(ranges) -> tuple[tuple[int, int], ...]:
+    out: list[list[int]] = []
+    for a, b in sorted(ranges):
+        if out and a <= out[-1][1]:
+            out[-1][1] = max(out[-1][1], b)
+        else:
+            out.append([a, b])
+    return tuple((a, b) for a, b in out)
 
 
 @lru_cache(maxsize=256)
 def _code_ranges(body: str) -> tuple[tuple[int, int], ...]:
-    """Where `body` has code under any reading the dashboard might use: CommonMark, the same parse of the
-    marked-style rewrite (_wary), and marked's fallback for a fence whose info string has a backtick (it is
-    no fence, so its backticks open inline code that runs to the next run of as many backticks, up to a
-    blank line). An @ inside any of these ranges is code: if either reader says code, nobody is notified."""
+    """Where `body` has code under any reading the dashboard might use, merged and sorted: CommonMark, the same
+    parse of the marked-style rewrite (_wary) mapped back to `body`, and marked's inline code for a fence whose
+    info string has a backtick. An @ inside any of these ranges is code: if either reader says code, nobody is
+    notified."""
     if not any(mark in body for mark in ("`", "~~~", "\t", "    ")):
         return ()                                # no reading finds code without one of these
-    ranges = _block_code(body)
+    cut = _commonmark_cut(body)
+    ranges = _block_code(body[:cut]) + ([(cut, len(body))] if cut < len(body) else [])
     wary, where = _wary(body)
     if wary != body:
         ranges += [(where[a], where[b - 1] + 1) for a, b in _block_code(wary) if b > a]
-    for fence in _BAD_FENCE.finditer(body):
-        stop = _BLANK_LINE.search(body, fence.start())
-        para = body[fence.start():stop.start() if stop else len(body)]
-        ranges += [(fence.start() + a, fence.start() + b)
-                   for a, b in _code_spans(para.lstrip(" "), len(para) - len(para.lstrip(" ")))[:1]]
-    return tuple(sorted(ranges))
+    return _merge(ranges + _bad_fence_code(body, ranges))
 
 
 def _in_code(ranges: tuple, start: int, end: int) -> bool:
-    return any(a < end and start < b for a, b in ranges)
+    """Whether [start, end) overlaps a range of `ranges` (merged and sorted)."""
+    i = bisect.bisect_right(ranges, (start, float("inf"))) - 1
+    return (i >= 0 and ranges[i][1] > start) or (i + 1 < len(ranges) and ranges[i + 1][0] < end)
 
 
 def find_mention_spans(conn, body: str, candidates: list | None = None) -> list[tuple]:
@@ -2324,12 +2376,24 @@ def backfill_mentioned_as(conn) -> int:
 MENTIONS_V4_BATCH = 5000   # message ids per transaction
 
 
-def drop_code_mentions(conn, batch: int = MENTIONS_V4_BATCH) -> bool:
-    """One batch of a one-time pass, now that code holds no mentions: for each message that can hold code, recompute
-    who it mentions and keep only those stored recipients, under the label a new post would record. A recipient is
-    kept if any of their names (former ones included) is @mentioned outside code, or a group tag outside code
-    covers them. Access is not checked again: rows are only removed or relabelled, never added, so nothing is
-    notified again and nothing unrelated to code is lost. Progress is saved in the caller's transaction, so a
+def _past_hf_names(conn) -> dict[int, set[str]]:
+    """Every Hugging Face username each identity has been linked to, from the audit log."""
+    names: dict[int, set[str]] = {}
+    for target, detail in conn.execute("SELECT target, detail FROM audit_log WHERE action = 'hf.link'"):
+        username = json.loads(detail or "{}").get("hf_username")
+        if username and target.startswith("principal:"):
+            names.setdefault(int(target.split(":", 1)[1]), set()).add(username.lower())
+    return names
+
+
+def drop_code_mentions(conn, batch: int = MENTIONS_V4_BATCH, cache: dict | None = None) -> bool:
+    """One batch of a one-time pass, now that code holds no mentions: for each message that can hold code, work out
+    again who it mentions, as a new post would, and keep only those of its stored recipients. Each recipient's
+    candidate names are its current ones, former display names, past Hugging Face usernames and the text its
+    mention was recorded with; all candidates of the message are matched together, longest name first, outside
+    code. A recipient not named stays if a group tag outside code covers them. Access is not checked again: rows
+    are only removed or relabelled, never added, so nothing is notified again and nothing unrelated to code is
+    lost. `cache` carries data loaded once across batches. Progress is saved in the caller's transaction, so a
     restart resumes where it stopped. Returns whether there is more to do."""
     row = conn.execute("SELECT value FROM settings WHERE key = 'mentions_v4'").fetchone()
     if row and row[0] == "done":
@@ -2341,6 +2405,9 @@ def drop_code_mentions(conn, batch: int = MENTIONS_V4_BATCH) -> bool:
         AND EXISTS (SELECT 1 FROM message_mentions mm WHERE mm.message_id = m.id)
         AND (instr(body, '`') OR instr(body, '~~~') OR instr(body, char(9)) OR instr(body, '    '))""",
                             (start, stop)).fetchall()
+    cache = {} if cache is None else cache
+    if messages and "hf" not in cache:
+        cache["hf"] = _past_hf_names(conn)
     for m in messages:
         stored = conn.execute("""SELECT mm.mentioned_as, p.* FROM message_mentions mm JOIN principals p ON p.id = mm.principal_id
                                  WHERE mm.message_id = ?""", (m["id"],)).fetchall()
@@ -2348,11 +2415,14 @@ def drop_code_mentions(conn, batch: int = MENTIONS_V4_BATCH) -> bool:
         for pid, name in conn.execute(f"""SELECT principal_id, name FROM former_names
                                           WHERE principal_id IN ({",".join(str(int(r["id"])) for r in stored)})"""):
             former.setdefault(pid, []).append(name)
+        candidates = sorted(((name, r) for r in stored for name in
+                             _mention_names(r, tuple(former.get(r["id"], ()))) | cache["hf"].get(r["id"], set())
+                             | ({r["mentioned_as"].lower()} if r["mentioned_as"] else set())),
+                            key=lambda c: -len(c[0]))
+        named = {r["id"]: text for r, text in find_mention_spans(conn, m["body"], candidates)}
         groups = sorted(group_mentions(m["body"]), key=lambda g: (g != "myagents", len(GROUP_MENTIONS[g]), g))
         for r in stored:
-            names = sorted(_mention_names(r, tuple(former.get(r["id"], ()))), key=len, reverse=True)
-            named = find_mention_spans(conn, m["body"], [(name, r) for name in names])
-            label = named[0][1] if named else next(
+            label = named.get(r["id"]) or next(
                 (g for g in groups if r["identity_type"] in GROUP_MENTIONS[g] and (g != "myagents" or r["owner_id"] == m["sender_id"])),
                 None)
             if label is None:

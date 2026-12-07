@@ -229,11 +229,11 @@ class Board:
             except BaseException:
                 conn.execute("ROLLBACK")
                 raise
-            more = True
+            more, cache = True, {}
             while more:                       # one transaction per batch: a restart redoes at most one batch
                 conn.execute("BEGIN IMMEDIATE")
                 try:
-                    more = store.drop_code_mentions(conn)
+                    more = store.drop_code_mentions(conn, cache=cache)
                     conn.execute("COMMIT")
                 except BaseException:
                     conn.execute("ROLLBACK")
