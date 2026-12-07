@@ -686,7 +686,6 @@ main:has(#chat-view[style*="none"]) .unfurl-notice { bottom: 20px; }
 .agent-fold-heading { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size: 12px; }
 .agent-fold-heading b { flex: none; }
 .agent-fold-names { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ink-3); font-size: 11px; }
-.agent-fold-preview { grid-column: 2; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ink-2); font-size: 12px; }
 /* A fold is a control between messages, not another stop on Ruled's avatar spine. */
 #panel-scroll > .agent-fold::after { display: none; }
 @media (max-width: 720px) { .agent-fold { margin-left: 16px; margin-right: 16px; } }
@@ -9256,6 +9255,10 @@ function threadReplyGroups() {
   }
   return groups;
 }
+// Short blocks stay readable; long blocks keep their first and last replies in view.
+function foldableAgentRun(run) {
+  return run.length >= 4 && foldableAgentReply(run[0]);
+}
 function keepThreadPosition(box) {
   const bounds = box.getBoundingClientRect();
   const first = [...box.querySelectorAll(".msg, .agent-fold")].find((el) => el.getBoundingClientRect().bottom > bounds.top + 1);
@@ -9272,7 +9275,7 @@ function toggleAgentFold(id) {
   const panel = state.panel;
   if (panel?.type !== "thread") return;
   const run = threadReplyGroups().find((items) => items[0].id === id);
-  if (!run || run.length < 2) return;
+  if (!run || !foldableAgentRun(run)) return;
   const box = $("panel-scroll"), before = box.querySelector(`[data-agent-fold="${id}"]`).getBoundingClientRect().top;
   const open = run.some((m) => panel.agentExpanded.has(m.id));
   for (const m of run) { if (open) panel.agentExpanded.delete(m.id); else panel.agentExpanded.add(m.id); }
@@ -9295,19 +9298,19 @@ function renderThread(stickToBottom, force = false) {
   const n = state.thread.length;
   box.insertAdjacentHTML("beforeend", `<div class="thread-count label">${n ? n + (n === 1 ? " reply" : " replies") : "No replies yet"}</div>`);
   for (const run of threadReplyGroups()) {
-    if (run.length < 2 || !foldableAgentReply(run[0])) {
+    if (!foldableAgentRun(run)) {
       renderList(box, run, { inThread: true, noDays: true, rootId: root.id, deferHydrate: true });
       continue;
     }
     const open = run.some((m) => panel.agentExpanded.has(m.id));
     // Keep an expanded run open when replies arrive, disappear, or a person splits the run.
     if (open) for (const m of run) panel.agentExpanded.add(m.id);
-    const names = [...new Map(run.map((m) => [m.sender.id, displayNameOf(m.sender)])).values()].join(", ");
-    const last = run[run.length - 1], text = (last.body || "").replace(/\s+/g, " ").trim() || "Attachment";
-    const preview = text.length > 180 ? text.slice(0, 179) + "…" : text;
-    const action = `${open ? "Hide" : "Show"} ${run.length} agent replies from ${names}`;
-    box.insertAdjacentHTML("beforeend", `<div class="agent-fold" data-agent-fold-row="${run[0].id}"><button type="button" data-agent-fold="${run[0].id}" aria-expanded="${!!open}" aria-label="${esc(action)}"><span aria-hidden="true">${open ? "▾" : "▸"}</span><span class="agent-fold-heading"><b>${run.length} agent replies</b><span class="agent-fold-names">${esc(names)}</span></span>${open ? "" : `<span class="agent-fold-preview">Latest · ${esc(displayNameOf(last.sender))}: ${esc(preview)}</span>`}</button></div>`);
-    if (open) renderList(box, run, { inThread: true, noDays: true, rootId: root.id, deferHydrate: true });
+    const middle = run.slice(1, -1);
+    renderList(box, [run[0]], { inThread: true, noDays: true, rootId: root.id, deferHydrate: true });
+    const names = [...new Map(middle.map((m) => [m.sender.id, displayNameOf(m.sender)])).values()].join(", ");
+    const action = `${open ? "Hide" : "Show"} ${middle.length} agent replies from ${names}`;
+    box.insertAdjacentHTML("beforeend", `<div class="agent-fold" data-agent-fold-row="${run[0].id}"><button type="button" data-agent-fold="${run[0].id}" aria-expanded="${!!open}" aria-label="${esc(action)}"><span aria-hidden="true">${open ? "▾" : "▸"}</span><span class="agent-fold-heading"><b>${middle.length} more agent replies</b><span class="agent-fold-names">${esc(names)}</span></span></button></div>`);
+    renderList(box, open ? run.slice(1) : [run[run.length - 1]], { inThread: true, noDays: true, rootId: root.id, deferHydrate: true });
   }
   box.querySelectorAll("[data-agent-fold]").forEach((button) => { button.onclick = () => toggleAgentFold(Number(button.dataset.agentFold)); });
   hydrateMessageList(box);

@@ -63,6 +63,7 @@ def test_hide_dms_desktop_undo_unread_poll_reopen_and_tasks(env):
         # and keyboard focus keeps a visible outline without opacity blink transitions.
         long_row = dm_row(dm_long["id"])
         pw.expect(long_row.locator(".count")).to_have_text("2")
+        pw.expect(long_row.locator(".name")).to_be_visible()
         before_box = long_row.locator(".name").bounding_box()
         long_row.locator("button.dm-link").focus()
         pw.expect(long_row.locator(".count")).to_have_css("opacity", "0")
