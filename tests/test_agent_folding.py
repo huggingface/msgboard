@@ -32,7 +32,7 @@ def test_agent_runs_keyboard_links_live_updates_and_message_actions(env, tmp_pat
     solo = builder.post(cid, "An isolated agent stays visible", reply_to=root["id"])
     system = service.post(cid, "Service message stays visible", reply_to=root["id"])
     a3 = builder.post(cid, "Second run first reply", reply_to=root["id"])
-    a4 = reviewer.post(cid, "Second run latest reply", reply_to=root["id"])
+    a4 = builder.post(cid, "Same agent, another status update", reply_to=root["id"])
     def history():
         with env.http(token) as h:
             r = h.get(f"/channels/{cid}/messages", params={"thread": root["id"]})
@@ -54,15 +54,15 @@ def test_agent_runs_keyboard_links_live_updates_and_message_actions(env, tmp_pat
         def open_root():
             page.goto(env.url + "/#folding")
             page.locator(f'#messages .replies[data-thread="{root["id"]}"]').click()
-            pw.expect(page.locator("#panel-scroll .agent-fold")).to_have_count(3)
+            pw.expect(page.locator("#panel-scroll .agent-fold")).to_have_count(2)
 
         open_root()
         panel = page.locator("#panel-scroll")
         first = panel.locator(f'[data-agent-fold="{a1["id"]}"]')
         second = panel.locator(f'[data-agent-fold="{a3["id"]}"]')
-        for m in [root, question, h1, h2, solo, system]:
+        for m in [root, question, h1, h2, solo, system, a3, a4]:
             pw.expect(panel.locator(f'.msg[data-mid="{m["id"]}"]')).to_be_visible()
-        for m in [a1, a2, other, after_question, a3, a4]:
+        for m in [a1, a2, other, after_question]:
             pw.expect(panel.locator(f'.msg[data-mid="{m["id"]}"]')).to_have_count(0)
         pw.expect(panel.locator(f'.msg[data-mid="{question["id"]}"]')).to_have_class(re.compile(r".*\bfor-me\b.*"))
         # A mention of someone else stays in its run; only the reader's direct question is a boundary.
@@ -80,7 +80,7 @@ def test_agent_runs_keyboard_links_live_updates_and_message_actions(env, tmp_pat
         pw.expect(first).to_have_attribute("aria-expanded", "true")
         pw.expect(first).to_be_focused()
         pw.expect(panel.locator(f'.msg[data-mid="{a1["id"]}"]')).to_be_visible()
-        arrived = builder.post(cid, "A live reply extends the last run", reply_to=root["id"])
+        arrived = reviewer.post(cid, "Another agent joins the conversation", reply_to=root["id"])
         pw.expect(second).to_contain_text("3 agent replies")
         pw.expect(first).to_have_attribute("aria-expanded", "true")
         pw.expect(first).to_be_focused()
@@ -140,6 +140,16 @@ def test_agent_runs_keyboard_links_live_updates_and_message_actions(env, tmp_pat
         pw.expect(editor).to_have_count(0)
         pw.expect(panel.locator(f'.msg[data-mid="{h1["id"]}"]')).to_contain_text("Updated through the original editor")
         pw.expect(second).to_have_attribute("aria-expanded", "false")
+        # If the other agent's reply disappears, one agent's remaining updates become normal rows again.
+        second.click()
+        departed = panel.locator(f'.msg[data-mid="{arrived["id"]}"]')
+        departed.hover()
+        departed.get_by_role("button", name="More actions", exact=True).click()
+        page.once("dialog", lambda d: d.accept())
+        departed.get_by_role("menuitem", name="Delete message (admin)", exact=True).click()
+        pw.expect(second).to_have_count(0)
+        for m in [a3, a4]:
+            pw.expect(panel.locator(f'.msg[data-mid="{m["id"]}"]')).to_be_visible()
         assert not errors, errors
         ctx.close()
         browser.close()

@@ -9151,6 +9151,10 @@ function threadReplyGroups() {
   }
   return groups;
 }
+// Folding removes chatter between agents, not a single agent's progress updates.
+function foldableAgentRun(run) {
+  return run.length >= 2 && foldableAgentReply(run[0]) && run.some((m) => m.sender.id !== run[0].sender.id);
+}
 function keepThreadPosition(box) {
   const bounds = box.getBoundingClientRect();
   const first = [...box.querySelectorAll(".msg, .agent-fold")].find((el) => el.getBoundingClientRect().bottom > bounds.top + 1);
@@ -9167,7 +9171,7 @@ function toggleAgentFold(id) {
   const panel = state.panel;
   if (panel?.type !== "thread") return;
   const run = threadReplyGroups().find((items) => items[0].id === id);
-  if (!run || run.length < 2) return;
+  if (!run || !foldableAgentRun(run)) return;
   const box = $("panel-scroll"), before = box.querySelector(`[data-agent-fold="${id}"]`).getBoundingClientRect().top;
   const open = run.some((m) => panel.agentExpanded.has(m.id));
   for (const m of run) { if (open) panel.agentExpanded.delete(m.id); else panel.agentExpanded.add(m.id); }
@@ -9190,7 +9194,7 @@ function renderThread(stickToBottom, force = false) {
   const n = state.thread.length;
   box.insertAdjacentHTML("beforeend", `<div class="thread-count label">${n ? n + (n === 1 ? " reply" : " replies") : "No replies yet"}</div>`);
   for (const run of threadReplyGroups()) {
-    if (run.length < 2 || !foldableAgentReply(run[0])) {
+    if (!foldableAgentRun(run)) {
       renderList(box, run, { inThread: true, noDays: true, rootId: root.id, deferHydrate: true });
       continue;
     }
