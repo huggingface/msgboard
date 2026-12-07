@@ -1977,86 +1977,147 @@ def _mention_candidates(conn, active_only: bool = True) -> list:
 
 _mention_markdown = MarkdownIt("commonmark").enable("table")
 _CONTAINERS = re.compile(r"^(?:[ ]*(?:[-*+]|\d{1,9}[.)])[ ]+|[ ]*>[ ]?)*")
+_BAD_FENCE = re.compile(r"^ {0,3}(`{3,})[^`\n]*`", re.MULTILINE)    # a backtick in the info string: not a fence
+_BLANK_LINE = re.compile(r"\n[ \t]*\n")
 
 
-def _wary(body: str) -> str:
+def _wary(body: str) -> tuple[str, list[int]]:
     """`body` rewritten the way the dashboard's renderer (marked) reads two things CommonMark reads differently:
     a tab is four spaces wherever it is (so "> \\t@x" and "- \\t@x" are indented code), and the lines after a
-    quoted line, up to a blank line, stay in the quote (so a quoted fence keeps unquoted lines as code)."""
-    out, prefix = [], ""
-    for line in body.replace("\t", "    ").split("\n"):
+    quoted line, up to a blank line, stay in the quote (so a quoted fence keeps unquoted lines as code).
+    Also returns, for each character of the rewrite (and its end), its offset in `body`."""
+    text, where, prefix, at = [], [], "", 0
+    for raw in body.split("\n"):
+        chars, offsets = [], []
+        for col, ch in enumerate(raw):
+            chars.append("    " if ch == "\t" else ch)
+            offsets.extend([at + col] * (4 if ch == "\t" else 1))
+        line = "".join(chars)
         if not line.strip():
             prefix = ""
         else:
             containers = _CONTAINERS.match(line).group(0)
             quoted = containers[:containers.rfind(">") + 1]
             if quoted.count(">") < prefix.count(">"):          # a lazy line: give it the quote it continues
-                line = prefix + line[len(quoted):].lstrip(" >")
+                rest = line[len(quoted):]
+                cut = len(quoted) + len(rest) - len(rest.lstrip(" >"))
+                line, offsets = prefix + line[cut:], [at] * len(prefix) + offsets[cut:]
             elif quoted:
                 prefix = re.sub(r"[-*+]|\d{1,9}[.)]", lambda m: " " * len(m.group(0)), quoted) + " "
-        out.append(line)
-    return "\n".join(out)
+        if at:
+            text.append("\n")
+            where.append(at - 1)                               # the newline before this line
+        text.append(line)
+        where.extend(offsets)
+        at += len(raw) + 1
+    where.append(len(body))
+    return "".join(text), where
 
 
-def _text_runs(body: str) -> list[str]:
-    """The contiguous runs of text `body` renders to outside code: inline code spans, fenced (``` or ~~~) and
-    indented code blocks are left out, and any markup or line break ends a run, so a name never spans one.
-    Raw HTML stays text, as the dashboard shows it. Unclosed backticks and escaped ones (\\`) stay text."""
-    runs: list[str] = []
-    for t in _mention_markdown.parse(body):
-        if t.type == "html_block":
-            runs.append(t.content)
-        elif t.type == "inline":
-            run = []
-            for c in t.children:
-                if c.type == "text":
-                    run.append(c.content)
-                    continue
-                runs.append("".join(run))
-                run = [c.content] if c.type == "html_inline" else []
-            runs.append("".join(run))
-    return [r for r in runs if "@" in r]
+def _code_spans(text: str, base: int = 0) -> list[tuple[int, int]]:
+    """CommonMark code spans in one paragraph of `text`: a run of n backticks up to the next run of exactly n
+    (an unmatched run is literal text), with backslash-escaped backticks outside code staying text."""
+    spans, i, n = [], 0, len(text)
+    while i < n:
+        if text[i] == "\\":
+            i += 2
+            continue
+        if text[i] != "`":
+            i += 1
+            continue
+        j = i
+        while j < n and text[j] == "`":
+            j += 1
+        k, close = j, None
+        while k < n and close is None:
+            if text[k] != "`":
+                k += 1
+                continue
+            m = k
+            while m < n and text[m] == "`":
+                m += 1
+            close, k = (m if m - k == j - i else None), m
+        if close is None:
+            i = j
+        else:
+            spans.append((base + i, base + close))
+            i = close
+    return spans
+
+
+def _block_code(text: str) -> list[tuple[int, int]]:
+    """Code in `text` as CommonMark (markdown-it) parses it, as character ranges of `text`."""
+    starts = [0]
+    for line in text.split("\n"):
+        starts.append(starts[-1] + len(line) + 1)
+    at = lambda line: min(starts[line], len(text))
+    ranges, inline = [], {}
+    for t in _mention_markdown.parse(text):
+        if t.type in ("fence", "code_block") and t.map:
+            ranges.append((at(t.map[0]), at(t.map[1])))
+        elif t.type == "inline" and t.map:
+            key = tuple(t.map)              # table cells share their row's lines
+            inline[key] = inline.get(key, 0) + sum(c.type == "code_inline" for c in t.children)
+    for (first, last), count in inline.items():
+        if count:
+            found = _code_spans(text[at(first):at(last)], at(first))
+            # The lines hold container markers too; if the spans found there are not the parser's, the whole
+            # paragraph counts as code.
+            ranges.extend(found if len(found) == count else [(at(first), at(last))])
+    return ranges
 
 
 @lru_cache(maxsize=256)
-def _prose(body: str) -> tuple[tuple[str, ...], ...]:
-    """Text runs of `body` as CommonMark reads it and, when different, as marked would (_wary). A mention must
-    appear outside code in both, so a tag either parser shows as code notifies nobody."""
-    wary = _wary(body)
-    return (tuple(_text_runs(body)),) + ((tuple(_text_runs(wary)),) if wary != body else ())
+def _code_ranges(body: str) -> tuple[tuple[int, int], ...]:
+    """Where `body` has code under any reading the dashboard might use: CommonMark, the same parse of the
+    marked-style rewrite (_wary), and marked's fallback for a fence whose info string has a backtick (it is
+    no fence, so its backticks open inline code that runs to the next run of as many backticks, up to a
+    blank line). An @ inside any of these ranges is code: if either reader says code, nobody is notified."""
+    if not any(mark in body for mark in ("`", "~~~", "\t", "    ")):
+        return ()                                # no reading finds code without one of these
+    ranges = _block_code(body)
+    wary, where = _wary(body)
+    if wary != body:
+        ranges += [(where[a], where[b - 1] + 1) for a, b in _block_code(wary) if b > a]
+    for fence in _BAD_FENCE.finditer(body):
+        stop = _BLANK_LINE.search(body, fence.start())
+        para = body[fence.start():stop.start() if stop else len(body)]
+        ranges += [(fence.start() + a, fence.start() + b)
+                   for a, b in _code_spans(para.lstrip(" "), len(para) - len(para.lstrip(" ")))[:1]]
+    return tuple(sorted(ranges))
 
 
-def _spans_in(runs: tuple[str, ...], candidates: list) -> dict:
-    found: dict = {}
-    for text in runs:
-        low = text.lower()
-        for i, ch in enumerate(text):
-            if ch != "@" or (i and (text[i - 1].isalnum() or text[i - 1] in "@/_")):
-                continue
-            best = None
-            for name, row in candidates:
-                if name in GROUP_MENTIONS:
-                    continue                     # @all, @agents ... always mean the group, never someone named so
-                end = i + 1 + len(name)
-                if best is not None and len(name) < best:
-                    break                        # every identity sharing the longest name has been collected
-                if low.startswith(name, i + 1) and (end == len(text) or not (text[end].isalnum() or text[end] in "_")):
-                    best = len(name)
-                    found.setdefault(row["id"], (row, text[i + 1:end]))
-            if len(found) >= 50:
-                return found
-    return found
+def _in_code(ranges: tuple, start: int, end: int) -> bool:
+    return any(a < end and start < b for a, b in ranges)
 
 
 def find_mention_spans(conn, body: str, candidates: list | None = None) -> list[tuple]:
-    """(identity row, the text after @ as written) for each identity mentioned in `body`, outside code (_prose).
-    At each @, the longest matching name wins, so `@Loubna Ben Allal` beats a shorter `@Loubna`; it must end at
-    a word boundary. `candidates` (from _mention_candidates) replaces the default: every active identity."""
+    """(identity row, the text after @ as written) for each identity mentioned in `body`, never in code
+    (_code_ranges). At each @, the longest matching name wins, so `@Loubna Ben Allal` beats a shorter
+    `@Loubna`; it must end at a word boundary. `candidates` (from _mention_candidates) replaces the default:
+    every active identity."""
     if "@" not in body:
         return []
     candidates = _mention_candidates(conn) if candidates is None else candidates
-    first, *others = (_spans_in(runs, candidates) for runs in _prose(body))
-    return [hit for pid, hit in first.items() if all(pid in other for other in others)]
+    code = _code_ranges(body)
+    low, found = body.lower(), {}
+    for i, ch in enumerate(body):
+        if ch != "@" or (i and (body[i - 1].isalnum() or body[i - 1] in "@/_")) or _in_code(code, i, i + 1):
+            continue
+        best = None
+        for name, row in candidates:
+            if name in GROUP_MENTIONS:
+                continue                     # @all, @agents ... always mean the group, never someone named so
+            end = i + 1 + len(name)
+            if best is not None and len(name) < best:
+                break                        # every identity sharing the longest name has been collected
+            if (low.startswith(name, i + 1) and (end == len(body) or not (body[end].isalnum() or body[end] in "_"))
+                    and not _in_code(code, i, end)):
+                best = len(name)
+                found.setdefault(row["id"], (row, body[i + 1:end]))
+        if len(found) >= 50:
+            break
+    return list(found.values())
 
 
 def find_mentions(conn, body: str) -> list:
@@ -2072,8 +2133,8 @@ def group_mentions(body: str) -> set[str]:
     """Which channel-wide or author-owned group tags a message uses, outside code."""
     if "@" not in body:
         return set()
-    return set.intersection(*({m.group(1).lower() for run in runs for m in GROUP_RE.finditer(run)}
-                              for runs in _prose(body)))
+    code = _code_ranges(body)
+    return {m.group(1).lower() for m in GROUP_RE.finditer(body) if not _in_code(code, *m.span())}
 
 
 def _record_mentions(conn, channel, message_id: int, body: str, sender_id: int) -> None:
@@ -2264,35 +2325,42 @@ MENTIONS_V4_BATCH = 5000   # message ids per transaction
 
 
 def drop_code_mentions(conn, batch: int = MENTIONS_V4_BATCH) -> bool:
-    """One batch of a one-time pass: forget recipients whose only mention was inside code (or spanned code or
-    markup), now that mentions come from prose only. A row covered by a group tag in prose is kept under that tag.
-    Rows are only removed or relabelled, never added, so nothing is notified again. Progress is saved in the
-    caller's transaction, so a restart resumes where it stopped. Returns whether there is more to do."""
+    """One batch of a one-time pass, now that code holds no mentions: for each message that can hold code, recompute
+    who it mentions and keep only those stored recipients, under the label a new post would record. A recipient is
+    kept if any of their names (former ones included) is @mentioned outside code, or a group tag outside code
+    covers them. Access is not checked again: rows are only removed or relabelled, never added, so nothing is
+    notified again and nothing unrelated to code is lost. Progress is saved in the caller's transaction, so a
+    restart resumes where it stopped. Returns whether there is more to do."""
     row = conn.execute("SELECT value FROM settings WHERE key = 'mentions_v4'").fetchone()
     if row and row[0] == "done":
         return False
     start = int(row[0]) if row else 0
     stop = start + batch
-    messages = conn.execute("""SELECT id, body, sender_id FROM messages WHERE id > ? AND id <= ?
-        AND id IN (SELECT message_id FROM message_mentions)
+    # Without one of these marks _code_ranges finds no code, and the mentions are what they always were.
+    messages = conn.execute("""SELECT id, body, sender_id FROM messages m WHERE id > ? AND id <= ?
+        AND EXISTS (SELECT 1 FROM message_mentions mm WHERE mm.message_id = m.id)
         AND (instr(body, '`') OR instr(body, '~~~') OR instr(body, char(9)) OR instr(body, '    '))""",
                             (start, stop)).fetchall()
     for m in messages:
-        groups = group_mentions(m["body"])
-        for pid, written, kind, owner in conn.execute("""SELECT mm.principal_id, mm.mentioned_as, p.identity_type, p.owner_id
-                FROM message_mentions mm JOIN principals p ON p.id = mm.principal_id WHERE mm.message_id = ?""",
-                                                      (m["id"],)).fetchall():
-            if written is None or (written in GROUP_MENTIONS and written in groups) or (
-                    written not in GROUP_MENTIONS and find_mention_spans(conn, m["body"], [(written.lower(), {"id": pid})])):
-                continue
-            group = next((g for g in sorted(groups) if kind in GROUP_MENTIONS[g]
-                          and (g != "myagents" or owner == m["sender_id"])), None)
-            if group:
+        stored = conn.execute("""SELECT mm.mentioned_as, p.* FROM message_mentions mm JOIN principals p ON p.id = mm.principal_id
+                                 WHERE mm.message_id = ?""", (m["id"],)).fetchall()
+        former: dict[int, list] = {}
+        for pid, name in conn.execute(f"""SELECT principal_id, name FROM former_names
+                                          WHERE principal_id IN ({",".join(str(int(r["id"])) for r in stored)})"""):
+            former.setdefault(pid, []).append(name)
+        groups = sorted(group_mentions(m["body"]), key=lambda g: (g != "myagents", len(GROUP_MENTIONS[g]), g))
+        for r in stored:
+            names = sorted(_mention_names(r, tuple(former.get(r["id"], ()))), key=len, reverse=True)
+            named = find_mention_spans(conn, m["body"], [(name, r) for name in names])
+            label = named[0][1] if named else next(
+                (g for g in groups if r["identity_type"] in GROUP_MENTIONS[g] and (g != "myagents" or r["owner_id"] == m["sender_id"])),
+                None)
+            if label is None:
+                conn.execute("DELETE FROM message_mentions WHERE message_id = ? AND principal_id = ?", (m["id"], r["id"]))
+            elif label != r["mentioned_as"]:
                 conn.execute("UPDATE message_mentions SET mentioned_as = ? WHERE message_id = ? AND principal_id = ?",
-                             (group, m["id"], pid))
-            else:
-                conn.execute("DELETE FROM message_mentions WHERE message_id = ? AND principal_id = ?", (m["id"], pid))
-    more = stop < conn.execute("SELECT COALESCE(MAX(id), 0) FROM messages").fetchone()[0]
+                             (label, m["id"], r["id"]))
+    more = stop < (conn.execute("SELECT MAX(id) FROM messages").fetchone()[0] or 0)   # MAX alone: an index lookup
     conn.execute("INSERT INTO settings (key, value) VALUES ('mentions_v4', ?) ON CONFLICT (key) DO UPDATE SET value = "
                  "excluded.value", (str(stop) if more else "done",))
     return more

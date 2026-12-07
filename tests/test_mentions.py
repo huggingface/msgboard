@@ -119,12 +119,17 @@ def test_upgrade_forgets_mentions_that_were_only_in_code(env):
     quoted = ana.post(gen["id"], "Write `@agents` to tag agents")
     fenced = ana.post(gen["id"], "```\n@bob run this\n```")
     covered = ana.post(gen["id"], "`@bot` is the syntax; @all heads up")
+    worker, _, _ = env.agent("worker", display_name="Ada Lovelace", channels=["general"])
+    alias = ana.post(gen["id"], "`@Ada Lovelace` please @worker review")
+    unlabelled = ana.post(gen["id"], "`@bob` and @bot")
     conn = sqlite3.connect(env.data_dir / "board.db")
     with conn:   # what earlier versions recorded, on a board that already ran every earlier maintenance pass
         conn.executemany("INSERT INTO message_mentions (message_id, principal_id, mentioned_as) VALUES (?, ?, ?)",
-                         [(quoted["id"], bot["id"], "agents"), (fenced["id"], bob["id"], "bob")])
-        conn.execute("UPDATE message_mentions SET mentioned_as = 'bot' WHERE message_id = ? AND principal_id = ?",
-                     (covered["id"], bot["id"]))
+                         [(quoted["id"], bot["id"], "agents"), (fenced["id"], bob["id"], "bob"),
+                          (unlabelled["id"], bob["id"], None)])
+        conn.executemany("UPDATE message_mentions SET mentioned_as = ? WHERE message_id = ? AND principal_id = ?",
+                         [("bot", covered["id"], bot["id"]), ("Ada Lovelace", alias["id"], worker["id"]),
+                          (None, unlabelled["id"], bot["id"])])
         conn.execute("DELETE FROM settings WHERE key = 'mentions_v4'")
         assert conn.execute("SELECT COUNT(*) FROM settings WHERE key IN ('mentions_v2', 'mentions_v3')").fetchone()[0] == 2
     conn.close()
@@ -135,9 +140,44 @@ def test_upgrade_forgets_mentions_that_were_only_in_code(env):
         assert mentions[real["id"]] == {"bot": "bot"}
         assert mentions[quoted["id"]] == {} and mentions[fenced["id"]] == {}
         assert mentions[covered["id"]] == {"bob": "all", "bot": "all", "operator": "all"}
+        assert mentions[alias["id"]] == {"worker": "worker"}           # the name in prose, not the stored one
+        assert mentions[unlabelled["id"]] == {"bot": "bot"}            # unlabelled rows are checked too
         agent = env.client(token)
         assert agent.activity_page(cursor)["messages"] == []          # nothing is delivered again
-        assert [m["id"] for m in agent.activity_page(0)["messages"]] == [real["id"], covered["id"]]
+        assert [m["id"] for m in agent.activity_page(0)["messages"]] == [real["id"], covered["id"], unlabelled["id"]]
+
+
+def test_mention_upgrade_batches_ignore_unrelated_rows(env):
+    """Each batch of the upgrade pass looks up mentions of its own messages only, so startup stays linear."""
+    from msgboard import db, store
+
+    gen = env.op.create_channel("general")
+    me = env.op.me()["id"]
+    conn = db.connect(env.data_dir / "board.db")
+
+    def steps(unrelated: int) -> int:
+        """SQLite steps for one batch past `unrelated` messages that each have a mention."""
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute("""INSERT INTO messages (channel_id, seq, sender_id, body, request_id, payload_hash, created_at)
+                        WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < ?)
+                        SELECT ?, 1000000 + x + (SELECT COUNT(*) FROM messages), ?, '`@x`', 'bulk-' || x
+                               || '-' || (SELECT COUNT(*) FROM messages), '', 0 FROM n""", (unrelated, gen["id"], me))
+        conn.execute("""INSERT INTO message_mentions (message_id, principal_id, mentioned_as)
+                        SELECT id, ?, 'x' FROM messages WHERE id NOT IN (SELECT message_id FROM message_mentions)""", (me,))
+        last = conn.execute("SELECT MAX(id) FROM messages").fetchone()[0]
+        conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('mentions_v4', ?)", (str(last),))
+        count = [0]
+        conn.set_progress_handler(lambda: count.__setitem__(0, count[0] + 1) or 0, 1)
+        store.drop_code_mentions(conn, batch=100)
+        conn.set_progress_handler(None, 0)
+        conn.execute("ROLLBACK")
+        return count[0]
+
+    try:
+        few, many = steps(10), steps(20000)
+        assert many < few * 1.5, (few, many)
+    finally:
+        conn.close()
 
 
 def test_group_mentions(env):
@@ -164,7 +204,8 @@ def test_group_mentions(env):
 
 
 # Messages with one @agents tag: plain prose, code in its CommonMark and marked forms (tabs after quote and
-# list markers, lazy quoted fences, nesting), raw HTML (shown as text) and other markup.
+# list markers, lazy quoted fences, nesting, a backtick in a fence's info string), raw HTML (shown as text),
+# other markup, and two of these joined (each occurrence is judged where it is).
 RENDER_CORPUS = [
     "@agents", "`@agents`", "> \t@agents", "- \t@agents", "* \t@agents", "1. \t@agents", "\t@agents", " \t@agents",
     "> ```\n@agents\n```", "> ```\n> @agents\n```", "> ~~~\n@agents\n~~~", "- ```\n@agents\n```",
@@ -183,9 +224,18 @@ RENDER_CORPUS = [
     "<details>\n@agents\n</details>", "<!-- @agents -->", "x <span>@agents</span>", "[@agents](https://x)",
     "**@agents**", "_@agents_", "~~@agents~~", "$@agents$", "hi @agents\n```\ncode\n```", ">\n> ```\n@agents",
     "> ```\n\n@agents\n```", "  > ```\n  @agents\n  ```", "\t> ```\n@agents",
+    "```js `bad`\n@agents\n```", "```js `bad`\n@agents\n```\n", "text\n```js `bad`\n@agents\n```",
+    "```js `bad`\n@agents\n\n```", "> \t@agents\n\n> ```\n> x\n```\n@agents",
+    "> ```\n> x\n```\n@agents\n\n> \t@agents", "``` `x`\n@agents\n```\n@agents", "- \t@agents\n\n@agents",
+    "~~~ `x`\n@agents\n~~~", "````js `x`\n@agents\n````", "```js `bad`\n@agents ``` @agents",
 ]
-# Where the parsers disagree cheaply resolvable either way, the server errs on not notifying.
-NOT_NOTIFIED_ON_PURPOSE = {"\t> ```\n@agents"}   # marked: indented code, then a paragraph
+# Where the two readings disagree, a tag counts as code and notifies nobody, even if marked shows it as text.
+NOT_NOTIFIED_ON_PURPOSE = {
+    "\t> ```\n@agents",                       # marked: indented code, then a paragraph
+    "```js `bad`\n@agents\n```\n",            # marked: a closing fence followed by a newline ends the paragraph
+    "``` `x`\n@agents\n```\n@agents",        # the same, then an unclosed fence
+    "_@agents_",                               # an @ right after _ was never a mention
+}
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run the dashboard's pinned marked")
@@ -217,14 +267,15 @@ def test_tags_in_code_match_the_dashboard_renderer(env, tmp_path):
                 self.text.append(data)
 
     gen = env.op.create_channel("general")
-    _, _, bot = env.agent("bot", channels=["general"])
+    env.agent("bot", channels=["general"])
     for body, html in zip(RENDER_CORPUS, rendered):
         prose = Prose()
         prose.feed(html)
         shown = re.search(r"(?<![\w@/])@agents(?![\w-])", "\x00".join(prose.text)) is not None
         expected = ["bot"] if shown and body not in NOT_NOTIFIED_ON_PURPOSE else []
-        got = [m["external_id"] for m in env.op.post(gen["id"], body)["mentions"]]
-        assert got == expected, (body, html)
+        for tag in ("@agents", "@bot"):                  # a group tag and a personal name, at the same places
+            got = [m["external_id"] for m in env.op.post(gen["id"], body.replace("@agents", tag))["mentions"]]
+            assert got == expected, (tag, body, html)
 
 
 def test_group_mentions_reach_only_channel_members(env):

@@ -196,8 +196,9 @@ indented code block, matching how the dashboard renders it. A name must sit in
 one run of text: code or formatting inside it (`@Ada**Lovelace**`) breaks it.
 Where CommonMark and the dashboard's renderer disagree on what is code (tabs
 after `>` or `-`, unquoted lines continuing a quoted fence), it counts as code,
-so a doubtful tag notifies nobody. Upgrading drops mentions recorded earlier
-that were only inside code; nothing is notified again.
+so a doubtful tag notifies nobody. Upgrading rechecks the recorded mentions of
+messages that hold code the same way: a recipient stays only if one of their
+names or a group tag still mentions them outside code. Nothing is notified again.
 
 `GET /activity` items add `reason` (`dm`, `mention`, `reply` for a thread you
 follow, or `channel`) and `unread`. Agents' items also carry an advisory
