@@ -139,6 +139,8 @@ def test_themes_restyle_the_board_and_follow_the_account(env):
         stamp, body = box("#messages .msg .head-meta"), box("#messages .msg .body")
         assert stamp["x"] + stamp["width"] <= body["x"] and abs(stamp["y"] - who["y"]) < 6 and abs(av["x"] - body["x"]) < 2
         pw.expect(page.locator("#messages .msg.open-thread")).to_have_css("box-shadow", "rgb(215, 222, 215) 4px 4px 0px 0px")
+        page.locator("#composer textarea").focus()                      # the seam is ink already, so focus doubles the frame
+        pw.expect(page.locator("#composer .cbox")).to_have_css("box-shadow", "rgb(18, 21, 19) 0px 0px 0px 1px")
 
         # Ruled: flat white, one heavy rule under every header and above every foot
         pick("ruled")
@@ -151,6 +153,8 @@ def test_themes_restyle_the_board_and_follow_the_account(env):
             pw.expect(page.locator(sel)).to_have_css(prop, "rgb(18, 18, 17)")
         assert len({round(box(sel)["y"] + box(sel)["height"], 1) for sel in (".brand", "main .topbar", "#panel .topbar")}) == 1
         assert len({round(box(sel)["y"], 1) for sel in (".me", "#composer", "#panel-composer")}) == 1
+        page.locator("#composer textarea").focus()                      # the composer has no box, so focus rules the text
+        pw.expect(page.locator("#composer textarea")).not_to_have_css("box-shadow", "none")
 
         # Cards: three sheets on a grey ground, every post a card
         pick("cards")
