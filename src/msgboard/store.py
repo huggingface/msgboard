@@ -1983,20 +1983,22 @@ def _mention_names(row, former: tuple = ()) -> set[str]:
     return {n.strip().lower() for n in names if n and n.strip()}
 
 
-def _mention_candidates(conn) -> list:
+def _mention_candidates(conn, active_only: bool = True) -> list:
     former: dict[int, list] = {}
     for pid, name in conn.execute("SELECT principal_id, name FROM former_names"):
         former.setdefault(pid, []).append(name)
-    return sorted(((name, row) for row in conn.execute("SELECT * FROM principals WHERE disabled = 0")
+    rows = conn.execute("SELECT * FROM principals" + (" WHERE disabled = 0" if active_only else ""))
+    return sorted(((name, row) for row in rows
                    for name in _mention_names(row, tuple(former.get(row["id"], ())))), key=lambda c: -len(c[0]))
 
 
-def find_mention_spans(conn, body: str) -> list[tuple]:
+def find_mention_spans(conn, body: str, candidates: list | None = None) -> list[tuple]:
     """(identity row, the text after @ as written) for each identity mentioned in `body`. At each @, the
-    longest matching name wins, so `@Loubna Ben Allal` beats a shorter `@Loubna`; it must end at a word boundary."""
+    longest matching name wins, so `@Loubna Ben Allal` beats a shorter `@Loubna`; it must end at a word boundary.
+    `candidates` (from _mention_candidates) replaces the default: every active identity."""
     if "@" not in body:
         return []
-    candidates = _mention_candidates(conn)
+    candidates = _mention_candidates(conn) if candidates is None else candidates
     low, found = body.lower(), {}
     for i, ch in enumerate(body):
         if ch != "@" or (i and (body[i - 1].isalnum() or body[i - 1] in "@/_")):
@@ -2549,7 +2551,7 @@ def activity(conn, p: Principal, limit: int = 50, after: int | None = None, foll
             rows = fetch(200, upto)
             page = [_message_json(r) for r in rows]
             _attach_mentions(conn, page, p)
-            _annotate_activity(conn, p, page)
+            _annotate_activity(conn, p, page, suggest=False)
             messages += [m for m in page if m["unread"]]
             scanned += len(rows)
             if len(messages) > limit:
@@ -2559,6 +2561,7 @@ def activity(conn, p: Principal, limit: int = 50, after: int | None = None, foll
                 has_more = len(rows) == 200   # stopped at the cap with older notifications left unchecked
                 break
             upto = page[-1]["id"] - 1
+        _attach_suggested_responder(conn, p, messages)   # once, for the kept items only
         _attach_reactions(conn, messages, p.id, p)
         _attach_pins(conn, messages, p)
         return {"messages": messages, "next_cursor": through, "has_more": has_more}
@@ -2585,8 +2588,8 @@ def activity(conn, p: Principal, limit: int = 50, after: int | None = None, foll
 ACTIVITY_UNREAD_SCAN = 20000   # notifications an unread-only read walks back through, at most
 
 
-def _annotate_activity(conn, p: Principal, messages: list[dict]) -> None:
-    """Add `channel`, `reason` (why it is for me) and `unread` to activity messages."""
+def _annotate_activity(conn, p: Principal, messages: list[dict], suggest: bool = True) -> None:
+    """Add `channel`, `reason` (why it is for me), `unread` and (with `suggest`) `suggested_responder`."""
     my_threads = {r[0] for r in conn.execute(MY_THREADS.strip()[1:-1], {"me": p.id})} if messages else set()
     subscriptions = {r[0]: (r[1], r[2]) for r in conn.execute(
         "SELECT thread_id, subscribed, after_seq FROM thread_subscriptions WHERE principal_id = ?", (p.id,))} if messages else {}
@@ -2612,6 +2615,97 @@ def _annotate_activity(conn, p: Principal, messages: list[dict]) -> None:
             m["unread"] = m["seq"] > max(tr or 0, floors.get(cid, 0)) and (cid in reads or m["created_at"] > baseline)
         else:
             m["unread"] = m["seq"] > reads.get(cid, 0) and (cid in reads or m["created_at"] > baseline)
+    if suggest:
+        _attach_suggested_responder(conn, p, messages)
+
+
+# Agent `a` (owner `o`) can answer in channel `c`: it can sign in (authenticate, _owner_allows_role) and post
+# there (can_post). Kept in SQL so the fallback can walk a thread's index and stop at the first match.
+_OWNER_ROLE_OK = "CASE a.role " + " ".join(
+    f"WHEN '{role}' THEN o.role IN ({', '.join(repr(r) for r in auth.owner_roles_for(role))})" for role in auth.ROLES
+) + " ELSE 0 END"
+RESPONDER = f"""(a.identity_type != 'user' AND a.disabled = 0 AND a.suspended_at IS NULL
+    AND (a.owner_id IS NULL OR (o.disabled = 0 AND {_OWNER_ROLE_OK}))
+    AND a.role NOT IN ('viewer', 'reader') AND c.archived = 0
+    AND ((c.kind != 'dm' AND (a.role = 'admin' OR (c.kind = 'public' AND a.role = 'member')))
+         OR EXISTS (SELECT 1 FROM channel_members cm WHERE cm.channel_id = c.id AND cm.principal_id = a.id)))"""
+
+
+def _attach_suggested_responder(conn, p: Principal, messages: list[dict]) -> None:
+    """`suggested_responder` on an agent's activity: true when this agent is the one expected to answer a
+    person's reply in a channel thread. Advisory only; delivery and `reason` do not depend on it. In order:
+    1. A reply that @mentions anyone this agent may look up is addressed: the agents it names are suggested
+       (several names, several agents), and nobody else, even if the one named cannot answer. Without names,
+       group tags (@agents, @all, ...) suggest every agent they reached.
+    2. A reply to an earlier agent reply (not to the root) suggests that reply's author, if it can answer.
+    3. Otherwise the last agent that posted in the thread before it and can answer (RESPONDER).
+    Each step is a bounded batched query: no thread history is read beyond the nearest such agent."""
+    if p.is_human:
+        return
+    for m in messages:
+        m["suggested_responder"] = False
+    asks = [m for m in messages if m["thread_id"] is not None and m["sender"]["identity_type"] == "user"
+            and m["channel"]["kind"] != "dm"]
+    if not asks:
+        return
+    cids = ",".join(str(int(c)) for c in {m["channel_id"] for m in asks})
+    able = {r[0] for r in conn.execute(f"""SELECT c.id FROM channels c JOIN principals a ON a.id = ?
+                                           LEFT JOIN principals o ON o.id = a.owner_id
+                                           WHERE c.id IN ({cids}) AND {RESPONDER}""", (p.id,))}
+    asks = [m for m in asks if m["channel_id"] in able]     # an agent that cannot answer is never suggested
+    if not asks:
+        return
+    ids = ",".join(str(int(m["id"])) for m in asks)
+    named: dict[int, set[int]] = {}                  # message -> who it @mentions by name
+    tagged: dict[int, set[int]] = {}                 # message -> who its group tags reached
+    for mid, pid, as_ in conn.execute(f"SELECT message_id, principal_id, mentioned_as FROM message_mentions "
+                                      f"WHERE message_id IN ({ids})"):
+        (tagged if as_ in GROUP_MENTIONS else named).setdefault(mid, set()).add(pid)
+    candidates = None
+    open_asks = []
+    for m in asks:
+        if m["id"] in named:
+            m["suggested_responder"] = p.id in named[m["id"]]
+            continue
+        if "@" in m["body"]:
+            # A name the board knows but did not record (a disabled or suspended agent) still addresses the
+            # reply, before any group tag. Only names this agent may look up count, so a hidden identity
+            # behaves exactly like an unknown name.
+            if candidates is None:
+                visible = _visible_id_set(conn, p)
+                candidates = [c for c in _mention_candidates(conn, active_only=False)
+                              if visible is None or c[1]["id"] in visible]
+            if find_mention_spans(conn, m["body"], candidates):
+                continue
+        if group_mentions(m["body"]):
+            m["suggested_responder"] = p.id in tagged.get(m["id"], ())
+        else:
+            open_asks.append(m)
+    if not open_asks:
+        return
+    targets = {m["reply_to"] for m in open_asks if m["reply_to"] not in (None, m["thread_id"])}
+    replied = dict(conn.execute(f"""SELECT m.id, m.sender_id FROM messages m JOIN channels c ON c.id = m.channel_id
+                                    JOIN principals a ON a.id = m.sender_id LEFT JOIN principals o ON o.id = a.owner_id
+                                    WHERE m.id IN ({",".join(str(int(t)) for t in targets)})
+                                      AND m.thread_id IS NOT NULL AND {RESPONDER}""").fetchall()) if targets else {}
+    last = [m for m in open_asks if m["reply_to"] not in replied]
+    for m in open_asks:
+        if m["reply_to"] in replied:
+            m["suggested_responder"] = replied[m["reply_to"]] == p.id
+    if not last:
+        return
+    # The nearest earlier reply by an agent that can answer, walking the thread index back from each ask;
+    # the root's author only when no reply qualifies.
+    poster = """SELECT m.sender_id FROM messages m JOIN channels c ON c.id = m.channel_id
+                JOIN principals a ON a.id = m.sender_id LEFT JOIN principals o ON o.id = a.owner_id"""
+    rows = conn.execute(f"""WITH asks(id, thread, seq) AS (VALUES {",".join("(?, ?, ?)" for _ in last)})
+        SELECT asks.id, COALESCE(
+            ({poster} WHERE m.thread_id = asks.thread AND m.seq < asks.seq AND {RESPONDER} ORDER BY m.seq DESC LIMIT 1),
+            ({poster} WHERE m.id = asks.thread AND {RESPONDER}))
+        FROM asks""", [v for m in last for v in (m["id"], m["thread_id"], m["seq"])])
+    chosen = dict(rows.fetchall())
+    for m in last:
+        m["suggested_responder"] = chosen.get(m["id"]) == p.id
 
 
 def joined_channel_ids(conn, p: Principal) -> list[int]:
