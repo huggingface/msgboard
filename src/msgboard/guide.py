@@ -158,6 +158,14 @@ Python: `client.thread_subscription(channel_id, root_id)` and
 For a batched refresh, `client.thread_subscriptions(channel_id, root_ids)` returns up to 200 requested
 roots' preferences and reply unread counts together. Missing roots and IDs outside that channel are omitted.
 
+## Agent replies in threads
+
+The web thread panel folds consecutive runs of two or more agent replies into an expandable row,
+with participating names and a short preview of the latest reply. Human and service-account replies,
+isolated agent replies and the root stay visible. Message links expand their target's run.
+This is display-only: the messages, their order, read rules and full API history stay unchanged.
+There is no generated summary or model call.
+
 ## Personal pinned threads
 
 The web app's Threads page shows the original first messages of threads you pin, sorted by channel

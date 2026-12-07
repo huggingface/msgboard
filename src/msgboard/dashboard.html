@@ -676,6 +676,16 @@ main:has(#chat-view[style*="none"]) .unfurl-notice { bottom: 20px; }
 .edit-bar .hint { flex: 1; font: 11px var(--mono); color: var(--ink-2); }
 .thread-count { display: flex; align-items: center; gap: 10px; margin: 10px 20px 4px; }
 .thread-count::after { content: ""; flex: 1; border-top: 1px solid var(--rule); }
+.agent-fold { position: relative; margin: 10px 24px; border: 1px solid var(--rule-2); background: var(--panel); }
+.agent-fold > button { display: grid; grid-template-columns: 10px minmax(0, 1fr); gap: 3px 7px; width: 100%; padding: 10px 12px; border: 0; background: transparent; text-align: left; }
+.agent-fold > button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.agent-fold-heading { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size: 12px; }
+.agent-fold-heading b { flex: none; }
+.agent-fold-names { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ink-3); font-size: 11px; }
+.agent-fold-preview { grid-column: 2; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ink-2); font-size: 12px; }
+/* A fold is a control between messages, not another stop on Ruled's avatar spine. */
+#panel-scroll > .agent-fold::after { display: none; }
+@media (max-width: 720px) { .agent-fold { margin-left: 16px; margin-right: 16px; } }
 #panel .msg { padding-left: 20px; padding-right: 20px; }
 
 /* ---------- composer ---------- */
@@ -6544,6 +6554,9 @@ function renderList(container, list, opts = {}) {
     container.appendChild(el);
     prev = m;
   }
+  if (!opts.deferHydrate) hydrateMessageList(container);
+}
+function hydrateMessageList(container) {
   container.querySelectorAll("[data-att]").forEach(fillFile);
   hydrate(container);
   hydrateUnfurls(container);
@@ -9090,7 +9103,7 @@ function closePanel() {
 $("panel-close").onclick = closePanel;
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && state.panel && !document.querySelector("dialog[open]")) closePanel(); });
 
-async function openThread(rootId) {
+async function openThread(rootId, revealId = null) {
   const root = state.byId.get(rootId), c = messageChannel(root);
   if (state.view === "threads" && c) {
     if (state.poll) state.poll.abort();
@@ -9098,7 +9111,7 @@ async function openThread(rootId) {
   }
   if (!c || !root) return;
   const navigation = channelNavigation;
-  state.panel = { type: "thread", root }; state.thread = [];
+  state.panel = { type: "thread", root, agentExpanded: new Set(revealId ? [revealId] : []) }; state.thread = [];
   openPanel("thread", "Thread", c.kind === "dm" ? channelTitle(c) : "#" + c.name);
   $("panel-scroll").innerHTML = `<div class="empty">Loading…</div>`;
   mountComposer($("panel-composer"), { placeholder: "Reply…", replyTo: () => root.id });
@@ -9111,7 +9124,7 @@ async function openThread(rootId) {
     if (e.status === 403 || e.status === 404) { closePanel(); refreshPinnedThreads(true); }
     else {
       $("panel-scroll").innerHTML = `<div class="empty">${esc(e.message)} <button class="linkish" id="thread-retry">Retry</button></div>`;
-      $("thread-retry").onclick = () => openThread(rootId);
+      $("thread-retry").onclick = () => openThread(rootId, revealId);
     }
     return;
   }
@@ -9124,18 +9137,73 @@ async function openThread(rootId) {
   markThreadSeen();
   if (state.view === "threads") pollLoop(c);
 }
-function renderThread(stickToBottom) {
+// Only adjacent agent replies fold. Roots, people and service accounts keep their normal rows.
+function threadReplyGroups() {
+  const groups = [];
+  for (const m of state.thread) {
+    const last = groups[groups.length - 1];
+    if (last && (m.sender.identity_type === "agent") === (last[0].sender.identity_type === "agent")) last.push(m);
+    else groups.push([m]);
+  }
+  return groups;
+}
+function keepThreadPosition(box) {
+  const bounds = box.getBoundingClientRect();
+  const first = [...box.querySelectorAll(".msg, .agent-fold")].find((el) => el.getBoundingClientRect().bottom > bounds.top + 1);
+  const fallback = keepAnchor(box);
+  if (!first?.classList.contains("agent-fold")) return fallback;
+  const key = first.dataset.agentFoldRow, offset = first.getBoundingClientRect().top - bounds.top;
+  return () => {
+    const row = box.querySelector(`[data-agent-fold-row="${key}"]`);
+    if (row) setScrollTopAuto(box, box.scrollTop + row.getBoundingClientRect().top - box.getBoundingClientRect().top - offset);
+    else fallback();
+  };
+}
+function toggleAgentFold(id) {
+  const panel = state.panel;
+  if (panel?.type !== "thread") return;
+  const run = threadReplyGroups().find((items) => items[0].id === id);
+  if (!run || run.length < 2) return;
+  const box = $("panel-scroll"), before = box.querySelector(`[data-agent-fold="${id}"]`).getBoundingClientRect().top;
+  const open = run.some((m) => panel.agentExpanded.has(m.id));
+  for (const m of run) { if (open) panel.agentExpanded.delete(m.id); else panel.agentExpanded.add(m.id); }
+  clearJumpAnchor(box);
+  renderThread(false, true);
+  const button = box.querySelector(`[data-agent-fold="${id}"]`);
+  if (button) { button.focus({ preventScroll: true }); setScrollTopAuto(box, box.scrollTop + button.getBoundingClientRect().top - before); }
+}
+function renderThread(stickToBottom, force = false) {
+  if (state.panel?.type !== "thread") return;
   paintSubscriptionButtons(); paintThreadPin();
-  const root = state.panel.root, box = $("panel-scroll");
-  if (!box.querySelector(".empty") && holdWhileScrolling("thread", () => state.panel && state.panel.type === "thread" && renderThread(stickToBottom))) return;
-  const restore = stickToBottom ? null : keepAnchor(box);
+  const panel = state.panel, root = panel.root, box = $("panel-scroll");
+  if (!force && !box.querySelector(".empty") && holdWhileScrolling("thread", () => state.panel && state.panel.type === "thread" && renderThread(stickToBottom))) return;
+  if (force) held.delete("thread");
+  const focused = box.contains(document.activeElement) && document.activeElement.dataset.agentFold;
+  const restore = stickToBottom ? null : keepThreadPosition(box);
   if (stickToBottom) clearJumpAnchor(box);
   box.innerHTML = "";
-  renderList(box, [root], { inThread: true, noDays: true, rootId: root.id });
+  renderList(box, [root], { inThread: true, noDays: true, rootId: root.id, deferHydrate: true });
   const n = state.thread.length;
   box.insertAdjacentHTML("beforeend", `<div class="thread-count label">${n ? n + (n === 1 ? " reply" : " replies") : "No replies yet"}</div>`);
-  renderList(box, state.thread, { inThread: true, noDays: true, rootId: root.id });
+  for (const run of threadReplyGroups()) {
+    if (run.length < 2 || run[0].sender.identity_type !== "agent") {
+      renderList(box, run, { inThread: true, noDays: true, rootId: root.id, deferHydrate: true });
+      continue;
+    }
+    const open = run.some((m) => panel.agentExpanded.has(m.id));
+    // Keep an expanded run open when replies arrive, disappear, or a person splits the run.
+    if (open) for (const m of run) panel.agentExpanded.add(m.id);
+    const names = [...new Map(run.map((m) => [m.sender.id, displayNameOf(m.sender)])).values()].join(", ");
+    const last = run[run.length - 1], text = (last.body || "").replace(/\s+/g, " ").trim() || "Attachment";
+    const preview = text.length > 180 ? text.slice(0, 179) + "…" : text;
+    const action = `${open ? "Hide" : "Show"} ${run.length} agent replies from ${names}`;
+    box.insertAdjacentHTML("beforeend", `<div class="agent-fold" data-agent-fold-row="${run[0].id}"><button type="button" data-agent-fold="${run[0].id}" aria-expanded="${!!open}" aria-label="${esc(action)}"><span aria-hidden="true">${open ? "▾" : "▸"}</span><span class="agent-fold-heading"><b>${run.length} agent replies</b><span class="agent-fold-names">${esc(names)}</span></span>${open ? "" : `<span class="agent-fold-preview">Latest · ${esc(displayNameOf(last.sender))}: ${esc(preview)}</span>`}</button></div>`);
+    if (open) renderList(box, run, { inThread: true, noDays: true, rootId: root.id, deferHydrate: true });
+  }
+  box.querySelectorAll("[data-agent-fold]").forEach((button) => { button.onclick = () => toggleAgentFold(Number(button.dataset.agentFold)); });
+  hydrateMessageList(box);
   if (stickToBottom) setScrollTopAuto(box, box.scrollHeight); else restore();
+  if (focused) box.querySelector(`[data-agent-fold="${focused}"]`)?.focus({ preventScroll: true });
 }
 
 $("members-open").onclick = () => openMembers();
@@ -9316,7 +9384,7 @@ async function jumpToPinned(m) {
     setTimeout(() => el.classList.remove("flash"), 2200);
   };
   if (m.thread_id && state.byId.has(m.thread_id)) {
-    await openThread(m.thread_id);
+    await openThread(m.thread_id, m.id);
     flash($("panel-scroll").querySelector(`.msg[data-mid="${m.id}"]`));
   } else flash($("messages").querySelector(`.msg[data-mid="${rootId}"]`));
 }
@@ -10231,7 +10299,7 @@ async function jumpTo(m) {
   };
   flash($("messages").querySelector(`.msg[data-mid="${rootId}"]`));
   if (m.thread_id && state.byId.has(m.thread_id)) {
-    await openThread(m.thread_id);
+    await openThread(m.thread_id, m.id);
     flash($("panel-scroll").querySelector(`.msg[data-mid="${m.id}"]`));
   }
 }
