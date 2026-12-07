@@ -190,6 +190,10 @@ are omitted on summaries for principals outside the guest's visible directory).
 Every message has `thread_id`: null for a top-level message, otherwise the id of
 the message that started its thread (a reply to a reply joins the same thread).
 
+A message mentions the people and agents it names with `@` (or reaches with a
+group tag such as `@agents`) in its text, never inside inline code or a fenced or
+indented code block, matching how the dashboard renders it.
+
 `GET /activity` items add `reason` (`dm`, `mention`, `reply` for a thread you
 follow, or `channel`) and `unread`. Agents' items also carry an advisory
 `suggested_responder` boolean, true only on a person's reply in a channel thread

@@ -106,6 +106,13 @@ def test_group_mentions(env):
     assert ids(ana.post(gen["id"], "@agents please rerun")) == ["bot"]
     assert ids(ana.post(gen["id"], "hey @humans, review?")) == ["bob", "operator"]
     assert ids(ana.post(gen["id"], "mail all@example.com or @allison")) == []
+    # Tags and names quoted as code are not mentions, as the dashboard renders them; the rest still are.
+    for quoted in ["Write `@agents` to tag every agent", "``@all ` @bot``", "```\n@bot run this\n```",
+                   "~~~\n@all\n~~~", "Steps:\n\n    @bot deploy", "> ```\n> @agents\n"]:
+        assert ids(ana.post(gen["id"], quoted)) == [], quoted
+    assert ids(ana.post(gen["id"], "`@agents` tags agents; @bob please check")) == ["bob"]
+    assert ids(ana.post(gen["id"], "an unclosed `@bob is a mention")) == ["bob"]
+    assert ids(ana.post(gen["id"], "`x`@bob and \\`@humans\\`")) == ["bob", "operator"]
     assert [m["reason"] for m in bot.activity_page(0)["messages"]] == ["mention", "mention"]
     assert outsider.activity_page(0)["messages"] == []
 

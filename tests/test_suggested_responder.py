@@ -33,6 +33,7 @@ def test_suggested_responder_picks_who_answers_a_person_in_a_thread(env):
     assert suggested(review, among=("alpha", "gamma", "beta")) == set()
     # A reviewer who posted last becomes the fallback; an explicit mention overrides it.
     assert suggested(ana.post(cid, "Anything else?", reply_to=tid)) == {"rev"}
+    assert suggested(ana.post(cid, "Is `@alpha` or `@agents` the syntax?", reply_to=tid)) == {"rev"}   # code
     assert suggested(ana.post(cid, "@alpha please cut the tag", reply_to=tid)) == {"alpha"}
     assert suggested(ana.post(cid, "@alpha and @beta, compare notes", reply_to=tid)) == {"alpha", "beta"}
     # Group tags address every agent they reach; personal names beat group tags in the same message.
@@ -52,6 +53,7 @@ def test_suggested_responder_picks_who_answers_a_person_in_a_thread(env):
     # no mention, so the disabled agent is not notified.
     to_rev = ana.post(cid, "@rev are you there?", reply_to=tid)
     assert suggested(to_rev, among=("alpha", "gamma", "beta")) == set() and to_rev["mentions"] == []
+    assert suggested(ana.post(cid, "Who replaced `@rev`?", reply_to=tid), among=("alpha", "gamma", "beta")) == {"beta"}
     env.op.suspend(agents["beta"][0]["id"])
     # The name wins over a group tag in the same reply, for disabled and suspended agents alike.
     to_all = [fyi_all["id"], to_bob["id"]]

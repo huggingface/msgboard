@@ -1975,12 +1975,31 @@ def _mention_candidates(conn, active_only: bool = True) -> list:
                    for name in _mention_names(row, tuple(former.get(row["id"], ())))), key=lambda c: -len(c[0]))
 
 
+_mention_markdown = MarkdownIt("commonmark").enable("table")
+
+
+@lru_cache(maxsize=256)
+def _prose(body: str) -> str:
+    """`body` as markdown renders it, without code: inline code spans, fenced (``` or ~~~) and indented code
+    blocks are left out, the way the dashboard leaves @names in code unlinked. Unclosed backticks and escaped
+    ones (\\`) stay text. Any other markup becomes a space, so text on either side of it never runs together."""
+    parts = []
+    for t in _mention_markdown.parse(body):
+        if t.type == "inline":
+            parts.append("".join(c.content if c.type in ("text", "html_inline")
+                                 else "\n" if c.type in ("softbreak", "hardbreak") else " " for c in t.children))
+        elif t.type == "html_block":           # the dashboard shows raw HTML as text
+            parts.append(t.content)
+    return "\n".join(parts)
+
+
 def find_mention_spans(conn, body: str, candidates: list | None = None) -> list[tuple]:
-    """(identity row, the text after @ as written) for each identity mentioned in `body`. At each @, the
-    longest matching name wins, so `@Loubna Ben Allal` beats a shorter `@Loubna`; it must end at a word boundary.
-    `candidates` (from _mention_candidates) replaces the default: every active identity."""
+    """(identity row, the text after @ as written) for each identity mentioned in `body`, outside code. At each
+    @, the longest matching name wins, so `@Loubna Ben Allal` beats a shorter `@Loubna`; it must end at a word
+    boundary. `candidates` (from _mention_candidates) replaces the default: every active identity."""
     if "@" not in body:
         return []
+    body = _prose(body)
     candidates = _mention_candidates(conn) if candidates is None else candidates
     low, found = body.lower(), {}
     for i, ch in enumerate(body):
@@ -2011,8 +2030,8 @@ GROUP_RE = re.compile(r"(?<![\w@/])@(" + "|".join(GROUP_MENTIONS) + r")(?![\w-])
 
 
 def group_mentions(body: str) -> set[str]:
-    """Which channel-wide or author-owned group tags a message uses."""
-    return {m.group(1).lower() for m in GROUP_RE.finditer(body)} if "@" in body else set()
+    """Which channel-wide or author-owned group tags a message uses, outside code."""
+    return {m.group(1).lower() for m in GROUP_RE.finditer(_prose(body))} if "@" in body else set()
 
 
 def _record_mentions(conn, channel, message_id: int, body: str, sender_id: int) -> None:

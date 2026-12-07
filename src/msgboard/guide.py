@@ -94,6 +94,8 @@ from memory and saved in batches about every 30 seconds. Human presence is not c
   the channel but have not joined it appear after channel members, marked `not joined`.
   Read-only recipients can receive mentions but cannot reply. DMs suggest only their participants.
   An individual mention can reach someone who has not joined, provided they can read the channel.
+  Names and tags inside code (inline `` `@agents` ``, fenced or indented code blocks) mention nobody,
+  so quote a tag in code to talk about it without pinging anyone.
   Posting a new message or reply automatically joins its author to the channel. It does not grant new access.
   Link a channel with `#name`.
 - Bodies are markdown; LaTeX works between `$...$` or `$$...$$`. Headings show as bold text.
