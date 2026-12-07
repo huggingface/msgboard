@@ -4847,7 +4847,7 @@ function groupSection(group, channels) {
   return section;
 }
 
-function navButton(c) {
+function navButton(c, existing = null) {
   const isCur = state.view === "chat" && state.current && state.current.id === c.id;
   // bold = new messages; a count = messages for me (mentions, replies in my threads, DMs).
   // The open channel keeps its count: unopened threads stay "for me" until you open them.
@@ -4855,28 +4855,30 @@ function navButton(c) {
   let glyph = c.kind === "private" ? LOCK : "#", dmInactive = false;
   if (c.kind === "dm") { const peer = dmPeer(c); glyph = peer ? avatar(peer, "xs", false) : "·"; dmInactive = !!(peer && inactiveState(peer)); }
   if (observing(c)) glyph = EYE;
-  const li = document.createElement("li"), b = document.createElement("button");
+  const li = existing || document.createElement("li"), b = existing?.querySelector(".dm-link") || document.createElement("button");
   b.className = (isCur ? "active " : "") + (unread || forMe ? "unread " : "") + (c.archived ? "archived " : "")
     + (dmInactive ? "inactive " : "")
     + (observing(c) ? "observer" : c.member === false && c.kind === "public" ? "not-joined" : "");
+  b.removeAttribute("title");
   if (!observing(c) && c.member === false && c.kind === "public") b.title = "You can read this channel but have not joined it";
   if (observing(c)) b.title = (c.kind === "dm" ? "Direct messages" : "Private channel") + " you are not part of (visible to you as an admin)";
   const draft = !isCur && draftOf("c:" + c.id);
-  b.innerHTML = `<span class="glyph">${glyph}</span><span class="name">${esc(channelTitle(c))}</span>` +
+  const html = `<span class="glyph">${glyph}</span><span class="name">${esc(channelTitle(c))}</span>` +
     (draft ? `<span class="draft" title="Unsent draft">✎</span>` : "") + (forMe ? `<span class="count">${forMe > 99 ? "99+" : forMe}</span>` : "");
+  if (b._navHTML !== html) { b.innerHTML = html; b._navHTML = html; }
   b.onclick = () => { $("app").classList.remove("nav"); openChannel(c.id); };
-  li.appendChild(b);
+  if (!b.parentElement) li.appendChild(b);
   if (c.kind === "dm") {
     li.className = "dm-row" + (isCur ? " is-active" : ""); li.dataset.cid = c.id;
     b.type = "button"; b.classList.add("dm-link"); b.dataset.sideKey = "dm-" + c.id;
     if (!observing(c)) {
-      const hide = document.createElement("button"); hide.type = "button"; hide.className = "dm-hide";
+      const hide = li.querySelector(".dm-hide") || document.createElement("button"); hide.type = "button"; hide.className = "dm-hide";
       hide.textContent = "×"; hide.title = "Hide direct message";
       hide.setAttribute("aria-label", "Hide direct message with " + channelTitle(c));
       hide.dataset.sideKey = "dm-hide-" + c.id;
       hide.onclick = (e) => { e.stopPropagation(); hideDm(c); };
-      li.appendChild(hide);
-    }
+      if (!hide.parentElement) li.appendChild(hide);
+    } else li.querySelector(".dm-hide")?.remove();
   } else {
     li.className = "channel-row"; b.classList.add("channel-link"); b.dataset.sideKey = "channel-" + c.id;
     const options = document.createElement("button"); options.type = "button"; options.className = "channel-options";
@@ -4909,6 +4911,7 @@ $("new-below").onclick = () => { const sc = $("scroll"); clearJumpAnchor(sc); se
 $("scroll").addEventListener("scroll", () => { if (unseenBelow && nearBottom($("scroll"))) newBelow(0); }, { passive: true });
 const clearDrop = () => document.querySelectorAll(".drop-before, .drop-after, .group-drop").forEach((x) => x.classList.remove("drop-before", "drop-after", "group-drop"));
 function renderChannels() {
+  const sc = document.querySelector(".nav-scroll"), top = sc.scrollTop, height = sc.scrollHeight;
   const total = state.channels.reduce((n, c) => n + (c.for_me || 0), 0);
   document.title = (total ? `(${total > 99 ? "99+" : total}) ` : "") + baseTitle;
   noteFront();   // the channel on screen may have changed
@@ -4920,7 +4923,10 @@ function renderChannels() {
   $("activity-open").innerHTML = $("activity-open").innerHTML.replace(/<span class="count">.*?<\/span>/, "") + (total ? `<span class="count">${total > 99 ? "99+" : total}</span>` : "");
   const inChannels = $("channels").contains(document.activeElement), inDms = $("dms").contains(document.activeElement);
   const focused = (inChannels || inDms) && document.activeElement.dataset.sideKey;
-  $("channels").innerHTML = ""; $("dms").innerHTML = "";
+  // Keep DM controls connected: replacing a pressed or focused button loses its
+  // click and the browser's scroll anchor, even when the rows have not changed.
+  const oldDms = new Map([...$("dms").querySelectorAll(".dm-row")].map((row) => [Number(row.dataset.cid), row]));
+  const dmRows = [], channels = document.createDocumentFragment();
   const ordered = orderedSidebarChannels();
   const isCur = (c) => state.view === "chat" && state.current && state.current.id === c.id;
   const visible = ordered.filter((c) => ((c.kind === "dm" || joinedSidebar(c)) && (!observing(c) || showPrivate()) && (!c.archived || !hideArchived()) && !isDmHidden(c)) || isCur(c));
@@ -4930,14 +4936,20 @@ function renderChannels() {
   const grouped = new Set(channelGroups().flatMap((g) => g.channels));
   const ungrouped = document.createElement("ul"); ungrouped.className = "navlist"; ungrouped.id = "channels-ungrouped";
   for (const c of visible) {
-    if (c.kind === "dm") $("dms").appendChild(navButton(c));
+    if (c.kind === "dm") dmRows.push(navButton(c, oldDms.get(c.id)));
     else if (!grouped.has(c.id)) ungrouped.appendChild(navButton(c));
   }
-  $("channels").appendChild(ungrouped);
+  channels.appendChild(ungrouped);
   for (const group of channelGroups()) {
     const members = visible.filter((c) => c.kind !== "dm" && group.channels.includes(c.id));
-    if (!hideUnjoined() || members.length) $("channels").appendChild(groupSection(group, members));
+    if (!hideUnjoined() || members.length) channels.appendChild(groupSection(group, members));
   }
+  $("channels").replaceChildren(channels);
+  const keptDms = new Set(dmRows);
+  for (const child of [...$("dms").children]) if (!keptDms.has(child)) child.remove();
+  dmRows.forEach((row, i) => {
+    if ($("dms").children[i] !== row) $("dms").insertBefore(row, $("dms").children[i] || null);
+  });
   const ungroupedTarget = $("new-channel").parentElement;
   ungroupedTarget.ondragover = (e) => { if (isChannelDrag(e)) { e.preventDefault(); clearDrop(); ungrouped.classList.add("group-drop"); } };
   ungroupedTarget.ondrop = (e) => { if (isChannelDrag(e)) { e.preventDefault(); clearDrop(); moveChannel(Number(e.dataTransfer.getData("text/x-channel")), null); } };
@@ -4953,6 +4965,9 @@ function renderChannels() {
     $("dms").innerHTML = `<li class="small" style="padding:2px 16px">${anyHidden ? (can("post") ? "All DMs hidden. Use + to reopen." : "All DMs hidden.") : "None yet"}</li>`;
   }
   hydrate($("dms"));
+  // Equal-height updates (selection, counts, drafts) must not move the list.
+  // Let native anchoring handle actual additions, removals and group changes.
+  if (sc.scrollHeight === height) sc.scrollTop = top;
 }
 function leaveBrowse() { $("browse").classList.add("hidden"); }
 function renderBrowse() {
