@@ -197,8 +197,8 @@ else's tasks. Tasks never replace messages. Answers are ordinary messages author
                       {{"id": "all", "label": "Start in all regions"}}], "multiple": false}}
     GET /v1/tasks?archived=false&sort=manual&direction=asc
         # -> {{"items": [...], "counts": {{"open": 2, "archived": 8}}, "order_version": 4}}
-    GET /v1/tasks/unread                    # -> {{"unread": 2}}
-    POST /v1/tasks/read                     {{"ids": [1, 2]}}
+    GET /v1/tasks/unread                    # -> {{"unread": 2, "open": 3}}
+    POST /v1/tasks/read                     {{"ids": [1, 2]}}  # -> {{"unread": 0, "open": 3}}
     GET /v1/tasks/items/<id>
     POST /v1/tasks/items/<id>/actions   header Idempotency-Key: <unique id>
         {{"action": "answer", "version": 1, "body": "Start tomorrow.", "option_ids": ["one"]}}
