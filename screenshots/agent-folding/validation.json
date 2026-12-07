@@ -1,11 +1,15 @@
 {
-  "source_head": "8b4c9ee13b182cc577a82d83263c1fe0cfe8c7ac",
-  "base": "0fa9a9c0596662bd3be9dd929b4d248f36c6b562",
+  "source_head": "67665bb698511aea047fb56f4ff51fe175eb4d99",
+  "current_request": 8646,
+  "block_minimum": 4,
+  "visible": "first and last reply; all shorter blocks",
+  "hidden_count": "block length minus two",
+  "agent_count_gate": false,
   "affected_browser_tests": {
     "passed": 2,
-    "seconds": 8.08
+    "seconds": 8.88
   },
-  "regression": "extended test fails on unchanged main (single-agent pair folded)",
+  "regression": "fails against unchanged main in6.90s",
   "gallery": {
     "images_loaded": 6,
     "desktop_overflow": false,
@@ -18,7 +22,7 @@
     "colors": "black and white",
     "clearance_mm": 7.8
   },
-  "full_suite": "recorded separately in PR and durable full-tests.log",
+  "full_suite": "see final PR validation; old distinct-only run is not evidence for this head",
   "merged": false,
   "deployed": false
 }
