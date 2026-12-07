@@ -1407,6 +1407,9 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme="terminal"] body { font-size: 13px; }
 [data-theme="terminal"] .msg { grid-template-columns: minmax(0, 1fr); column-gap: 0; padding: 2px 22px; }
 [data-theme="terminal"] .msg > .avatar, [data-theme="terminal"] .msg > .gutter { display: none; }
+/* one column, also in a phone thread and for the touch bar (a second column would squeeze the text) */
+@media (max-width: 720px) { [data-theme="terminal"] #panel .msg { grid-template-columns: minmax(0, 1fr); } }
+@media (hover: none) { [data-theme="terminal"] .msg > .actions { grid-column: 1; } }
 [data-theme="terminal"] .msg.first { padding-top: 14px; }
 [data-theme="terminal"] .msg .head .name { color: var(--accent); font-weight: 700; }
 [data-theme="terminal"] .msg .head .name::after { content: " ›"; color: var(--ink-3); font-weight: 400; }
@@ -1450,6 +1453,11 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   [data-theme="messenger"] .msg.mine > .actions { grid-column: 1; }
   /* room at the bubble's foot for the half that overlaps, so it never covers text or the replies line */
   [data-theme="messenger"] .msg > .content { padding-bottom: 22px; }
+}
+/* phones: the generic "#panel .msg" columns must not replace the bubble's own (the text would get the avatar's 30px) */
+@media (max-width: 720px) {
+  [data-theme="messenger"] #panel .msg { grid-template-columns: 34px minmax(0, max-content); }
+  [data-theme="messenger"] #panel .msg.mine { grid-template-columns: minmax(0, max-content) 34px; }
 }
 /* a rounded bar, on a phone (where it sits under the message) as well as on hover */
 [data-theme="messenger"] .msg > .actions { border-radius: 999px; }
@@ -2940,6 +2948,13 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme="cards"] .rchip.mine {
   border-color: var(--ink); background: var(--card); box-shadow: inset 0 0 0 1px var(--ink);
 }
+/* the who-reacted list grows out of the chip in Cards' own lines: light rule, white sheet, the joined corners square */
+[data-theme="cards"] .rchip.who-open, [data-theme="cards"] .rchip.who-open:hover:not(:disabled) { border-color: var(--line); background: var(--bg); box-shadow: none; }
+[data-theme="cards"] .rchip.who-open.below, [data-theme="cards"] .rchip.who-open.below:hover:not(:disabled) { border-bottom-color: var(--bg); border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+[data-theme="cards"] .rchip.who-open.above, [data-theme="cards"] .rchip.who-open.above:hover:not(:disabled) { border-top-color: var(--bg); border-top-left-radius: 0; border-top-right-radius: 0; }
+[data-theme="cards"] .rchip.who-open::after { border-color: var(--line); background: var(--bg); }
+[data-theme="cards"] .who-pop.joined-below { border-top-left-radius: 0; }
+[data-theme="cards"] .who-pop.joined-above { border-bottom-left-radius: 0; }
 [data-theme="cards"] .fchip { border-radius: 4px; border-color: var(--line); }
 [data-theme="cards"] .fprev { border-radius: 3px; }
 [data-theme="cards"] .actions {
@@ -3156,6 +3171,8 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
     box-shadow: var(--sh2), 0 0 0 12px var(--ground);
   }
   [data-theme="cards"] .topbar { padding: 0 10px 0 12px; gap: 8px; }
+  /* the generic phone close button reaches 14px past the header's edge; the sheet's edge is only 10px away */
+  [data-theme="cards"] .topbar .close { width: 32px; height: 32px; margin-top: 0; margin-right: 0; margin-bottom: 0; font-size: 20px; }
   [data-theme="cards"] #menu { border-radius: 3px; border-color: var(--line); }
   [data-theme="cards"] #messages > .msg { --pl: 12px; --pr: 14px; --pb: 12px; --av: 28px; --gap: 10px; padding: 12px var(--pr) var(--pb) var(--pl); }
   [data-theme="cards"] #panel .msg { padding: 12px 14px; grid-template-columns: 28px minmax(0, 1fr); column-gap: 10px; }
@@ -5284,7 +5301,11 @@ function openWho(chip) {
   if (keep) { wl.scrollTop = keep.top; if (keep.focus) { const b = wl.querySelector(`[data-profile="${keep.focus}"]`); if (b) b.focus({ preventScroll: true }); } }
   const w = whoPop.offsetWidth, h = whoPop.offsetHeight;
   chip.classList.add("who-open"); chip.classList.toggle("below", below); chip.classList.toggle("above", !below);
-  whoPop.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, a.left)) + "px";
+  const left = Math.max(8, Math.min(window.innerWidth - w - 8, a.left));
+  whoPop.style.left = left + "px";
+  // the corner where the chip joins the list (only when the list starts at the chip; near an edge it shifts)
+  whoPop.classList.toggle("joined-below", below && Math.abs(left - a.left) < 1);
+  whoPop.classList.toggle("joined-above", !below && Math.abs(left - a.left) < 1);
   whoPop.style.top = (below ? a.bottom + 5 : Math.max(8, a.top - h - 5)) + "px";
 }
 function closeWho(refocus) {
