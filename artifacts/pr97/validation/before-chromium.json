@@ -1,0 +1,11 @@
+{
+  "source": "/home/node/local/git/msgboard-dm-reset-base",
+  "engine": "chromium",
+  "label": "before",
+  "pressed_button_stayed_connected": false,
+  "scroll_before": 260,
+  "scroll_during": 260,
+  "scroll_after": 260,
+  "selected_title": "helper-1",
+  "screenshot_scroll_reset_reproduced": false
+}

@@ -1,0 +1,11 @@
+{
+  "source": "/home/node/local/git/msgboard-dm-position",
+  "engine": "chromium",
+  "label": "after",
+  "pressed_button_stayed_connected": true,
+  "scroll_before": 260,
+  "scroll_during": 260,
+  "scroll_after": 260,
+  "selected_title": "helper-2",
+  "screenshot_scroll_reset_reproduced": false
+}

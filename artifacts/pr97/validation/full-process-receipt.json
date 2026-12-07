@@ -1,0 +1,8 @@
+{
+  "source_head": "77ea20eed9bff78b1eb0a68fabbdf749b067e9f7",
+  "base": "1fd5a5f5033987ea74ff3ac4de4970eaef325e49",
+  "pytest_summary": "312 passed, 1 deselected in 431.95s",
+  "runner_exit_code": null,
+  "wrapper_exit_code": 143,
+  "note": "Outer wrapper was terminated before it wrote an exit receipt; the pytest child in its separate session continued, printed the complete passing summary, and is no longer running."
+}
