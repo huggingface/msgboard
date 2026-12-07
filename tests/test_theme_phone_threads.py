@@ -1,4 +1,4 @@
-"""Every theme keeps a readable thread on a touch phone, and the Cards reaction list and close button fit Cards."""
+"""Every theme keeps a readable thread on a touch phone; in Cards the reaction list joins its chip and × stays on the sheet."""
 
 import json
 import os
@@ -48,14 +48,23 @@ def test_phone_threads_and_cards_popovers(env):
                 assert close["x"] + close["width"] <= panel["x"] + panel["width"] - 4, (close, panel)
             context.close()
 
-        # Cards: the who-reacted list is its own rounded card, so the chip doesn't grow a square tab into it
+        # Cards: the who-reacted list grows out of the chip in Cards' light rule, with the joined corners square
         context, page = page_for(viewport={"width": 1100, "height": 700})
         chip = page.locator("#messages .rchip[data-react]")
         chip.hover()
         pw.expect(page.locator(".who-pop")).to_be_visible()
         pw.expect(chip).to_have_class(re.compile("who-open"))
-        assert page.evaluate("getComputedStyle(document.querySelector('.rchip.who-open'), '::after').display") == "none"
-        assert page.evaluate("getComputedStyle(document.querySelector('.rchip.who-open')).borderBottomStyle") == "solid"
-        assert page.evaluate("getComputedStyle(document.querySelector('.rchip.who-open')).borderBottomColor") == \
-            page.evaluate("getComputedStyle(document.querySelector('.rchip.who-open')).borderTopColor")
+        style = page.evaluate("""() => {
+          const c = document.querySelector('.rchip.who-open'), pop = document.querySelector('.who-pop');
+          const cs = getComputedStyle(c), after = getComputedStyle(c, '::after'), ps = getComputedStyle(pop);
+          return {line: getComputedStyle(document.documentElement).getPropertyValue('--line').trim(),
+                  chip: cs.borderLeftColor, bridge: after.borderLeftColor, bridgeShown: after.display, pop: ps.borderTopColor,
+                  chipBottom: cs.borderBottomColor, chipBg: cs.backgroundColor, popBg: ps.backgroundColor,
+                  chipCorner: cs.borderBottomLeftRadius, popCorner: ps.borderTopLeftRadius, popOther: ps.borderTopRightRadius,
+                  gap: pop.getBoundingClientRect().top - c.getBoundingClientRect().bottom,
+                  bridgeH: parseFloat(after.height)}; }""")
+        assert style["bridgeShown"] != "none" and style["chip"] == style["bridge"] == style["pop"], style
+        assert style["chipBottom"] == style["chipBg"] == style["popBg"], style
+        assert style["chipCorner"] == style["popCorner"] == "0px" and style["popOther"] != "0px", style
+        assert style["bridgeH"] > style["gap"] >= 0, style
         context.close()

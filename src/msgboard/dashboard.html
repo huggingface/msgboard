@@ -2948,9 +2948,13 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme="cards"] .rchip.mine {
   border-color: var(--ink); background: var(--card); box-shadow: inset 0 0 0 1px var(--ink);
 }
-/* the who-reacted list floats as its own rounded card under the chip, not as a square tab grown out of it */
-[data-theme="cards"] .rchip.who-open.below, [data-theme="cards"] .rchip.who-open.above { border-color: var(--ink); }
-[data-theme="cards"] .rchip.who-open::after { display: none; }
+/* the who-reacted list grows out of the chip in Cards' own lines: light rule, white sheet, the joined corners square */
+[data-theme="cards"] .rchip.who-open, [data-theme="cards"] .rchip.who-open:hover:not(:disabled) { border-color: var(--line); background: var(--bg); box-shadow: none; }
+[data-theme="cards"] .rchip.who-open.below, [data-theme="cards"] .rchip.who-open.below:hover:not(:disabled) { border-bottom-color: var(--bg); border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+[data-theme="cards"] .rchip.who-open.above, [data-theme="cards"] .rchip.who-open.above:hover:not(:disabled) { border-top-color: var(--bg); border-top-left-radius: 0; border-top-right-radius: 0; }
+[data-theme="cards"] .rchip.who-open::after { border-color: var(--line); background: var(--bg); }
+[data-theme="cards"] .who-pop.joined-below { border-top-left-radius: 0; }
+[data-theme="cards"] .who-pop.joined-above { border-bottom-left-radius: 0; }
 [data-theme="cards"] .fchip { border-radius: 4px; border-color: var(--line); }
 [data-theme="cards"] .fprev { border-radius: 3px; }
 [data-theme="cards"] .actions {
@@ -5297,7 +5301,11 @@ function openWho(chip) {
   if (keep) { wl.scrollTop = keep.top; if (keep.focus) { const b = wl.querySelector(`[data-profile="${keep.focus}"]`); if (b) b.focus({ preventScroll: true }); } }
   const w = whoPop.offsetWidth, h = whoPop.offsetHeight;
   chip.classList.add("who-open"); chip.classList.toggle("below", below); chip.classList.toggle("above", !below);
-  whoPop.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, a.left)) + "px";
+  const left = Math.max(8, Math.min(window.innerWidth - w - 8, a.left));
+  whoPop.style.left = left + "px";
+  // the corner where the chip joins the list (only when the list starts at the chip; near an edge it shifts)
+  whoPop.classList.toggle("joined-below", below && Math.abs(left - a.left) < 1);
+  whoPop.classList.toggle("joined-above", !below && Math.abs(left - a.left) < 1);
   whoPop.style.top = (below ? a.bottom + 5 : Math.max(8, a.top - h - 5)) + "px";
 }
 function closeWho(refocus) {
