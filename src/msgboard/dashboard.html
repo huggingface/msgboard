@@ -90,13 +90,13 @@ body.board-remote #app { display: none !important; }
 #board-tabs .add { color: var(--ink-3); font-size: 16px; }
 /* hide: one toggle at the start of the bar, above the sidebar. Hidden, the bar folds into a hairline and the same
    corner keeps a small handle that names the board you're on and counts the other boards' unread */
-#board-tabs .hide { color: var(--ink-3); font-size: 12px; padding: 0 11px; }
-#board-tabs .tab-ini { display: none; }
+#board-tabs .hide { color: var(--ink-3); padding: 0 11px; }
+#board-tabs .hide:hover, #board-tabs .reveal:hover { color: var(--ink); }
+#board-tabs .boards-ico { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linejoin: round; flex: none; }
 #board-tabs .reveal { display: none; }
 body.tabs-hidden #board-tabs { height: 17px; overflow: visible; }
 body.tabs-hidden #board-tabs > button:not(.reveal) { display: none; }
 body.tabs-hidden #board-tabs .reveal { display: flex; height: 100%; padding: 0 10px; gap: 6px; border: 0; font-size: 10.5px; color: var(--ink-3); }
-body.tabs-hidden #board-tabs .reveal:hover { color: var(--ink); }
 body.tabs-hidden #board-tabs .reveal .count { font-size: 9.5px; line-height: 13px; }
 /* each theme's own tab look */
 [data-theme="swiss"] #board-tabs button { font-size: 12px; }
@@ -122,30 +122,21 @@ body.tabs-hidden #board-tabs .reveal .count { font-size: 9.5px; line-height: 13p
 [data-theme="ruled"] #board-tabs button { border-right: 0; }
 [data-theme="ruled"] #board-tabs button.on { background: none; box-shadow: inset 0 -3px 0 var(--accent); }
 [data-theme="ruled"] #board-tabs .count { background: var(--accent); color: var(--on-accent); }
-/* Cards: the sheets float on a grey ground, so the boards are a rail of small cards beside them, not tabs */
-[data-theme="cards"] body.with-tabs { flex-direction: row; }
-[data-theme="cards"] #board-tabs { flex-direction: column; align-items: center; width: 52px; height: auto; padding: 10px 0 10px 8px; gap: 8px;
-  background: var(--ground); border: 0; overflow: visible; }
-[data-theme="cards"] #board-tabs button { position: relative; width: 38px; height: 38px; padding: 0; justify-content: center; border: 1px solid var(--line);
-  border-radius: 8px; background: var(--card2); color: var(--ink-2); font-weight: 600; }
-[data-theme="cards"] #board-tabs button:hover { background: var(--card); color: var(--ink); }
-[data-theme="cards"] #board-tabs button.on { background: var(--card); color: var(--ink); border-color: var(--ink); box-shadow: var(--sh2); }
-[data-theme="cards"] #board-tabs .tab-ini { display: block; font-size: 15px; }
-[data-theme="cards"] #board-tabs .tab-name { display: none; }
-[data-theme="cards"] #board-tabs .count { position: absolute; top: -6px; right: -7px; border-radius: 9px; min-width: 17px; padding: 0 4px; text-align: center; box-shadow: 0 0 0 2px var(--ground); }
-[data-theme="cards"] #board-tabs .add, [data-theme="cards"] #board-tabs .hide { width: 30px; height: 26px; border-style: dashed; background: none; font-weight: 400; color: var(--ink-3); }
-[data-theme="cards"] #board-tabs .hide { border: 0; }
-[data-theme="cards"] #board-frames iframe { border-radius: 6px; }
-[data-theme="cards"] #board-tabs .hide { font-size: 0; }
-[data-theme="cards"] #board-tabs .hide::after { content: "‹"; font-size: 16px; }
-/* hidden: the rail narrows to a strip of ground holding one small handle: › and the other boards' unread */
-:root[data-theme="cards"] body.tabs-hidden #board-tabs { width: 30px; height: auto; padding: 10px 0 0 8px; }
-:root[data-theme="cards"] body.tabs-hidden #board-tabs .reveal { width: 20px; height: auto; min-height: 30px; padding: 6px 0; flex-direction: column; justify-content: flex-start; gap: 5px;
-  border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink-2); box-shadow: var(--sh1); }
-:root[data-theme="cards"] body.tabs-hidden #board-tabs .reveal .tab-name { display: none; }
-:root[data-theme="cards"] body.tabs-hidden #board-tabs .reveal > span[aria-hidden] { font-size: 0; order: -1; }
-:root[data-theme="cards"] body.tabs-hidden #board-tabs .reveal > span[aria-hidden]::after { content: "›"; font-size: 15px; line-height: 1; }
-:root[data-theme="cards"] body.tabs-hidden #board-tabs .reveal .count { position: static; box-shadow: none; min-width: 0; padding: 0 3px; font-size: 9.5px; }
+/* Cards: the sheets float on a grey ground; the boards are one grouped switcher card on it, like the message action bar */
+[data-theme="cards"] #board-tabs { height: 44px; padding: 8px 10px 0; background: var(--ground); border: 0; overflow: visible; gap: 0; }
+[data-theme="cards"] #board-tabs button { border: 1px solid var(--line); border-left-width: 0; border-radius: 0; background: var(--card); color: var(--ink-2); padding: 0 12px; font-size: 12.5px; }
+[data-theme="cards"] #board-tabs button:first-child { border-left-width: 1px; border-radius: 4px 0 0 4px; }
+[data-theme="cards"] #board-tabs .add { border-radius: 0 4px 4px 0; }
+[data-theme="cards"] #board-tabs button + button { border-left: 1px solid var(--hair); }
+[data-theme="cards"] #board-tabs button:hover { background: var(--card2); color: var(--ink); }
+[data-theme="cards"] #board-tabs button.on { background: var(--ink); color: var(--bg); font-weight: 600; box-shadow: none; }
+[data-theme="cards"] #board-tabs button.on .count { background: var(--bg); color: var(--ink); }
+[data-theme="cards"] #board-tabs .count { border-radius: 3px; }
+[data-theme="cards"] #board-tabs > button { box-shadow: var(--sh1); }
+[data-theme="cards"] #board-tabs > button.on { box-shadow: none; }
+/* hidden: only the boards key stays, as a one-segment card */
+:root[data-theme="cards"] body.tabs-hidden #board-tabs { height: 36px; padding: 8px 10px 0; }
+:root[data-theme="cards"] body.tabs-hidden #board-tabs .reveal { height: 26px; padding: 0 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--card); box-shadow: var(--sh1); font-size: 11.5px; color: var(--ink-2); }
 :root[data-theme="messenger"] body.tabs-hidden #board-tabs { height: 17px; padding: 0; }
 
 #board-frames { flex: 1; min-height: 0; position: relative; }
@@ -4578,14 +4569,15 @@ function renderBoardTabs() {
   // the handle of a hidden bar names the board you're on and counts the unread on the others
   const here = activeBoard ? (list.find((b) => boardOrigin(b.url) === activeBoard)?.label || "") : baseTitle;
   const others = (activeBoard ? ownUnread : 0) + list.reduce((n, b) => n + (boardOrigin(b.url) === activeBoard ? 0 : boardUnread.get(boardOrigin(b.url)) || 0), 0);
-  // the label and its initial: themes show one or the other (Cards' rail shows the initial; the name stays the button's name)
   const tab = (origin, label, n, title) => `<button type="button" data-board="${esc(origin)}" class="${activeBoard === origin ? "on" : ""}" title="${esc(title)}" aria-label="${esc(label)}${n ? `, ${n} unread` : ""}">` +
-    `<span class="tab-ini" aria-hidden="true">${esc([...label.trim()][0]?.toUpperCase() || "?")}</span><span class="tab-name" aria-hidden="true">${esc(label)}</span>${badge(n)}</button>`;
-  $("board-tabs").innerHTML = `<button type="button" class="hide" data-tabs-hide title="Hide the board tabs" aria-label="Hide the board tabs">⌃</button>` +
+    `<span class="tab-name" aria-hidden="true">${esc(label)}</span>${badge(n)}</button>`;
+  const ico = `<svg class="boards-ico" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="4.5" width="10" height="9" rx="1.2"/><path d="M4.5 2.5h9a1 1 0 0 1 1 1V11"/></svg>`;
+  // one key, in one place, both ways: pressed while the tabs show; hidden, it stays with the board you're on and the others' unread
+  $("board-tabs").innerHTML = `<button type="button" class="hide" data-tabs-hide aria-pressed="true" title="Hide the board tabs" aria-label="Hide the board tabs">${ico}</button>` +
     tab("", baseTitle, ownUnread, baseTitle) +
     list.map((b) => { const o = boardOrigin(b.url); return tab(o, b.label, boardUnread.get(o) || 0, `${b.label} · ${b.url}`); }).join("") +
     `<button type="button" class="add" data-board-add title="Add a board" aria-label="Add a board">+</button>` +
-    `<button type="button" class="reveal" data-tabs-show aria-label="Show the board tabs${others ? `, ${others} unread on other boards` : ""}"><span class="tab-name">${esc(here)}</span>${badge(others)}<span aria-hidden="true">⌄</span></button>`;
+    `<button type="button" class="reveal" data-tabs-show title="Show the board tabs" aria-pressed="false" aria-label="Show the board tabs${others ? `, ${others} unread on other boards` : ""}">${ico}<span class="tab-name">${esc(here)}</span>${badge(others)}</button>`;
 }
 function tellFrames() {
   for (const [o, f] of boardFrames) f.contentWindow?.postMessage({ type: "msgboard:active", active: o === activeBoard }, o);
