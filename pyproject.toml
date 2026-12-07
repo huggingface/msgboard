@@ -34,5 +34,5 @@ addopts = "-m 'not live'"
 markers = ["live: deploys real Spaces on the Hub; opt in with -m live"]
 
 [tool.setuptools.package-data]
-msgboard = ["dashboard.html"]
+msgboard = ["dashboard.html", "fonts/*"]
 "msgboard.space" = ["Dockerfile", "README.md"]

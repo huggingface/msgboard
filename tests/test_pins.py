@@ -160,6 +160,8 @@ def test_pins_in_the_dashboard(env, tmp_path):
         pw.expect(phone.locator(f'#messages .msg[data-mid="{rules["id"]}"] .actions [data-pin]')).to_be_visible()
         pw.expect(phone.locator("#ch-pins")).to_be_visible()
         assert phone.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert phone.evaluate("""() => { const r = (id) => document.getElementById(id).getBoundingClientRect();
+            return r('ch-info').left - r('ch-pins').right < 12 && innerWidth - r('ch-info').right < 24; }"""), "pins and info sit together at the right end"
         phone.screenshot(path=str(tmp_path / "pins-phone.png"))
         phone.keyboard.press("Escape")                                         # close the first message's menu
         phone_last = phone.locator(f'#messages .msg[data-mid="{later["id"]}"] .actions [data-more]')

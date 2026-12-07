@@ -372,7 +372,7 @@ def get_prefs(conn, pid: int) -> dict:
 TAB_COLORS = ("#dc2626", "#ea580c", "#ca8a04", "#16a34a", "#0d9488", "#2563eb", "#7c3aed", "#db2777")
 # The reading themes the dashboard offers and the primary colours each can take (kept in step with
 # THEMES and THEME_COLORS in dashboard.html). No theme means the standard look.
-THEMES = ("swiss", "ledger", "terminal", "messenger")
+THEMES = ("swiss", "ledger", "terminal", "messenger", "paper", "grid", "ruled", "cards")
 THEME_COLORS = ("ink", "green", "blue", "rust", "violet", "amber")
 
 
