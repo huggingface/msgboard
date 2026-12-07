@@ -1992,6 +1992,10 @@ _CONTAINERS = re.compile(r"^(?:[ ]*(?:[-*+]|\d{1,9}[.)])[ ]+|[ ]*>[ ]?)*")
 # A whole run of three or more backticks with a backtick after it on the line: not a fence, for either parser.
 _BAD_FENCE = re.compile(r"^ {0,3}(`{3,})(?!`)[^`\n]*`", re.MULTILINE)
 _BLANK_LINE = re.compile(r"\n[ \t]*\n")
+# The lines marked does not take as a quote's lazy continuation (its paragraph interrupters): a fence (only with
+# a line after it), a heading, a thematic break or a list item.
+_ENDS_QUOTE = re.compile(r" {0,3}(?:(`{3,}(?=[^`]*$)|~{3,})|#{1,6}(?:\s|$)|(?:(?:-[\t ]*){3,}|(?:_[ \t]*){3,}"
+                         r"|(?:\*[ \t]*){3,})$|(?:[*+-]|1[.)]) )")
 _RUN = re.compile(r"`+")
 
 
@@ -2012,7 +2016,10 @@ def _wary(body: str) -> tuple[str, list[int]]:
         else:
             containers = _CONTAINERS.match(line).group(0)
             quoted = containers[:containers.rfind(">") + 1]
-            if quoted.count(">") < prefix.count(">"):          # a lazy line: give it the quote it continues
+            if quoted.count(">") < prefix.count(">") and _ENDS_QUOTE.match(line) and (
+                    not _ENDS_QUOTE.match(line).group(1) or at + len(raw) < len(body)):
+                prefix = ""                                    # marked ends the quote at a new block
+            elif quoted.count(">") < prefix.count(">"):        # a lazy line: give it the quote it continues
                 rest = line[len(quoted):]
                 cut = len(quoted) + len(rest) - len(rest.lstrip(" >"))
                 line, offsets = prefix + line[cut:], [at] * len(prefix) + offsets[cut:]
@@ -2028,37 +2035,64 @@ def _wary(body: str) -> tuple[str, list[int]]:
     return "".join(text), where
 
 
+def _cells(line: str, at: int) -> list[tuple[int, int]]:
+    """Source ranges of the cells of the table row `line` (starting at offset `at`), split the way markdown-it
+    splits them: container markers and surrounding space dropped, then cut at each pipe not after a backslash,
+    with an empty first or last piece (from an enclosing pipe) dropped."""
+    start = len(_CONTAINERS.match(line).group(0))
+    start += len(line) - start - len(line[start:].lstrip())
+    end = len(line.rstrip())
+    cells, last, escaped = [], start, False
+    for i in range(start, end):
+        if line[i] == "|" and not escaped:
+            cells.append((last, i))
+            last = i + 1
+        escaped = line[i] == "\\"
+    cells.append((last, end))
+    if cells and cells[0][0] == cells[0][1]:
+        cells.pop(0)
+    if cells and cells[-1][0] == cells[-1][1]:
+        cells.pop()
+    return [(at + a, at + b) for a, b in cells]
+
+
 def _block_code(text: str) -> list[tuple[int, int]]:
     """Code in `text` as CommonMark (markdown-it) parses it, as character ranges of `text`: fenced and indented
     blocks by their lines, and inline code spans exactly. A span's backticks are found in the source by order:
-    the inline source of a paragraph (or of each cell in a table row) drops only container markers and
-    indentation, never a backtick, so its k-th backtick is the k-th backtick on the paragraph's lines."""
+    the inline source of a paragraph drops only container markers and indentation, never a backtick, so its k-th
+    backtick is the k-th backtick on the paragraph's lines. A table cell is matched the same way within its own
+    cell of the row's line (cells past the header's count are dropped by the parser, and have no token)."""
     starts = [0]
     for line in text.split("\n"):
         starts.append(starts[-1] + len(line) + 1)
     at = lambda line: min(starts[line], len(text))
-    ranges, paragraphs = [], {}
-    for t in _mention_markdown.parse(text):
+    ranges, blocks = [], {}
+    tokens = _mention_markdown.parse(text)
+    for i, t in enumerate(tokens):
         if t.type in ("fence", "code_block") and t.map:
             ranges.append((at(t.map[0]), at(t.map[1])))
         elif t.type == "inline" and t.map:
-            paragraphs.setdefault(tuple(t.map), []).append(t)    # table cells share their row's lines
-    for (first, last), tokens in paragraphs.items():
-        spans, skipped = [], 0
-        for t in tokens:
+            cell = tokens[i - 1].type in ("th_open", "td_open")
+            blocks.setdefault((*t.map, cell), []).append(t)
+    for (first, last, cell), group in blocks.items():
+        regions = _cells(text[at(first):at(first + 1)].rstrip("\n"), at(first)) if cell else [(at(first), at(last))]
+        if cell and len(regions) > len(group):    # cells past the header's count are not shown
+            ranges.append((regions[len(group)][0], regions[-1][1]))
+        for k, t in enumerate(group if cell else group[:1]):
+            spans = [c.meta["span"] for c in t.children or () if c.type == "code_inline" and c.meta.get("span")]
+            if not spans:
+                continue
+            if k >= len(regions):                   # not expected: mask this row, never a neighbouring block
+                ranges.append((at(first), at(last)))
+                continue
+            a0, b0 = regions[k]
             marks = [i for i, ch in enumerate(t.content) if ch == "`"]
-            for c in t.children:
-                if c.type == "code_inline" and c.meta.get("span"):
-                    a, b = c.meta["span"]
-                    spans.append((skipped + bisect.bisect_left(marks, a), skipped + bisect.bisect_left(marks, b) - 1))
-            skipped += len(marks)
-        if not spans:
-            continue
-        source = [at(first) + m.start() for m in re.finditer("`", text[at(first):at(last)])]
-        if len(source) == skipped:
-            ranges.extend((source[a], source[b] + 1) for a, b in spans)
-        else:                                       # not expected; still mask only between the outer backticks
-            ranges.append((source[0], source[-1] + 1))
+            source = [a0 + m.start() for m in re.finditer("`", text[a0:b0])]
+            if len(source) == len(marks):
+                ranges.extend((source[bisect.bisect_left(marks, a)], source[bisect.bisect_left(marks, b) - 1] + 1)
+                              for a, b in spans)
+            else:                                   # not expected: mask this paragraph or cell, and nothing else
+                ranges.append((a0, b0))
     return ranges
 
 
@@ -2087,28 +2121,57 @@ def _bad_fence_code(body: str, code: list) -> list[tuple[int, int]]:
 
 
 LAZY_QUOTE_BUDGET = 50_000   # quote starts x lines markdown-it may rescan; about 50 ms
+_FENCE_LINE = re.compile(r"(?:`{3,}[^`]*|~{3,}.*)")
 
 
-def _commonmark_cut(body: str) -> int:
-    """Where to stop the CommonMark parse. markdown-it rescans every unquoted line after a block quote, up to the
-    next blank line, each time a quote starts, so many quotes with unquoted lines between them cost quadratic
-    time. Past the budget, the parse stops before the first blank-line-free run that has such lines, and the
-    rest counts as code (the prefix ends at a blank line, so its parse is exact)."""
-    cost, start, first, quotes, lazy, lines, was_quote, offset = 0, 0, None, 0, False, 0, False, 0
+def _costly_runs(body: str) -> list[tuple[int, int]]:
+    """The blank-line-free runs of `body` too costly for markdown-it, as (start, end) offsets. It rescans every
+    unquoted line after a block quote, up to the next blank line, each time a quote starts, so many quotes with
+    unquoted lines between them cost quadratic time. The costliest runs are picked until the rest fits the
+    budget; a body within it has none."""
+    runs, total, start, quotes, lazy, lines, was_quote, offset = [], 0, 0, 0, False, 0, False, 0
     for line in body.split("\n") + [""]:
         if not line.strip():
             if lazy:
-                first = start if first is None else first
-                cost += quotes * lines
+                runs.append((quotes * lines, start, max(start, offset - 1)))
+                total += quotes * lines
             start, quotes, lazy, lines, was_quote = offset + len(line) + 1, 0, False, 0, False
         else:
-            containers = _CONTAINERS.match(line).group(0)
-            quoted = ">" in containers
+            quoted = ">" in _CONTAINERS.match(line).group(0)
             quotes += quoted and not was_quote
             lazy |= was_quote and not quoted
             lines, was_quote = lines + 1, quoted
         offset += len(line) + 1
-    return min(first, len(body)) if first is not None and cost > LAZY_QUOTE_BUDGET else len(body)
+    picked = []
+    for cost, a, b in sorted(runs, reverse=True):
+        if total <= LAZY_QUOTE_BUDGET:
+            break
+        picked.append((a, min(b, len(body))))
+        total -= cost
+    return sorted(picked)
+
+
+def _defuse(body: str, runs: list[tuple[int, int]]) -> str:
+    """`body` with each run's text replaced, character for character, by plain words that keep the run's shape:
+    quote and list markers and indentation stay, and unquoted fence lines stay whole, so a fence the run leaves
+    open still covers what follows it. Quotes then end in a paragraph, which markdown-it parses in linear time."""
+    out, last = [], 0
+    for a, b in runs:
+        out.append(body[last:a])
+        lines = []
+        for line in body[a:b].split("\n"):
+            containers = _CONTAINERS.match(line).group(0)
+            rest = line[len(containers):]
+            text = rest.lstrip(" \t")
+            if ">" in containers:
+                depth = containers.count(">")
+                line = ">" * depth + " " + "x" * (len(line) - depth - 1) if len(line) > depth + 1 else "x" * len(line)
+            elif not _FENCE_LINE.fullmatch(text):
+                line = containers + rest[:len(rest) - len(text)] + "x" * len(text)
+            lines.append(line)
+        out.append("\n".join(lines))
+        last = b
+    return "".join(out) + body[last:]
 
 
 def _merge(ranges) -> tuple[tuple[int, int], ...]:
@@ -2129,8 +2192,8 @@ def _code_ranges(body: str) -> tuple[tuple[int, int], ...]:
     notified."""
     if not any(mark in body for mark in ("`", "~~~", "\t", "    ")):
         return ()                                # no reading finds code without one of these
-    cut = _commonmark_cut(body)
-    ranges = _block_code(body[:cut]) + ([(cut, len(body))] if cut < len(body) else [])
+    costly = _costly_runs(body)
+    ranges = costly + _block_code(_defuse(body, costly) if costly else body)
     wary, where = _wary(body)
     if wary != body:
         ranges += [(where[a], where[b - 1] + 1) for a, b in _block_code(wary) if b > a]

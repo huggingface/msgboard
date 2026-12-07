@@ -196,9 +196,11 @@ indented code block, matching how the dashboard renders it. A name must sit in
 one run of text: code or formatting inside it (`@Ada**Lovelace**`) breaks it.
 Where CommonMark and the dashboard's renderer disagree on what is code (tabs
 after `>` or `-`, unquoted lines continuing a quoted fence), it counts as code,
-so a doubtful tag notifies nobody. A message with so many quotes followed by
-unquoted lines that parsing it would take quadratic time counts as code from the
-first such run on. Upgrading rechecks the recorded mentions of
+so a doubtful tag notifies nobody. Table cells past the header's count are not
+shown, so they mention nobody. In a message with so many quotes followed by
+unquoted lines that parsing it would take quadratic time, the costliest of those
+paragraphs count as code, along with any fence they leave open; the rest of the
+message is read as usual. Upgrading rechecks the recorded mentions of
 messages that hold code the same way: a recipient stays only if one of their
 names or a group tag still mentions them outside code. Nothing is notified again.
 

@@ -114,7 +114,8 @@ def test_finding_code_takes_linear_time():
     from msgboard.store import group_mentions
 
     patterns = ["> ```\n@agents\n", ">     a\n@agents\n", "> - ```\n@agents\n", "```x` @agents\nx\n",
-                "``` `x` `\n@agents\n", "![`a`](u) `b` @agents ", "````\na\n````\n@agents\n", "` `` ``` @agents "]
+                "``` `x` `\n@agents\n", "![`a`](u) `b` @agents ", "````\na\n````\n@agents\n", "` `` ``` @agents ",
+                "> # a\nb\n", "| `a` | b | `c\\|` | @agents |\n"]
 
     def cost(pattern: str, size: int) -> float:
         best = float("inf")
@@ -236,13 +237,17 @@ def test_group_mentions(env):
     assert ids(ana.post(gen["id"], "`@agents` tags agents; @bob please check")) == ["bob"]
     assert ids(ana.post(gen["id"], "an unclosed `@bob is a mention")) == ["bob"]
     assert ids(ana.post(gen["id"], "`x`@bob and \\`@humans\\`")) == ["bob", "operator"]
+    # Code next to a mention, in a table or after a quote too costly to parse, hides only itself.
+    assert ids(ana.post(gen["id"], "| a | b |\n|---|---|\n| `x` | @bob | `ignored` |")) == ["bob"]
+    assert ids(ana.post(gen["id"], ("> x\nx\n" * 160) + "\n@bob `example` @humans")) == ["bob", "operator"]
     assert [m["reason"] for m in bot.activity_page(0)["messages"]] == ["mention", "mention"]
     assert outsider.activity_page(0)["messages"] == []
 
 
 # Messages with one @agents tag: plain prose, code in its CommonMark and marked forms (tabs after quote and
 # list markers, lazy quoted fences, nesting, a backtick in a fence's info string, longer fences), raw HTML
-# (shown as text), backticks in image alt text and link titles, other markup, and two of these joined.
+# (shown as text), backticks in image alt text and link titles, tables (cells past the header's count are not
+# shown), other markup, two of these joined, and quotes too costly to parse, followed by ordinary text.
 RENDER_CORPUS = [
     "@agents", "`@agents`", "> \t@agents", "- \t@agents", "* \t@agents", "1. \t@agents", "\t@agents", " \t@agents",
     "> ```\n@agents\n```", "> ```\n> @agents\n```", "> ~~~\n@agents\n~~~", "- ```\n@agents\n```",
@@ -269,7 +274,11 @@ RENDER_CORPUS = [
     "![a `b` c](u) @agents", "````js\na\n````\n@agents\n````js\nb\n````",
     "````\na\n````\n\n@agents\n\n````\nb\n````", "````\na\n````\n@agents `x`\n````\nb\n````",
     "| a | b |\n|---|---|\n| `x` ![`y`](u) | @agents |", "> @agents `x` ![`y`](u)", "- @agents ![`y`](u) `z`",
-    "[`code` @agents](u)", "`@agents` [x](u \"`\")",
+    "[`code` @agents](u)", "`@agents` [x](u \"`\")", "| a | b |\n|---|---|\n| `x` | @agents | `ignored` |",
+    "| a | b |\n|---|---|\n| x | `y` | `z` @agents |", "| `a\\|b` | @agents |\n|---|---|\n| x | `y` |",
+    "> | `a` | b |\n> |---|---|\n> | @agents | `d` |", "| a | b |\n|---|---|\n| `x | @agents` |",
+    "> # x\nx\n```\n\n@agents `x`\n```\n@agents", ("> x\nx\n" * 160) + "\n@agents `example`",
+    ("> # x\nx\n" * 2000) + "```\n\n@agents `x`\n```\n@agents", ("> ```\nx\n" * 2000) + "\n@agents `x`",
 ]
 # Where the two readings disagree, a tag counts as code and notifies nobody, even if marked shows it as text.
 NOT_NOTIFIED_ON_PURPOSE = {
