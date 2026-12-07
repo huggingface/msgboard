@@ -45,7 +45,7 @@ def test_themes_restyle_the_board_and_follow_the_account(env):
 
         # the standard look: no theme, no colour row, and the primary colour is not offered
         page.goto(env.url + "/#settings")
-        pw.expect(page.locator("#theme-picks [data-theme-pick]")).to_have_count(5)
+        pw.expect(page.locator("#theme-picks [data-theme-pick]")).to_have_count(9)
         pw.expect(page.locator('#theme-picks [data-theme-pick=""]')).to_have_attribute("aria-checked", "true")
         pw.expect(page.locator("#theme-color-row")).to_be_hidden()
         assert html.get_attribute("data-theme") is None
@@ -106,6 +106,69 @@ def test_themes_restyle_the_board_and_follow_the_account(env):
         pw.expect(page.locator("#messages .msg > .avatar").first).to_be_hidden()
         pw.expect(page.locator("body")).to_have_css("background-color", "rgb(14, 17, 16)")
         assert "mono" in page.locator("#messages .msg .body").first.evaluate("e => getComputedStyle(e).fontFamily").lower()
+
+        # the faces the next themes use come from the board itself
+        for name, status in (("newsreader-latin.woff2", 200), ("geist-latin.woff2", 200), ("dashboard.html", 404)):
+            assert page.request.get(f"{env.url}/fonts/{name}").status == status
+
+        # Paper: warm paper and a Newsreader serif masthead, the time in a left column, small inline avatars
+        pick("paper")
+        pw.expect(html).to_have_attribute("data-theme", "paper")
+        pw.expect(html).to_have_attribute("data-accent", "rust")
+        open_thread()
+        pw.expect(page.locator("body")).to_have_css("background-color", "rgb(247, 244, 238)")
+        assert page.locator(".brand b").evaluate("e => getComputedStyle(e).fontFamily").lstrip("\"'").lower().startswith("newsreader")
+        av, who, when = box("#messages .msg.first > .avatar"), box("#messages .msg .head .name"), box("#messages .msg .head .time")
+        assert 16 <= av["width"] <= 22 and av["x"] + av["width"] <= who["x"] and abs(av["y"] - who["y"]) < 10
+        assert when["x"] + when["width"] <= av["x"] and abs(when["y"] - who["y"]) < 10
+        pw.expect(page.locator("#messages .msg .head .label").first).to_be_hidden()
+        pw.expect(page.locator("#messages .msg.open-thread .replies")).to_have_css("border-top-color", "rgb(180, 68, 26)")
+        pw.expect(page.locator("#messages .msg.open-thread .replies .faces .avatar").first).to_be_visible()
+
+        # Grid: hard black seams, a time spine, the open thread in a frame
+        pick("grid")
+        pw.expect(html).to_have_attribute("data-theme", "grid")
+        pw.expect(html).to_have_attribute("data-accent", "green")
+        open_thread()
+        pw.expect(page.locator("body")).to_have_css("background-color", "rgb(245, 247, 245)")
+        pw.expect(page.locator("aside .brand")).to_have_css("background-color", "rgb(18, 21, 19)")
+        pw.expect(page.locator("aside")).to_have_css("border-right-color", "rgb(18, 21, 19)")
+        av, who = box("#messages .msg > .avatar"), box("#messages .msg .head .name")
+        assert 16 <= av["width"] <= 22 and av["x"] + av["width"] <= who["x"] and abs(av["y"] - who["y"]) < 6
+        pw.expect(page.locator("#messages .msg .head .label").first).to_be_hidden()
+        stamp, body = box("#messages .msg .head-meta"), box("#messages .msg .body")
+        assert stamp["x"] + stamp["width"] <= body["x"] and abs(stamp["y"] - who["y"]) < 6 and abs(av["x"] - body["x"]) < 2
+        pw.expect(page.locator("#messages .msg.open-thread")).to_have_css("box-shadow", "rgb(215, 222, 215) 4px 4px 0px 0px")
+        page.locator("#composer textarea").focus()                      # the seam is ink already, so focus doubles the frame
+        pw.expect(page.locator("#composer .cbox")).to_have_css("box-shadow", "rgb(18, 21, 19) 0px 0px 0px 1px")
+
+        # Ruled: flat white, one heavy rule under every header and above every foot
+        pick("ruled")
+        pw.expect(html).to_have_attribute("data-theme", "ruled")
+        pw.expect(html).to_have_attribute("data-accent", "rust")
+        open_thread()
+        pw.expect(page.locator("body")).to_have_css("background-color", "rgb(253, 253, 251)")
+        pw.expect(page.locator("aside")).to_have_css("background-color", "rgb(253, 253, 251)")
+        for sel, prop in ((".brand", "border-bottom-color"), ("main .topbar", "border-bottom-color"), ("#panel .topbar", "border-bottom-color"), (".me", "border-top-color"), ("#composer", "border-top-color"), ("#panel-composer", "border-top-color")):
+            pw.expect(page.locator(sel)).to_have_css(prop, "rgb(18, 18, 17)")
+        assert len({round(box(sel)["y"] + box(sel)["height"], 1) for sel in (".brand", "main .topbar", "#panel .topbar")}) == 1
+        assert len({round(box(sel)["y"], 1) for sel in (".me", "#composer", "#panel-composer")}) == 1
+        page.locator("#composer textarea").focus()                      # the composer has no box, so focus rules the text
+        pw.expect(page.locator("#composer textarea")).not_to_have_css("box-shadow", "none")
+
+        # Cards: three sheets on a grey ground, every post a card
+        pick("cards")
+        pw.expect(html).to_have_attribute("data-theme", "cards")
+        pw.expect(html).to_have_attribute("data-accent", "ink")
+        open_thread()
+        pw.expect(page.locator("#app")).to_have_css("background-color", "rgb(233, 233, 230)")
+        assert page.locator("body").evaluate("e => getComputedStyle(e).fontFamily").lower().startswith(('"geist"', "geist"))
+        pw.expect(page.locator("#messages > .msg").first).to_have_css("background-color", "rgb(255, 255, 255)")
+        pw.expect(page.locator("#messages > .msg").first).to_have_css("border-radius", "5px")
+        pw.expect(page.locator("#messages > .msg .head .label").first).to_be_hidden()
+        pw.expect(page.locator("#messages > .msg.open-thread .replies")).to_have_css("background-color", "rgb(228, 245, 58)")
+        assert page.locator("#messages > .msg.open-thread").evaluate("e => getComputedStyle(e, '::before').content") != "none"
+        assert abs((box("aside")["x"] + box("aside")["width"] - 1) - (box("aside .side-head")["x"] + box("aside .side-head")["width"])) <= 1
 
         # Messenger: bubbles, the same in a channel and a thread. Your own messages sit on the right in the primary
         # colour; another person is on the left in a tint of it; an agent is on the left in grey.

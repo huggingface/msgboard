@@ -15,7 +15,10 @@ import base64
 import json
 import re
 import secrets
+import shlex
 import stat
+import subprocess
+import sys
 import threading
 from pathlib import Path
 
@@ -128,7 +131,7 @@ def _title(card: bytes) -> str:
 
 
 @pytest.mark.vcr
-def test_deploy_creates_a_private_board(hf_token, sent, delete_after):
+def test_deploy_creates_a_private_board(hf_token, sent, delete_after, tmp_path):
     space = f"{NAMESPACE}/msgboard-tasks-rec-1"
     delete_after += [("space", space), ("bucket", f"{space}-bucket")]
     title = "Team 😀: run #1\x85 "     # YAML reads ': ' and ' #' as syntax, and U+0085/U+2028 as line breaks
@@ -155,7 +158,16 @@ def test_deploy_creates_a_private_board(hf_token, sent, delete_after):
     assert "huggingface_hub>=1.31" in files["requirements.txt"].decode().split()
     package = [p for p in files if p.startswith("msgboard/")]
     assert "msgboard/space/app.py" in package and "msgboard/dashboard.html" in package
-    assert all(p.endswith((".py", ".html")) and "__pycache__" not in p for p in package)
+    fonts = [p for p in package if p.startswith("msgboard/fonts/")]
+    assert {p.rsplit(".", 1)[1] for p in fonts} == {"b64", "txt"}, "the fonts go along as text, with their licences"
+    assert all(p.endswith((".py", ".html")) and "__pycache__" not in p for p in package if p not in fonts)
+    for path in fonts:                                              # the Dockerfile's own step makes them woff2 again
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_bytes(files[path])
+    step = next(line for line in files["Dockerfile"].decode().splitlines() if line.startswith("RUN") and "b64" in line)
+    subprocess.run([sys.executable, *shlex.split(step)[2:]], cwd=tmp_path, check=True)
+    for font in (ROOT / "src/msgboard/fonts").glob("*.woff2"):
+        assert (tmp_path / "msgboard/fonts" / font.name).read_bytes() == font.read_bytes()
 
 
 @pytest.mark.vcr
@@ -269,6 +281,8 @@ def test_deploy_live():
         with Client(d.url, d.operator_token, **gate) as operator:
             operator.wait_ready(900)
             assert operator.me()["role"] == "admin"
+        font = get_session().get(f"{d.url}/fonts/geist-latin.woff2", headers=gate["headers"])
+        assert font.status_code == 200 and font.content[:4] == b"wOF2"    # the image build made it binary again
     finally:
         api.delete_repo(space, repo_type="space", missing_ok=True)
         api.delete_bucket(f"{space}-bucket", missing_ok=True)
