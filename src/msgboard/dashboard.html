@@ -4556,12 +4556,10 @@ function reportUnread(total) {
   if (EMBED_PARENT && total !== lastReported) { lastReported = total; window.parent.postMessage({ type: "msgboard:unread", count: total }, EMBED_PARENT); }
   if (!EMBED_PARENT && boardList().length) renderBoardTabs();
 }
-// the boards key: two favicons (a white speech bubble on a dark square), one behind the other
-const FAVICON_PATHS = `<path fill-rule="evenodd" d="M0 0h14v14H0zM1.75 2.6h10.5v6.6H6.1l-2.4 2.4V9.2H1.75z"/><path d="M3.5 4.4h7v1.1h-7zM3.5 6.3h4.4v1.1H3.5z"/>`;
-// the back favicon is drawn only where the front one leaves it visible (no clipPath: ids would repeat per copy)
+// the boards key: two outlined speech bubbles, one behind the other; the back one is cut away
+// where the front one overlaps it, so it is one plain path (no clipPath: ids would repeat per copy)
 const BOARDS_ICO = `<svg class="boards-ico" viewBox="0 0 20 20" aria-hidden="true">` +
-  `<path fill-rule="evenodd" d="M6 0H20V14H14.8V5.2H6ZM7.75 2.6H18.25V9.2H14.8V5.2H7.75Z"/><path d="M9.5 4.4H16.5V5.5H14.8V5.2H9.5Z"/>` +
-  `<g transform="translate(0 6)">${FAVICON_PATHS}</g></svg>`;
+  `<path fill-rule="evenodd" d="M8.37 3.01L8.37 4.45L15.84 4.45L15.84 3.01ZM4.88 0L4.88 4.70L6.57 4.70L6.57 1.69L17.65 1.69L17.65 8.67L16.45 8.67L16.45 10.36L19.34 10.36L19.34 0ZM11.63 9.04L4.16 9.04L4.16 10.47L11.63 10.47ZM4.16 13.29L9.63 13.29L9.63 11.86L4.16 11.86ZM15.12 6.02L0.66 6.02L0.66 16.39L3.55 16.39L3.55 20L6.69 16.39L15.12 16.39ZM2.35 14.70L2.35 7.71L13.43 7.71L13.43 14.70L5.92 14.70L5.24 15.48L5.24 14.70Z"/></svg>`;
 // hidden tabs: the key joins this board's own sidebar buttons (analytics, settings)
 function paintTabsReveal(hidden) {
   document.body.classList.toggle("tabs-hidden", hidden);
