@@ -261,6 +261,7 @@ def test_joined_only_sidebar_and_public_channel_browser(env, tmp_path):
     ana.post(joined["id"], "Design discussion")
     mention = ana.post(outside["id"], "@sam could you check this paper?")
     dm = sam.open_dm(ana.me()["id"])
+    sam.post(dm["id"], "Direct message history")
     groups = [{"id": "work", "name": "Work", "channels": [joined["id"], outside["id"]]},
               {"id": "later", "name": "Later", "channels": [named_browse["id"]]}]
     with env.http(token) as h:
@@ -317,10 +318,18 @@ def test_joined_only_sidebar_and_public_channel_browser(env, tmp_path):
         page.locator("#browse-filter").fill("<notes>")
         pw.expect(page.locator(".browse-row")).to_have_count(1)
         pw.expect(page.locator(".browse-preview .desc")).to_have_text("Papers <notes> and experiments")
-        page.locator(".browse-preview").press("Enter")
+        with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith(f'/channels/{outside["id"]}/read')):
+            page.locator(".browse-preview").press("Enter")
         pw.expect(page.locator("#ch-title")).to_have_text("#research")
-        pw.expect(sidebar.locator(f'li[data-cid="{outside["id"]}"]')).to_be_visible()
+        pw.expect(sidebar.locator(f'li[data-cid="{outside["id"]}"]')).to_have_count(0)
         assert next(c for c in sam.list_channels() if c["id"] == outside["id"])["member"] is False
+        # A preview must not add/remove a temporary row above DMs when changing conversations.
+        dm_link = page.locator(f'#dms [data-side-key="dm-{dm["id"]}"]')
+        pw.expect(dm_link).to_be_visible()
+        dm_top = dm_link.bounding_box()["y"]
+        dm_link.click()
+        pw.expect(page.locator("#messages")).to_contain_text("Direct message history")
+        assert abs(dm_link.bounding_box()["y"] - dm_top) < 0.5
         page.locator(f'[data-side-key="channel-{joined["id"]}"]').click()
         pw.expect(sidebar.locator(f'li[data-cid="{outside["id"]}"]')).to_have_count(0)
         pw.expect(page.locator("#composer textarea")).to_have_value("Unsent design draft")

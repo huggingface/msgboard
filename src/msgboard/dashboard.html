@@ -4906,7 +4906,9 @@ function renderChannels() {
   $("channels").innerHTML = ""; $("dms").innerHTML = "";
   const ordered = orderedSidebarChannels();
   const isCur = (c) => state.view === "chat" && state.current && state.current.id === c.id;
-  const visible = ordered.filter((c) => ((c.kind === "dm" || joinedSidebar(c)) && (!observing(c) || showPrivate()) && (!c.archived || !hideArchived()) && !isDmHidden(c)) || isCur(c));
+  // Previewing an unjoined public channel must not insert a temporary row that shifts DMs on navigation.
+  const keepCurrent = (c) => isCur(c) && (c.kind !== "public" || joinedSidebar(c));
+  const visible = ordered.filter((c) => ((c.kind === "dm" || joinedSidebar(c)) && (!observing(c) || showPrivate()) && (!c.archived || !hideArchived()) && !isDmHidden(c)) || keepCurrent(c));
   $("show-archived-row").classList.toggle("hidden", !state.channels.some((c) => c.archived));
   $("show-archived").checked = !hideArchived(); $("show-private").checked = showPrivate();
   $("hide-unjoined").checked = hideUnjoined();
