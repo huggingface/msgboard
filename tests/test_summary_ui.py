@@ -280,6 +280,8 @@ def test_channel_summary_empty_generation_sharing_freshness_and_phone(env, tmp_p
         # Shared reading needs neither a selected agent nor a second request DM.
         reader.subscribe_thread(cid, root['id'])
         before_read = reader.thread_subscription(cid, root['id'])['after_seq']
+        agent.post(cid, 'A new update for subscribers.', reply_to=root['id'])
+        assert reader.thread_subscription(cid, root['id'])['for_me_unread'] == 1
         mobile = browser.new_context(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True)
         mobile.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(reader_token) + ")")
         phone = mobile.new_page()
