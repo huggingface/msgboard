@@ -744,7 +744,8 @@ main:has(#chat-view[style*="none"]) .unfurl-notice { bottom: 20px; }
 .agent-fold { position: relative; margin: 12px 20px; border: 1px solid var(--rule-2); border-radius: 4px; background: transparent; }
 .agent-fold-actions { display: flex; align-items: stretch; min-height: 36px; }
 .agent-fold-toggle { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; padding: 8px 10px; border: 0; background: transparent; text-align: left; }
-.agent-fold-toggle:focus-visible, .agent-fold-end:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.agent-fold-toggle:focus-visible, .agent-fold-end:focus-visible, .agent-fold .summary-action:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.agent-fold-toggle:hover, .agent-fold-end:hover, .agent-fold .summary-action:hover { background: var(--hover); }
 .agent-fold-chevron { flex: none; width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.5; }
 .agent-fold-toggle[aria-expanded="true"] .agent-fold-chevron { transform: rotate(90deg); }
 .agent-fold-heading { display: flex; align-items: baseline; gap: 4px; min-width: 0; font-size: 12px; }
@@ -9810,7 +9811,7 @@ function sharedSummaryHTML(key, currentIds = null, requestKey = key) {
   const panel = state.panel, items = summaryItems(key), attempt = items[0], ready = items.find((s) => s.status === "ready");
   const block = key !== "thread", open = !block || !!panel.blockSummaryOpen?.has(key);
   const error = panel.summaryErrors?.get(requestKey) || panel.summaryErrors?.get(key), pending = summaryPending(key);
-  if ((!attempt && !error) || (block && ready && !open && !pending && !error)) return "";
+  if ((!attempt && !error) || (block && ready && !open && !pending)) return "";
   const title = block ? "Block summary" : "Thread summary";
   let content = "", meta = "";
   if (ready && open && (block || !panel.hiddenSummaries?.has(key))) {

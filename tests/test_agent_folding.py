@@ -92,7 +92,7 @@ def test_agent_runs_keyboard_links_live_updates_and_message_actions(env, tmp_pat
         pw.expect(first).to_have_attribute('aria-expanded', 'false')
         pw.expect(first).to_be_focused()
         first.press('Enter')
-        # Four updates from just one agent now fold, while their first and last remain visible.
+        # Four updates from just one agent fold, leaving only the latest visible.
         fourth = builder.post(cid, "Fourth update completes a long block", reply_to=root["id"])
         pw.expect(second).to_contain_text("3 earlier replies")
         for m in [fourth]:

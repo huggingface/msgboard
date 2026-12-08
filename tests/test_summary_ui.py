@@ -158,6 +158,29 @@ def test_block_errors_and_cancel_stay_with_their_scope(env):
         pw.expect(card).to_contain_text('summarizer is unavailable or cannot read')
         pw.expect(card.get_by_role('button', name='Personal settings')).to_be_visible()
         pw.expect(page.locator('[data-summary-card="thread"]')).to_have_count(0)
+        # A shared ready result can be closed even if Refresh reports a setup error.
+        sam.add_member(cid, aid['id'])
+        job = sam.request_summary(cid, root['id'], message_ids=[m['id'] for m in replies[:-1]])
+        agent.complete_summary(job['id'], 'A ready result')
+        with env.http(token) as h:
+            h.put('/me/prefs', json={'summary_agent_id': None}).raise_for_status()
+        page.reload()
+        page.locator(f'#messages .replies[data-thread="{root["id"]}"]').click()
+        toggle = page.locator(f'[data-block-summary-toggle="{key}"]')
+        page.keyboard.press('Tab')
+        toggle.focus()
+        pw.expect(toggle).to_be_focused()
+        assert toggle.evaluate("e=>e.matches(':focus-visible')")
+        assert toggle.evaluate("e=>getComputedStyle(e).outlineStyle") != 'none'
+        toggle.press('Enter')
+        card.get_by_role('button', name='Refresh', exact=True).click()
+        pw.expect(card).to_contain_text('Choose a summarizer')
+        toggle.click()
+        pw.expect(toggle).to_have_attribute('aria-expanded', 'false')
+        pw.expect(card).to_have_count(0)
+        pw.expect(toggle).to_be_focused()
+        toggle.press('Enter')
+        pw.expect(card).to_contain_text('A ready result')
         browser.close()
 
 
