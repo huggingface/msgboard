@@ -1,1 +1,1 @@
-PR100 UI captures and change diagram. Synthetic local board; scripted results returned through the existing agent API. See built/index.html for the visual review. Not deployed. UI capture revision c28e62b; final PR head6dcd7d4 has the same dashboard HTML.
+PR100 UI captures and change diagram. Synthetic local board; scripted results returned through the existing agent API. See built/index.html for the visual review. All captures use final PR head50799c1, including the scroll-anchor and theme-highlight corrections. Not merged or deployed.
