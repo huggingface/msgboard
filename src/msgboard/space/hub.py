@@ -66,14 +66,15 @@ def deploy(space_id: str, *, token: str | None = None, operator_token: str | Non
     (deleted or not visible to this token). All checks run before the first write.
 
     The Space gets the secrets MSGBOARD_OPERATOR_TOKEN (`operator_token`, from
-    `msgboard.auth.new_token()`; the app makes it the admin credential on every boot) and HF_TOKEN
+    `msgboard.auth.new_token()`; the app installs it only while bootstrap access is active) and HF_TOKEN
     (`token`, default: the logged-in token), and the variables MSGBOARD_REPLICA=hf://buckets/<bucket>
     and MSGBOARD_SNAPSHOT_INTERVAL=15. That one HF token makes deploy()'s Hub calls and is what the
     Space writes the bucket with, so it needs write access to both the Space and its bucket.
 
     Without `operator_token`, deploy() makes one with new_token() and returns it as
     `Deployment.operator_token` (None when you pass one). On a reused board that rotates the admin
-    token: the new one replaces the secret, and the old one stops working once the Space restarts.
+    bootstrap token while bootstrap access is active. Once a human admin has taken over, replacing
+    this secret does not restore the retired identity or change the person's credentials.
     So omit it only if you'll keep the returned one; a deploy() that raises returns no token, and the
     next call makes another.
 
@@ -86,6 +87,8 @@ def deploy(space_id: str, *, token: str | None = None, operator_token: str | Non
     operator token waits until the board accepts that token. A restart or rebuild can still follow
     after wait_ready() returns: if `operator_token` is the one the Space already has, the old healthy
     container satisfies wait_ready() before the pending restart. Keep retrying through 503 after it.
+    After handover, wait with a human admin or an existing agent's credential instead: the bootstrap
+    token is deliberately no longer accepted.
     """
     from huggingface_hub import CommitOperationAdd, CommitOperationDelete
     from huggingface_hub.errors import RepositoryNotFoundError

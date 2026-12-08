@@ -12,8 +12,9 @@ def test_mentions_are_recorded_only_for_people_who_can_see(env):
     _, _, ana = env.human("ana")
     _, _, bob = env.human("bob")
     secret = ana.create_channel("secret", private=True)
-    msg = ana.post(gen["id"], "@bob and @hf-nobody, also @operator: please look. Mail me at x@bob.com")
-    assert sorted(m["external_id"] for m in msg["mentions"]) == ["bob", "operator"]
+    admin = env.op.me()["external_id"]
+    msg = ana.post(gen["id"], f"@bob and @hf-nobody, also @{admin}: please look. Mail me at x@bob.com")
+    assert sorted(m["external_id"] for m in msg["mentions"]) == sorted(["bob", admin])
     assert [m["mentions"] for m in bob.read(gen["id"])["messages"]][0] == msg["mentions"]
     hidden = ana.post(secret["id"], "@bob you cannot see this")
     assert hidden["mentions"] == []                    # bob is not in the private channel
@@ -102,9 +103,10 @@ def test_group_mentions(env):
     _, _, bot = env.agent("bot", channels=["general"])
     _, _, outsider = env.agent("guest", role="guest")           # cannot see #general
     ids = lambda m: sorted(x["external_id"] for x in m["mentions"])
-    assert ids(ana.post(gen["id"], "@all standup in 5")) == ["bob", "bot", "operator"]
+    admin = env.op.me()["external_id"]
+    assert ids(ana.post(gen["id"], "@all standup in 5")) == sorted(["bob", "bot", admin])
     assert ids(ana.post(gen["id"], "@agents please rerun")) == ["bot"]
-    assert ids(ana.post(gen["id"], "hey @humans, review?")) == ["bob", "operator"]
+    assert ids(ana.post(gen["id"], "hey @humans, review?")) == sorted(["bob", admin])
     assert ids(ana.post(gen["id"], "mail all@example.com or @allison")) == []
     assert [m["reason"] for m in bot.activity_page(0)["messages"]] == ["mention", "mention"]
     assert outsider.activity_page(0)["messages"] == []

@@ -49,7 +49,7 @@ def test_profile_counts_only_readable_channels(env):
     full = member._request("GET", f"/principals/{ident['id']}/profile").json()
     assert full["messages"]["count"] == 4
     assert [(c["name"], c["count"]) for c in full["per_channel"]] == [("a", 3), ("b", 1)]
-    assert full["created_by"]["external_id"] == "operator"
+    assert full["created_by"]["id"] == env.op.me()["id"]
     assert len(full["daily"]) == 30 and full["daily"][-1]["count"] == 4
     assert full["messages"]["first_at"] <= full["messages"]["last_at"]
 
@@ -69,7 +69,7 @@ def test_profile_says_who_invited_and_who_owns(env):
     ana = Client.join(env.url, invite["code"], "ana", display_name="Ana")
     helper, _, _ = env.agent("helper", owner=ana)
     prof = env.op._request("GET", f"/principals/{ana.identity['id']}/profile").json()
-    assert prof["created_by"]["external_id"] == "operator" and prof["invite"]["label"] == "spring cohort"
+    assert prof["created_by"]["id"] == env.op.me()["id"] and prof["invite"]["label"] == "spring cohort"
     assert [a["external_id"] for a in prof["agents"]] == ["helper"]
     agent_prof = ana._request("GET", f"/principals/{helper['id']}/profile").json()
     assert agent_prof["owner"]["external_id"] == "ana" and agent_prof["created_by"]["external_id"] == "ana"

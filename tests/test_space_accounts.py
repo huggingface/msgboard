@@ -158,13 +158,16 @@ def person_invite(client, **extra):
                        json={"kind": "human", **extra}).json()["code"]
 
 
-def test_join_with_hf_from_the_invite_link(space):
-    code = person_invite(space)
+@pytest.mark.parametrize("role", ["member", "admin"])
+def test_join_with_hf_from_the_invite_link(space, role):
+    code = person_invite(space, role=role)
     page = oauth(space, space.get("/login", params={"invite": code}).headers["location"], "code-alice")
     assert page.status_code == 200 and page.headers["cache-control"] == "no-store"
     h = {"X-Msgboard-Token": token_from(page)}
     me = space.get("/v1/me", headers=h).json()
     assert (me["external_id"], me["display_name"], me["hf_username"]) == ("alice-hf", "Alice A", "alice-hf")
+    assert me["role"] == role
+    assert space.get("/v1/me", headers={"X-Msgboard-Token": space.operator}).status_code == (401 if role == "admin" else 200)
     assert space.get(f"/v1/principals/{me['id']}/avatar", headers=h).content == PNG        # the HF picture
     again = oauth(space, space.get("/login").headers["location"], "code-alice")            # sign in elsewhere
     assert space.get("/v1/me", headers={"X-Msgboard-Token": token_from(again)}).json()["id"] == me["id"]
