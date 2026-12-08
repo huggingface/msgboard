@@ -22,8 +22,28 @@ if (window.top === window) {
 }
 """
 
-# An older board: it knows nothing about tabs and never answers. It records being loaded.
+# An older board: it knows nothing about tabs, has no /embed and never answers. Its page records being loaded.
 OLD_BOARD = "<!doctype html><title>old</title><p>old board</p><script>fetch('/loaded', { method: 'POST' })</script>"
+# The same board while it still ran a version with tabs: it answers the host.
+NEW_BOARD = ("<!doctype html><title>new</title><p>new board</p><script>"
+             "const hi = () => parent.postMessage({ type: 'msgboard:hello', version: 1 }, '*'); hi();"
+             "addEventListener('message', (e) => { if (e.data && e.data.type === 'msgboard:ping') hi(); });</script>")
+
+
+def serve_board(page, origin, embed_pages):
+    """Serves a fake board: GET /embed answers with the next of `embed_pages` (None = 404, as an older board does)."""
+    loads = []
+
+    def handle(route):
+        r = route.request
+        if r.method == "POST":
+            loads.append(r.url); return route.fulfill(status=204)
+        if "/embed" in r.url:
+            body = embed_pages.pop(0) if embed_pages else None
+            return route.fulfill(status=404, body="Not Found") if body is None else route.fulfill(status=200, content_type="text/html", body=body)
+        return route.fulfill(status=200, content_type="text/html", body=OLD_BOARD)
+    page.route(origin + "/**", handle)
+    return loads
 
 
 def launch(p, token, viewport=None, tokens=None):
@@ -83,26 +103,15 @@ def test_board_tabs_frames_hiding_and_notifications(env):
         frame_el = page.locator("#board-frames iframe")
         frame = page.frame_locator("#board-frames iframe")
 
-        # a board never seen answering is not loaded in the background
-        page.wait_for_timeout(2600)
-        pw.expect(frame_el).to_have_count(0)
-
-        # opened, it answers; from then on this board may load it hidden
-        team.click()
-        pw.expect(page.locator("#app")).to_be_hidden()
-        pw.expect(frame.locator("#messages")).to_be_visible()
-        page.wait_for_function("() => knownBoards().has(%s)" % json.dumps(other))
-        assert frame.locator("#notify-on").evaluate("e => e.disabled")   # framed boards explain where notifications come from
-        tabs.locator('[data-board=""]').click()
-        pw.expect(page.locator("#app")).to_be_visible()
-
-        # next visit: it loads hidden, is told it is not on screen, and never marks anything read
-        page.reload()
-        pw.expect(page.locator("#messages .msg")).to_have_count(1)
+        # the other board loads hidden from /embed, is told it is not on screen, and never marks anything read
         pw.expect(frame_el).to_have_count(1)
         assert frame_el.evaluate("f => f.hidden")
+        assert "/embed?embed=" in frame_el.get_attribute("src")
         pw.expect(frame.locator("aside .brand b")).to_have_text("msgboard")
-        page.wait_for_timeout(500)
+        page.wait_for_function("o => boardHello.has(o)", arg=other)
+        assert frame.locator("#notify-on").evaluate("e => e.disabled")   # framed boards explain where notifications come from
+        page.wait_for_timeout(2000)   # past the answer timeout: it stays loaded
+        pw.expect(frame_el).to_have_count(1)
         frame_reads.clear()
         # a DM raises the frame's count: its tab shows it, and the host notifies from the count alone
         b.post(dm["id"], "Can you look at the draft?")
@@ -124,6 +133,7 @@ def test_board_tabs_frames_hiding_and_notifications(env):
         child.locator("#messages").wait_for(state="attached")
         assert "embed=" not in child.url
         assert child.evaluate("EMBED_PARENT") == env.url
+        assert child.evaluate("boardURL('msg/1')") == other + "/#msg/1"   # links shared from a tab point at the board, not /embed
         tabs.locator('[data-board=""]').click()
         pw.expect(page.locator("#app")).to_be_visible()
         page.wait_for_timeout(500)
@@ -200,30 +210,58 @@ def test_an_older_board_only_runs_while_on_screen(env):
     env.http(token).put("/me/prefs", json={"boards": [{"url": old, "label": "Old"}]})
     with pw.sync_playwright() as p:
         browser, page = launch(p, token)
-        loads = []
-        page.route(old + "/**", lambda route: (loads.append(route.request.url), route.fulfill(status=204)) if route.request.method == "POST"
-                   else route.fulfill(status=200, content_type="text/html", body=OLD_BOARD))
-        page.add_init_script("localStorage.setItem('msgboard:tabs-hidden', '1')")
+        loads = serve_board(page, old, [])
+        page.add_init_script("if (window.top === window) localStorage.setItem('msgboard:tabs-hidden', '1')")
         page.goto(env.url + "/#general")
         page.locator("aside .tabs-reveal").click()
         tabs = page.locator("#board-tabs")
         pw.expect(tabs).to_be_visible()
-        page.wait_for_timeout(2600)
-        assert loads == [] and page.locator("#board-frames iframe").count() == 0   # never loaded behind your back
+        # its /embed is a 404: nothing of it runs hidden, and the empty frame goes once it doesn't answer
+        page.wait_for_function("o => olderBoards.has(o)", arg=old, timeout=8000)
+        pw.expect(page.locator("#board-frames iframe")).to_have_count(0)
+        assert loads == []
+        # opened, it loads at its own address, on screen
         tabs.locator(f'[data-board="{old}"]').click()
         pw.expect(page.frame_locator("#board-frames iframe").locator("p")).to_have_text("old board")
-        assert len(loads) == 1
+        assert len(loads) == 1 and "/embed" not in page.locator("#board-frames iframe").get_attribute("src")
         tabs.locator("[data-tabs-hide]").click()
         page.wait_for_timeout(300)
         pw.expect(tabs).to_be_visible()   # it has no key to bring the tabs back, so the bar stays
+        page.wait_for_timeout(2000)   # long after its answer timeout: leaving is what unloads it
+        pw.expect(page.locator("#board-frames iframe")).to_have_count(1)
         tabs.locator('[data-board=""]').click()
         pw.expect(page.locator("#board-frames iframe")).to_have_count(0)   # unloaded, not left running hidden
-        # a board known to answer that no longer does (an older version deployed since) is forgotten after one load
-        page.evaluate("b => localStorage.setItem('msgboard:boards-known', JSON.stringify([b]))", old)
-        page.reload()
-        pw.expect(page.locator("#board-frames iframe")).to_have_count(1)
-        pw.expect(page.locator("#board-frames iframe")).to_have_count(0, timeout=10000)
-        assert page.evaluate("b => knownBoards().has(b)", old) is False
+        browser.close()
+
+
+def test_a_board_that_stops_answering_is_checked_per_document(env):
+    _, token, a = env.human("person-a")
+    a.create_channel("general")
+    board = "https://moving-board.example.org"
+    env.http(token).put("/me/prefs", json={"boards": [{"url": board, "label": "Moving"}]})
+    with pw.sync_playwright() as p:
+        browser, page = launch(p, token)
+        loads = serve_board(page, board, [NEW_BOARD])   # answers now; an older version is deployed after that
+        page.add_init_script("if (window.top === window) localStorage.setItem('msgboard:tabs-hidden', '1')")
+        page.goto(env.url + "/#general")
+        frame_el = page.locator("#board-frames iframe")
+        page.wait_for_function("o => boardHello.has(o)", arg=board, timeout=8000)
+        pw.expect(frame_el).to_have_count(1)
+        # the hidden frame reloads into the older version: its /embed is a 404, so nothing runs, and an earlier
+        # document's hello doesn't count for this one
+        child = next(f for f in page.frames if f.url.startswith(board))
+        child.evaluate("location.reload()")
+        page.wait_for_function("o => olderBoards.has(o) && !boardHello.has(o)", arg=board, timeout=8000)
+        pw.expect(frame_el).to_have_count(0)
+        assert loads == []
+        # opened now, it is the older board on screen, and the tab bar stays up over it
+        page.locator("aside .tabs-reveal").click()
+        tabs = page.locator("#board-tabs")
+        tabs.locator(f'[data-board="{board}"]').click()
+        pw.expect(page.frame_locator("#board-frames iframe").locator("p")).to_have_text("old board")
+        tabs.locator("[data-tabs-hide]").click()
+        page.wait_for_timeout(300)
+        pw.expect(tabs).to_be_visible()
         browser.close()
 
 
@@ -234,6 +272,8 @@ def test_cards_switcher_scrolls_on_phones(env):
     env.http(token).put("/me/prefs", json={"boards": boards, "theme": "cards"})
     with pw.sync_playwright() as p:
         browser, page = launch(p, token, viewport={"width": 390, "height": 760})
+        for i in range(3):
+            serve_board(page, f"https://board-{i}.example.org", [])
         page.goto(env.url + "/#general")
         tabs = page.locator("#board-tabs")
         pw.expect(tabs.locator("[data-board-add]")).to_be_attached()

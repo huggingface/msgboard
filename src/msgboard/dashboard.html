@@ -4571,20 +4571,25 @@ const EMBED_PARENT = (() => {
   try { if (origin) sessionStorage.setItem("msgboard:embed", origin); else origin = sessionStorage.getItem("msgboard:embed"); } catch {}
   return origin;
 })();
-// a framed board says it speaks this protocol before anything else, so the host knows it may load it hidden next time
+// Boards in other tabs load from /embed. Only a board that knows this protocol serves that path: an older board
+// answers 404 and runs nothing, so it can never read behind another tab. Its address bar keeps /embed across reloads.
+const BOARD_PATH = location.pathname.replace(/embed$/, "");
+// each framed document says it speaks the protocol before anything else; the host trusts only the current document
 if (EMBED_PARENT) window.parent.postMessage({ type: "msgboard:hello", version: 1 }, EMBED_PARENT);
 let embedActive = !EMBED_PARENT;   // a framed board waits to be told it is on screen
 let activeBoard = "", ownUnread = 0, lastReported = -1;
-const boardFrames = new Map(), boardUnread = new Map(), boardHello = new Set();   // hello: this session
-// boards that once answered in a visible load: only these load hidden. An older board marks what it shows as read,
-// so it loads only when you open its tab, and the tab bar stays up while it is on screen.
-const knownBoards = () => { try { return new Set(JSON.parse(store.get("boards-known") || "[]")); } catch { return new Set(); } };
-function forgetBoard(origin) {
-  const k = knownBoards(); if (k.delete(origin)) store.set("boards-known", JSON.stringify([...k]));
-}
-function rememberBoard(origin) {
-  const k = knownBoards(); if (k.has(origin)) return;
-  k.add(origin); store.set("boards-known", JSON.stringify([...k].slice(-24)));
+// boardHello: frames whose current document speaks the protocol. After every load the host asks the document
+// (msgboard:ping); one that doesn't answer is an older board, whatever an earlier document in that frame said.
+const boardFrames = new Map(), boardUnread = new Map(), boardHello = new Set();
+const olderBoards = new Set();   // this session: boards whose document didn't answer. They load only while on screen.
+// an older board (no /embed) loads at its own address, only while its tab is on screen, and is unloaded when you leave
+const boardPage = (url, embedded) => {
+  const u = new URL(url); if (embedded) u.pathname = u.pathname.replace(/\/?$/, "/embed");
+  u.searchParams.set("embed", location.origin); return u.href;
+};
+function dropFrame(origin) {
+  const f = boardFrames.get(origin); if (f) f.remove();
+  boardFrames.delete(origin); boardUnread.delete(origin); boardHello.delete(origin);
 }
 const boardOrigin = (url) => { try { return new URL(url).origin; } catch { return null; } };
 const boardList = () => (EMBED_PARENT ? [] : ((state.me && state.me.prefs && state.me.prefs.boards) || []))
@@ -4618,10 +4623,10 @@ function renderBoardTabs() {
   // never hide the bar over a board that can't show the key to bring it back
   const hidden = list.length > 0 && store.get("tabs-hidden") === "1" && (!activeBoard || boardHello.has(activeBoard));
   const listed = new Set(list.map((b) => boardOrigin(b.url)));
-  for (const [o, f] of boardFrames) if (!listed.has(o)) { f.remove(); boardFrames.delete(o); boardUnread.delete(o); }   // removed boards
+  for (const o of [...boardFrames.keys()]) if (!listed.has(o)) dropFrame(o);   // removed boards
   if (!list.length) { paintTabsReveal(false); if (activeBoard) showBoard(""); $("board-frames").classList.add("hidden"); return; }
   if (activeBoard && !listed.has(activeBoard)) return showBoard("");
-  if (boardsPreload) { const k = knownBoards(); for (const o of listed) if (k.has(o)) ensureFrame(o); }
+  if (boardsPreload) for (const o of listed) if (!olderBoards.has(o)) ensureFrame(o);
   const badge = (n) => (n ? `<span class="count">${n > 99 ? "99+" : n}</span>` : "");
   paintTabsReveal(hidden);
   for (const [o, f] of boardFrames) f.contentWindow?.postMessage({ type: "msgboard:tabs", hidden }, o);
@@ -4647,21 +4652,27 @@ function renderBoardTabs() {
 function tellFrames() {
   for (const [o, f] of boardFrames) f.contentWindow?.postMessage({ type: "msgboard:active", active: o === activeBoard }, o);
 }
-// a frame is loaded once and then kept: drafts and scroll stay put. Boards load in the background shortly after this
-// one starts (hidden, and told they are not on screen), so their tabs show unread counts before you open them.
+// a frame is loaded once and then kept: drafts and scroll stay put. Boards load hidden from /embed shortly after this
+// one starts, told they are not on screen, so their tabs show unread counts before you open them.
 let boardsPreload = false;
 function ensureFrame(origin) {
   if (boardFrames.has(origin)) return true;
   const b = boardList().find((x) => boardOrigin(x.url) === origin); if (!b) return false;
-  const f = document.createElement("iframe"), u = new URL(b.url);
-  u.searchParams.set("embed", location.origin);
-  f.src = u.href; f.title = b.label; f.hidden = origin !== activeBoard; f.setAttribute("allow", "clipboard-write");
+  const f = document.createElement("iframe");
+  f.plain = olderBoards.has(origin);   // an older board opens at its own address; everything else at /embed
+  f.src = boardPage(b.url, !f.plain); f.title = b.label; f.hidden = origin !== activeBoard; f.setAttribute("allow", "clipboard-write");
   f.addEventListener("load", () => {
+    if (boardFrames.get(origin) !== f) return;
+    const load = f.loads = (f.loads || 0) + 1;
+    f.answered = false; f.contentWindow.postMessage({ type: "msgboard:ping" }, origin);
+    setTimeout(() => {
+      if (boardFrames.get(origin) !== f || f.loads !== load || f.answered) return;
+      boardHello.delete(origin); olderBoards.add(origin);   // this document doesn't speak the protocol
+      if (activeBoard !== origin) dropFrame(origin);   // never leave it running hidden
+      else if (!f.plain) { f.plain = true; f.src = boardPage(b.url, false); }   // on screen: open the board itself
+      renderBoardTabs();
+    }, 1500);
     tellFrames(); renderBoardTabs();
-    // a known board that stopped answering (an older version deployed since) is forgotten and unloaded while hidden
-    setTimeout(() => { if (!boardHello.has(origin) && boardFrames.get(origin) === f && activeBoard !== origin) {
-      forgetBoard(origin); f.remove(); boardFrames.delete(origin); boardUnread.delete(origin); renderBoardTabs();
-    } }, 5000);
   });
   boardFrames.set(origin, f); $("board-frames").appendChild(f);
   return true;
@@ -4669,10 +4680,9 @@ function ensureFrame(origin) {
 function showBoard(origin) {
   activeBoard = origin || "";
   if (activeBoard && !ensureFrame(activeBoard)) { activeBoard = ""; return showBoard(""); }
-  const known = knownBoards();
-  for (const [o, f] of boardFrames) {
-    // a board that never answered can't be told it is hidden: unload it rather than let it read behind another tab
-    if (o !== activeBoard && !boardHello.has(o) && !known.has(o)) { f.remove(); boardFrames.delete(o); boardUnread.delete(o); continue; }
+  for (const [o, f] of [...boardFrames]) {
+    // an older board can't be told it is hidden: unload it rather than let it read behind another tab
+    if (o !== activeBoard && olderBoards.has(o)) { dropFrame(o); continue; }
     f.hidden = o !== activeBoard;
   }
   document.body.classList.toggle("board-remote", !!activeBoard);
@@ -4695,6 +4705,9 @@ window.addEventListener("message", (e) => {
     if (embedActive) { markSeen(); markThreadSeen(); tasksMarkDmRead(); }
     return;
   }
+  if (EMBED_PARENT && e.source === window.parent && e.origin === EMBED_PARENT && d.type === "msgboard:ping") {
+    window.parent.postMessage({ type: "msgboard:hello", version: 1 }, EMBED_PARENT); return;
+  }
   if (EMBED_PARENT && e.source === window.parent && e.origin === EMBED_PARENT && d.type === "msgboard:tabs") {
     paintTabsReveal(!!d.hidden); return;
   }
@@ -4705,7 +4718,9 @@ window.addEventListener("message", (e) => {
     if (before !== undefined && d.count > before) notifyBoard(e.origin, d.count - before);
   }
   if (f && e.source === f.contentWindow && d.type === "msgboard:show-tabs") setTabsHidden(false);
-  if (f && e.source === f.contentWindow && d.type === "msgboard:hello") { boardHello.add(e.origin); rememberBoard(e.origin); renderBoardTabs(); }
+  if (f && e.source === f.contentWindow && d.type === "msgboard:hello") {
+    boardHello.add(e.origin); olderBoards.delete(e.origin); f.answered = true; renderBoardTabs();
+  }
 });
 function notifyBoard(origin, n) {
   if (!notifyWanted()) return;
@@ -9511,10 +9526,10 @@ $("members-open").onclick = () => openMembers();
 
 // ------------------------------------------------------------------ links inside the board
 // Messages are #msg/<id>, files #file/<id>, channels #<name>. They open here, not in a new tab.
-const boardURL = (hash) => `${location.origin}${location.pathname}#${hash}`;
+const boardURL = (hash) => `${location.origin}${BOARD_PATH}#${hash}`;
 function internalHash(href) {
   let u; try { u = new URL(href, location.href); } catch { return null; }
-  if (u.origin !== location.origin || u.pathname !== location.pathname || !u.hash) return null;
+  if (u.origin !== location.origin || (u.pathname !== location.pathname && u.pathname !== BOARD_PATH) || !u.hash) return null;
   let h; try { h = decodeURIComponent(u.hash.slice(1)); } catch { return null; }
   h = h.replace(/^queue(?=\/|$)/, "tasks"); // pre-release links
   if (h.startsWith("msg/")) return parseSafeMsgId(h.slice(4)) !== null ? h : null;

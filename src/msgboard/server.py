@@ -1417,6 +1417,13 @@ def create_app(board: Board, dashboard: bool = True) -> FastAPI:
             return FileResponse(page, media_type="text/html",
                                 headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"})
 
+        @app.get("/embed", include_in_schema=False)
+        async def dashboard_embedded():
+            """The dashboard as a tab inside another board. Boards load other boards hidden from this path, so an older
+            board that predates tabs answers 404 here and never runs (or marks anything read) behind another tab."""
+            return FileResponse(page, media_type="text/html",
+                                headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"})
+
         fonts = {f.name: f for f in page.with_name("fonts").glob("*.woff2")}
 
         @app.get("/fonts/{name}", include_in_schema=False)
