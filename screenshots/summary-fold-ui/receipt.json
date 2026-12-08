@@ -1,7 +1,8 @@
 {
-  "source": "36d980408c63d5bd9fe294196f5c6af1ea36c3c2",
+  "source": "d59977509e694f92b4a652a253654df776ca60c5",
   "actual_implementation": true,
   "captures": "built/receipt.json",
-  "block_captures": "built/block-detail-receipt.json",
+  "states": "approved-9502/receipt.json",
+  "review": "neon-review/MERGE-RECHECK-9502.md",
   "native_safari_checked": false
 }

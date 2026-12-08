@@ -1,0 +1,296 @@
+{
+  "source": "d59977509e694f92b4a652a253654df776ca60c5",
+  "content": "synthetic local board",
+  "status": "actual implementation; end-only collapse applied",
+  "states": [
+    {
+      "ref": "T1",
+      "theme": "swiss",
+      "phone": false,
+      "summary_ready": false,
+      "expanded": false,
+      "file": "swiss-T1-desktop.png",
+      "mock_change": false
+    },
+    {
+      "ref": "T2",
+      "theme": "swiss",
+      "phone": false,
+      "summary_ready": false,
+      "expanded": true,
+      "file": "swiss-T2-desktop.png",
+      "mock_change": false
+    },
+    {
+      "ref": "T3",
+      "theme": "swiss",
+      "phone": false,
+      "summary_ready": true,
+      "expanded": false,
+      "file": "swiss-T3-desktop.png",
+      "mock_change": false
+    },
+    {
+      "ref": "T4",
+      "theme": "swiss",
+      "phone": false,
+      "summary_ready": true,
+      "expanded": true,
+      "file": "swiss-T4-desktop.png",
+      "mock_change": false
+    },
+    {
+      "ref": "A1",
+      "theme": "swiss",
+      "phone": false,
+      "summary_ready": false,
+      "expanded": false,
+      "file": "swiss-A1-desktop.png",
+      "mock_change": false
+    },
+    {
+      "ref": "A2",
+      "theme": "swiss",
+      "phone": false,
+      "summary_ready": false,
+      "expanded": true,
+      "file": "swiss-A2-desktop.png",
+      "mock_change": false
+    },
+    {
+      "ref": "A3",
+      "theme": "swiss",
+      "phone": false,
+      "summary_ready": true,
+      "expanded": false,
+      "file": "swiss-A3-desktop.png",
+      "mock_change": false
+    },
+    {
+      "ref": "A4",
+      "theme": "swiss",
+      "phone": false,
+      "summary_ready": true,
+      "expanded": true,
+      "file": "swiss-A4-desktop.png",
+      "mock_change": false
+    },
+    {
+      "ref": "T1",
+      "theme": "swiss",
+      "phone": true,
+      "summary_ready": false,
+      "expanded": false,
+      "file": "swiss-T1-phone.png",
+      "mock_change": false
+    },
+    {
+      "ref": "T2",
+      "theme": "swiss",
+      "phone": true,
+      "summary_ready": false,
+      "expanded": true,
+      "file": "swiss-T2-phone.png",
+      "mock_change": false
+    },
+    {
+      "ref": "T3",
+      "theme": "swiss",
+      "phone": true,
+      "summary_ready": true,
+      "expanded": false,
+      "file": "swiss-T3-phone.png",
+      "mock_change": false
+    },
+    {
+      "ref": "T4",
+      "theme": "swiss",
+      "phone": true,
+      "summary_ready": true,
+      "expanded": true,
+      "file": "swiss-T4-phone.png",
+      "mock_change": false
+    },
+    {
+      "ref": "A1",
+      "theme": "swiss",
+      "phone": true,
+      "summary_ready": false,
+      "expanded": false,
+      "file": "swiss-A1-phone.png",
+      "mock_change": false
+    },
+    {
+      "ref": "A2",
+      "theme": "swiss",
+      "phone": true,
+      "summary_ready": false,
+      "expanded": true,
+      "file": "swiss-A2-phone.png",
+      "mock_change": false
+    },
+    {
+      "ref": "A3",
+      "theme": "swiss",
+      "phone": true,
+      "summary_ready": true,
+      "expanded": false,
+      "file": "swiss-A3-phone.png",
+      "mock_change": false
+    },
+    {
+      "ref": "A4",
+      "theme": "swiss",
+      "phone": true,
+      "summary_ready": true,
+      "expanded": true,
+      "file": "swiss-A4-phone.png",
+      "mock_change": false
+    },
+    {
+      "ref": "T1",
+      "theme": "cards",
+      "phone": false,
+      "summary_ready": false,
+      "expanded": false,
+      "file": "cards-T1-desktop.png",
+      "mock_change": false
+    },
+    {
+      "ref": "T2",
+      "theme": "cards",
+      "phone": false,
+      "summary_ready": false,
+      "expanded": true,
+      "file": "cards-T2-desktop.png",
+      "mock_change": false
+    },
+    {
+      "ref": "T3",
+      "theme": "cards",
+      "phone": false,
+      "summary_ready": true,
+      "expanded": false,
+      "file": "cards-T3-desktop.png",
+      "mock_change": false
+    },
+    {
+      "ref": "T4",
+      "theme": "cards",
+      "phone": false,
+      "summary_ready": true,
+      "expanded": true,
+      "file": "cards-T4-desktop.png",
+      "mock_change": false
+    },
+    {
+      "ref": "A1",
+      "theme": "cards",
+      "phone": false,
+      "summary_ready": false,
+      "expanded": false,
+      "file": "cards-A1-desktop.png",
+      "mock_change": false
+    },
+    {
+      "ref": "A2",
+      "theme": "cards",
+      "phone": false,
+      "summary_ready": false,
+      "expanded": true,
+      "file": "cards-A2-desktop.png",
+      "mock_change": false
+    },
+    {
+      "ref": "A3",
+      "theme": "cards",
+      "phone": false,
+      "summary_ready": true,
+      "expanded": false,
+      "file": "cards-A3-desktop.png",
+      "mock_change": false
+    },
+    {
+      "ref": "A4",
+      "theme": "cards",
+      "phone": false,
+      "summary_ready": true,
+      "expanded": true,
+      "file": "cards-A4-desktop.png",
+      "mock_change": false
+    },
+    {
+      "ref": "T1",
+      "theme": "cards",
+      "phone": true,
+      "summary_ready": false,
+      "expanded": false,
+      "file": "cards-T1-phone.png",
+      "mock_change": false
+    },
+    {
+      "ref": "T2",
+      "theme": "cards",
+      "phone": true,
+      "summary_ready": false,
+      "expanded": true,
+      "file": "cards-T2-phone.png",
+      "mock_change": false
+    },
+    {
+      "ref": "T3",
+      "theme": "cards",
+      "phone": true,
+      "summary_ready": true,
+      "expanded": false,
+      "file": "cards-T3-phone.png",
+      "mock_change": false
+    },
+    {
+      "ref": "T4",
+      "theme": "cards",
+      "phone": true,
+      "summary_ready": true,
+      "expanded": true,
+      "file": "cards-T4-phone.png",
+      "mock_change": false
+    },
+    {
+      "ref": "A1",
+      "theme": "cards",
+      "phone": true,
+      "summary_ready": false,
+      "expanded": false,
+      "file": "cards-A1-phone.png",
+      "mock_change": false
+    },
+    {
+      "ref": "A2",
+      "theme": "cards",
+      "phone": true,
+      "summary_ready": false,
+      "expanded": true,
+      "file": "cards-A2-phone.png",
+      "mock_change": false
+    },
+    {
+      "ref": "A3",
+      "theme": "cards",
+      "phone": true,
+      "summary_ready": true,
+      "expanded": false,
+      "file": "cards-A3-phone.png",
+      "mock_change": false
+    },
+    {
+      "ref": "A4",
+      "theme": "cards",
+      "phone": true,
+      "summary_ready": true,
+      "expanded": true,
+      "file": "cards-A4-phone.png",
+      "mock_change": false
+    }
+  ],
+  "page_errors": []
+}
