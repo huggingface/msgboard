@@ -78,7 +78,7 @@ code.box { display: block; font: 12px/1.5 var(--mono); background: var(--panel);
 
 /* ---------- shell ---------- */
 #app { display: grid; grid-template-columns: 248px minmax(0, 1fr); height: 100%; }
-/* Board tabs (prototype): your other boards along the top, each in its own frame */
+/* Board tabs: your other boards along the top, each in its own frame */
 body.with-tabs { display: flex; flex-direction: column; }
 body.with-tabs #app { flex: 1; min-height: 0; min-width: 0; height: auto; }
 body.board-remote #app { display: none !important; }
@@ -88,12 +88,11 @@ body.board-remote #app { display: none !important; }
 #board-tabs button:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
 #board-tabs .count { font: 11px/16px var(--mono); background: var(--ink); color: var(--bg); padding: 0 5px; }
 #board-tabs .add { color: var(--ink-3); font-size: 16px; }
-/* hide: one toggle at the start of the bar, above the sidebar. Hidden, the bar folds into a hairline and the same
-   corner keeps a small handle that names the board you're on and counts the other boards' unread */
+/* hide: one toggle at the start of the bar, above the sidebar */
 #board-tabs .hide { color: var(--ink-3); padding: 0 11px; }
 #board-tabs .hide:hover { color: var(--ink); }
 .boards-ico { width: 15px; height: 15px; fill: currentColor; flex: none; display: block; }
-/* hidden: no bar at all; the same key sits in the sidebar's top corner (each board draws its own), with ⌄ to open */
+/* hidden: no bar at all; the same key sits with the sidebar's settings buttons (each board draws its own) */
 aside .brand .tabs-reveal { display: none; }
 body.tabs-hidden #board-tabs { display: none; }
 body.tabs-hidden aside .brand .tabs-reveal { display: grid; margin-left: auto; }
@@ -134,8 +133,6 @@ body.tabs-hidden aside .brand .tabs-reveal { display: grid; margin-left: auto; }
 [data-theme="cards"] #board-tabs .count { border-radius: 3px; }
 [data-theme="cards"] #board-tabs > button { box-shadow: var(--sh1); }
 [data-theme="cards"] #board-tabs > button.on { box-shadow: none; }
-/* hidden: only the boards key stays, as a one-segment card */
-
 
 #board-frames { flex: 1; min-height: 0; position: relative; }
 #board-frames iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--bg); }
@@ -4244,6 +4241,7 @@ async function boot() {
   renderMe();
   applyTabColor(state.me.prefs && state.me.prefs.tab_color);
   applyAppearance(state.me.prefs); applyTheme(state.me.prefs); renderBoardTabs();
+  if (!EMBED_PARENT && !boardsPreload) setTimeout(() => { boardsPreload = true; renderBoardTabs(); }, 2000);
   $("tasks-nav").classList.toggle("hidden", state.me.identity_type !== "user");
   $("new-channel").classList.remove("hidden");
   $("new-dm").classList.toggle("hidden", !can("post"));
@@ -4296,6 +4294,10 @@ function initNotify() {
   syncNotify();
 }
 function syncNotify() {   // on load, and when another tab flips the switch
+  if (EMBED_PARENT) {   // browsers block notifications in a framed page; the board around this one shows them
+    $("notify-status").textContent = "This board is a tab inside another board. With notifications on there, that board tells you when this one has something new for you.";
+    $("notify-on").checked = false; $("notify-on").disabled = true; return;
+  }
   $("notify-status").textContent = !("Notification" in window) ? NO_NOTIFY : Notification.permission === "denied" ? "Blocked by the browser. Change the permission in your browser’s site settings." : notifyWanted() ? "Enabled in this browser." : "Off in this browser.";
   $("notify-on").checked = notifyWanted();
   if (notifyWanted()) { if (!notifyCtrl || notifyCtrl.signal.aborted) notifyLoop(); }
@@ -4554,10 +4556,11 @@ $("scheme-picks").addEventListener("click", (e) => {
   // shown at once; if the save fails the preference goes back to the saved value
   saveSidebarPrefs({ appearance: b.dataset.schemePick || null }).then(afterThemeSave); afterThemeSave();
 });
-// ---------- Board tabs (prototype). Your other boards appear as tabs along the top. Each one loads, the first time
-// you pick it, in a frame served by its own Space: its own sign-in, data and version. Only two small messages cross:
-// a frame reports its unread count up, and the host tells each frame whether it is the tab on screen, so a board
-// hidden behind another tab never marks anything as read. No tokens or message text cross.
+// ---------- Board tabs. Your other boards appear as tabs along the top. Each one loads, the first time you pick it,
+// in a frame served by its own Space: its own sign-in, data and version. Only small messages cross: a frame reports
+// its unread count up, and the host tells each frame whether it is the tab on screen (so a board hidden behind
+// another tab never marks anything as read) and whether the tabs are hidden. No tokens or message text cross.
+// Browsers don't let a framed page show notifications, so the host shows them, from the unread count alone.
 const EMBED_PARENT = (() => {   // set when this board is itself a tab inside another board
   try { const o = new URLSearchParams(location.search).get("embed"); return o && window.parent !== window ? new URL(o).origin : null; }
   catch { return null; }
@@ -4595,8 +4598,11 @@ function renderBoardTabs() {
   document.body.classList.toggle("with-tabs", list.length > 0);
   $("board-tabs").classList.toggle("hidden", !list.length);
   const hidden = list.length > 0 && store.get("tabs-hidden") === "1";
+  const listed = new Set(list.map((b) => boardOrigin(b.url)));
+  for (const [o, f] of boardFrames) if (!listed.has(o)) { f.remove(); boardFrames.delete(o); boardUnread.delete(o); }   // removed boards
   if (!list.length) { paintTabsReveal(false); if (activeBoard) showBoard(""); $("board-frames").classList.add("hidden"); return; }
-  if (activeBoard && !list.some((b) => boardOrigin(b.url) === activeBoard)) return showBoard("");
+  if (activeBoard && !listed.has(activeBoard)) return showBoard("");
+  if (boardsPreload) for (const o of listed) ensureFrame(o);
   const badge = (n) => (n ? `<span class="count">${n > 99 ? "99+" : n}</span>` : "");
   paintTabsReveal(hidden);
   for (const [o, f] of boardFrames) f.contentWindow?.postMessage({ type: "msgboard:tabs", hidden }, o);
@@ -4610,16 +4616,22 @@ function renderBoardTabs() {
 function tellFrames() {
   for (const [o, f] of boardFrames) f.contentWindow?.postMessage({ type: "msgboard:active", active: o === activeBoard }, o);
 }
+// a frame is loaded once and then kept: drafts and scroll stay put. Boards load in the background shortly after this
+// one starts (hidden, and told they are not on screen), so their tabs show unread counts before you open them.
+let boardsPreload = false;
+function ensureFrame(origin) {
+  if (boardFrames.has(origin)) return true;
+  const b = boardList().find((x) => boardOrigin(x.url) === origin); if (!b) return false;
+  const f = document.createElement("iframe"), u = new URL(b.url);
+  u.searchParams.set("embed", location.origin);
+  f.src = u.href; f.title = b.label; f.hidden = origin !== activeBoard; f.setAttribute("allow", "clipboard-write");
+  f.addEventListener("load", () => { tellFrames(); renderBoardTabs(); });
+  boardFrames.set(origin, f); $("board-frames").appendChild(f);
+  return true;
+}
 function showBoard(origin) {
   activeBoard = origin || "";
-  if (activeBoard && !boardFrames.has(activeBoard)) {   // load on first visit, then keep it: drafts and scroll stay put
-    const b = boardList().find((x) => boardOrigin(x.url) === activeBoard); if (!b) { activeBoard = ""; return showBoard(""); }
-    const f = document.createElement("iframe"), u = new URL(b.url);
-    u.searchParams.set("embed", location.origin);
-    f.src = u.href; f.title = b.label; f.setAttribute("allow", "clipboard-write");
-    f.addEventListener("load", () => { tellFrames(); renderBoardTabs(); });
-    boardFrames.set(activeBoard, f); $("board-frames").appendChild(f);
-  }
+  if (activeBoard && !ensureFrame(activeBoard)) { activeBoard = ""; return showBoard(""); }
   for (const [o, f] of boardFrames) f.hidden = o !== activeBoard;
   document.body.classList.toggle("board-remote", !!activeBoard);
   $("board-frames").classList.toggle("hidden", !activeBoard);
@@ -4645,10 +4657,21 @@ window.addEventListener("message", (e) => {
   }
   const f = boardFrames.get(e.origin);
   if (f && e.source === f.contentWindow && d.type === "msgboard:unread" && Number.isInteger(d.count) && d.count >= 0) {
+    const before = boardUnread.get(e.origin);   // the first report is where the board stands, not news
     boardUnread.set(e.origin, d.count); renderBoardTabs();
+    if (before !== undefined && d.count > before) notifyBoard(e.origin, d.count - before);
   }
   if (f && e.source === f.contentWindow && d.type === "msgboard:show-tabs") setTabsHidden(false);
 });
+function notifyBoard(origin, n) {
+  if (!notifyWanted()) return;
+  if (activeBoard === origin && document.visibilityState === "visible" && document.hasFocus()) return;   // on screen already
+  const b = boardList().find((x) => boardOrigin(x.url) === origin); if (!b) return;
+  try {
+    const note = new Notification(b.label, { body: n === 1 ? "1 new message for you" : `${n} new messages for you`, tag: "msgboard-board-" + origin });
+    note.onclick = () => { window.focus(); note.close(); showBoard(origin); };
+  } catch {}
+}
 function renderBoardsPrefs() {
   const list = (state.me.prefs && state.me.prefs.boards) || [];
   $("boards-list").innerHTML = list.map((b, i) => `<div class="board-row"><b>${esc(b.label)}</b><span>${esc(b.url)}</span>` +

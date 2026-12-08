@@ -376,6 +376,18 @@ THEMES = ("swiss", "ledger", "terminal", "messenger", "paper", "grid", "ruled", 
 THEME_COLORS = ("ink", "green", "blue", "rust", "violet", "amber")
 
 
+def _board_url_ok(url: str) -> bool:
+    """A board tab must be served over https; plain http only for a board on this machine (local development)."""
+    try:
+        u = urlsplit(url)
+        host = u.hostname
+    except ValueError:
+        return False
+    if not host or u.username is not None or u.password is not None:
+        return False
+    return u.scheme == "https" or (u.scheme == "http" and host in ("localhost", "127.0.0.1"))
+
+
 def update_prefs(conn, p: Principal, changes, now: float) -> dict:
     """Your own preferences. `channel_order`: channel ids in the order you want them in the sidebar;
     `hidden_dms`: DM channel ids hidden from your sidebar; `show_private`: admins list private channels
@@ -424,7 +436,7 @@ def update_prefs(conn, p: Principal, changes, now: float) -> dict:
         for b in boards:
             url, label = (b.get("url"), b.get("label")) if isinstance(b, dict) and set(b) <= {"url", "label"} else (None, None)
             if (not isinstance(url, str) or len(url) > 300 or not isinstance(label, str) or not 0 < len(label.strip()) <= 40
-                    or not (url.startswith("https://") or url.startswith(("http://localhost", "http://127.0.0.1")))):
+                    or not _board_url_ok(url)):
                 raise bad_request("each board needs an https:// url (at most 300 characters) and a label of 1 to 40 characters")
             clean.append({"url": url, "label": label.strip()})
         if clean:
