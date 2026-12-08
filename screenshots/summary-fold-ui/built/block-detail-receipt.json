@@ -1,0 +1,13 @@
+{
+  "source": "36d980408c63d5bd9fe294196f5c6af1ea36c3c2",
+  "actual_implementation": true,
+  "scripted_summary_result": true,
+  "checks": [
+    "Swiss and Cards",
+    "desktop and390px touch",
+    "ready summary initially collapsed",
+    "summary independent of originals",
+    "all earlier originals",
+    "no overflow"
+  ]
+}

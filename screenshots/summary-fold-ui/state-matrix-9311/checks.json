@@ -1,0 +1,13 @@
+{
+  "states": 8,
+  "themes": 2,
+  "images": 32,
+  "all_images_loaded": true,
+  "no_default_answers": true,
+  "note_only_export": true,
+  "clear_choice": true,
+  "zoom_escape": true,
+  "phone_overflow": false,
+  "page_errors": [],
+  "external_requests": []
+}
