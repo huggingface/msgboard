@@ -4186,8 +4186,9 @@ let authConfig = null;
 // The bootstrap popup gives a private completion capability only to its actual same-origin opener.
 // Polling this board works even if HF later severs the opener or storage is partitioned by the host.
 let hfAttempt = null;
+let hfStatusHost = null;
 function hfStatus(text) {
-  let el = $("hf-status");
+  let el = hfStatusHost?.isConnected ? hfStatusHost : $("hf-status");
   if (!el) { el = document.createElement("p"); el.id = "hf-status"; el.className = "small"; el.setAttribute("role", "status"); $("login-box").appendChild(el); }
   el.textContent = text;
   if (hfAttempt) {
@@ -4219,26 +4220,38 @@ async function pollHfLogin(a) {
     if (!r.ok || data.status === "error") {
       hfAttempt = null; hfStatus(data.message || data.error?.message || "Sign-in failed. Please try again."); return;
     }
-    if (data.status === "done") { hfAttempt = null; finishJoin(data.result); return; }
+    if (data.status === "done") {
+      hfAttempt = null;
+      if (a.mode === "link") {
+        if (!data.result?.linked || data.result.principal_id !== a.principal || state.me?.id !== a.principal || state.token !== a.token) {
+          hfStatus("Your account changed. Reopen your profile to check the Hugging Face link."); return;
+        }
+        state.me.hf_username = data.result.hf_username; state.people = null;
+        await openProfile(a.principal);
+      } else finishJoin(data.result);
+      return;
+    }
   } catch { /* A transient network failure does not abandon a live browser-bound attempt. */ }
   if (hfAttempt === a) a.timer = setTimeout(() => pollHfLogin(a), 500);
 }
 function bindHfLogin(id) {
   if (window.self === window.top || !$(id)) return;
-  $(id).onclick = e => {
-    e.preventDefault();
-    if (hfAttempt) { try { hfAttempt.popup.focus(); } catch {} return; }
-    const popup = window.open("/login/embed", "_blank", "popup,width=520,height=680");
-    if (!popup) { hfStatus("Your browser blocked sign-in. Allow popups and retry, or open this board separately."); return; }
-    hfAttempt = { popup, capability: null, created: Date.now(), timer: null };
-    const a = hfAttempt;
-    a.timer = setTimeout(() => {
-      if (hfAttempt === a && !a.capability) { hfAttempt = null; hfStatus("Could not connect to the sign-in window. Retry, or open this board separately."); }
-    }, 15000);
-    hfStatus("Finish sign-in in the new window, then return here. If it closes without finishing, cancel and retry.");
-  };
+  $(id).onclick = e => { e.preventDefault(); startHfLogin(); };
 }
-window.addEventListener("message", e => {
+function startHfLogin(mode = "signin") {
+  hfStatusHost = mode === "link" ? $("pic-note") : null;
+  if (hfAttempt) { try { hfAttempt.popup.focus(); } catch {} return; }
+  const popup = window.open("/login/embed", "_blank", "popup,width=520,height=680");
+  if (!popup) { hfStatus("Your browser blocked sign-in. Allow popups and retry, or open this board separately."); return; }
+  hfAttempt = { popup, capability: null, created: Date.now(), timer: null, mode,
+    principal: mode === "link" ? state.me?.id : null, token: mode === "link" ? state.token : null };
+  const a = hfAttempt;
+  a.timer = setTimeout(() => {
+    if (hfAttempt === a && !a.capability) { hfAttempt = null; hfStatus("Could not connect to the sign-in window. Retry, or open this board separately."); }
+  }, 15000);
+  hfStatus("Finish sign-in in the new window, then return here. If it closes without finishing, cancel and retry.");
+}
+window.addEventListener("message", async e => {
   const a = hfAttempt, d = e.data;
   if (!a || e.origin !== location.origin || e.source !== a.popup) return;
   if (d?.type === "msgboard:auth-error") {
@@ -4249,7 +4262,19 @@ window.addEventListener("message", e => {
   if (a.capability || d?.type !== "msgboard:auth-ready" || typeof d.capability !== "string" || d.capability.length > 128) return;
   clearTimeout(a.timer);
   a.capability = d.capability;
-  a.popup.postMessage({ type: "msgboard:auth-start", invite: new URLSearchParams(location.search).get("invite") }, location.origin);
+  if (a.mode === "link") {
+    try {
+      if (state.me?.id !== a.principal || state.token !== a.token) throw Error("Your account changed. Start linking again from your profile.");
+      await api("POST", "/me/hf-link", { body: { capability: a.capability } });
+      if (hfAttempt !== a) return;
+      if (state.me?.id !== a.principal || state.token !== a.token) throw Error("Your account changed. Start linking again from your profile.");
+    } catch (err) {
+      if (hfAttempt !== a) return;
+      hfAttempt = null; hfRequest("cancel", a.capability).catch(() => {});
+      hfStatus(err.message); try { a.popup.close(); } catch {} return;
+    }
+  }
+  a.popup.postMessage({ type: "msgboard:auth-start", invite: a.mode === "link" ? null : new URLSearchParams(location.search).get("invite") }, location.origin);
   pollHfLogin(a);
 });
 async function loadAuthConfig() {
@@ -10662,9 +10687,10 @@ async function openProfile(id) {
     }).catch((e) => { $("pic-note").textContent = e.message; });
   if ($("admin-signin")) $("admin-signin").onclick = () => signinLink(p.id, nameOf(p)).catch((e) => { $("pic-note").textContent = e.message; });
   if ($("hf-link")) $("hf-link").onclick = async () => {
+    if (window.self !== window.top) { startHfLogin("link"); return; }
     try {
       const r = await api("POST", "/me/hf-link");
-      if (window.self !== window.top) window.open(r.url, "_blank"); else location.href = r.url;
+      location.href = r.url;
     } catch (e) { $("pic-note").textContent = e.message; }
   };
   if ($("hf-unlink")) $("hf-unlink").onclick = async () => { await api("DELETE", "/me/hf-link"); openProfile(p.id); };

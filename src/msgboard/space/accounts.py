@@ -48,6 +48,7 @@ class Handoff:
     status: str = "waiting"
     result: dict | None = None
     error: str | None = None
+    principal: int | None = None  # bound by the authenticated initiating frame, never a caller-supplied id
 
 
 @dataclass
@@ -203,7 +204,8 @@ def install(app: FastAPI, board: Board) -> None:
         if key:
             entry = handoff_for(key)
             entry.result, entry.status = result, "done"
-            return _page("Signed in", '<p>Return to the board tab where you started sign-in.</p><script>window.close()</script>')
+            return _page("Hugging Face account linked" if result.get("linked") else "Signed in",
+                         '<p>Return to the board tab where you started sign-in.</p><script>window.close()</script>')
         payload = json.dumps(result["token"]).replace("<", "\\u003c")
         return HTMLResponse(f"""<!doctype html><meta charset="utf-8"><title>Signed in</title>
 <script>
@@ -268,7 +270,12 @@ location.replace("/");
         invite = body.get("invite")
         if invite is not None and (not isinstance(invite, str) or len(invite) > 256):
             raise ApiError(400, "invalid_request", "Invalid invite.")
-        url, state, browser = start("join", invite, key) if invite else start("signin", None, key)
+        if entry.principal is not None:
+            if invite:
+                raise ApiError(400, "invalid_request", "Account linking cannot redeem an invite.")
+            url, state, browser = start("link", entry.principal, key)
+        else:
+            url, state, browser = start("join", invite, key) if invite else start("signin", None, key)
         entry.status = "pending"
         return bind(JSONResponse({"url": url}, headers={"Cache-Control": "no-store"}), state, browser)
 
@@ -330,6 +337,20 @@ location.replace("/");
             raise ApiError(404, "not_enabled", "Hugging Face sign-in is not set up on this board")
         if not p.is_human:
             raise ApiError(400, "invalid_request", "only people can link a Hugging Face account")
+        try:
+            body = await request.json() if await request.body() else {}
+        except ValueError:
+            raise ApiError(400, "invalid_request", "Expected a JSON object.")
+        if not isinstance(body, dict):
+            raise ApiError(400, "invalid_request", "Expected a JSON object.")
+        if "capability" in body:
+            _, entry = await capability(request)
+            if entry.status != "waiting" or entry.principal is not None:
+                raise ApiError(409, "login_started", "Sign-in is already bound or started. Please try again.")
+            # The frame proves its identity here; only its popup can satisfy the separate
+            # browser-cookie checks at embed/start and callback. No board token enters the popup.
+            entry.principal = p.id
+            return JSONResponse({"embedded": True}, headers={"Cache-Control": "no-store"})
         url, state, browser = start("link", p.id)
         return bind(JSONResponse({"url": url}, headers={"Cache-Control": "no-store"}), state, browser)
 
@@ -411,6 +432,8 @@ location.replace("/");
             if mode == "link":
                 await board.db.write(store.set_hf_username, target, username, time.time())
                 await adopt_hf_picture(board, target, username)
+                if entry.handoff:
+                    return completed({"linked": True, "principal_id": target, "hf_username": username}, entry.handoff)
                 return _page("Hugging Face account linked",
                              f"<p>You can now sign in as <b>@{html.escape(username)}</b> on any device.</p>"
                              '<p><a href="/">Back to the board</a></p>')

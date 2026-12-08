@@ -299,3 +299,28 @@ def test_simultaneous_embedded_attempts_keep_their_own_identity(space):
         assert result["status"] == "done"
         me = space.get("/v1/me", headers={"X-Msgboard-Token": result["result"]["token"]}).json()
         assert me["hf_username"] == username
+
+
+def test_embedded_link_binds_authenticated_principal_and_callback_browser(space):
+    alice, bob = join_person(space, "alice"), join_person(space, "bob")
+    origin = {"Origin": "https://example.hf.space"}
+    page = space.get("/login/embed")
+    proof = json.loads(page.text.split("const proof = ")[1].split(", from =")[0])
+    body = {"capability": proof, "principal_id": bob["principal"]["id"]}
+    assert space.post("/v1/me/hf-link", headers=origin, json=body).status_code == 401
+    headers = {**origin, "X-Msgboard-Token": alice["token"]}
+    assert space.post("/v1/me/hf-link", headers=headers, json=body).json() == {"embedded": True}
+    # Caller-supplied principal ids are ignored; another principal cannot rebind the attempt.
+    assert space.post("/v1/me/hf-link", headers={**origin, "X-Msgboard-Token": bob["token"]}, json=body).status_code == 409
+    url = space.post("/login/embed/start", headers=origin, json={"capability": proof}).json()["url"]
+    with TestClient(space.app, base_url="https://example.hf.space", follow_redirects=False) as other:
+        assert oauth(other, url, "code-alice").status_code == 403
+    for person in (alice, bob):
+        assert space.get("/v1/me", headers={"X-Msgboard-Token": person["token"]}).json()["hf_username"] is None
+    assert oauth(space, url, "code-alice").status_code == 200
+    result = space.post("/login/embed/result", headers=origin, json={"capability": proof}).json()
+    assert result["result"] == {"linked": True, "principal_id": alice["principal"]["id"], "hf_username": "alice-hf"}
+    assert "token" not in result["result"]
+    assert space.get("/v1/me", headers={"X-Msgboard-Token": alice["token"]}).json()["hf_username"] == "alice-hf"
+    assert space.get("/v1/me", headers={"X-Msgboard-Token": bob["token"]}).json()["hf_username"] is None
+    assert oauth(space, url, "code-alice").status_code == 400

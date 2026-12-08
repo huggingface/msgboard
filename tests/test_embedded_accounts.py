@@ -224,3 +224,52 @@ def test_copied_launch_url_cannot_authenticate_an_attackers_attempt(boards):
             assert page.evaluate("window.opener === null")
             assert page.url.startswith(origin + "/login/embed?")
             victim.close()
+
+
+def test_profile_link_returns_to_authenticated_partitioned_frame(boards):
+    (host, host_api, bootstrap), (child_origin, _, child_owner) = boards
+    with join(bootstrap, "host-admin", "admin") as owner, join(child_owner, "reader") as reader:
+        owner.create_channel("general")
+        child_owner.create_channel("general")
+        with httpx.Client(base_url=host_api, verify=False) as h:
+            assert h.put("/v1/me/prefs", headers={"X-Msgboard-Token": owner.token},
+                         json={"boards": [{"url": child_origin, "label": "Child"}]}).status_code == 200
+        with pw.sync_playwright() as p, launch_partitioned(p) as browser:
+            context = browser.new_context(ignore_https_errors=True)
+            context.add_init_script("if (location.origin === " + json.dumps(host) + ") localStorage.setItem('msgboard:token', " + json.dumps(owner.token) + ");")
+            context.add_init_script("if (window.top === window) {window.boardMessages=[]; addEventListener('message',e=>boardMessages.push(e.data));}")
+            page = context.new_page()
+            _serve_pinned_cdn(page)
+            page.goto(host + "/#general")
+            page.wait_for_function("o => boardHello.has(o)", arg=child_origin)
+            page.locator(f'#board-tabs [data-board="{child_origin}"]').click()
+            child = next(f for f in page.frames if f.url.startswith(child_origin))
+            child.locator("#token-input").fill(reader.token)
+            child.locator("#token-form button[type=submit]").click()
+            pw.expect(child.locator("#me-who")).to_be_visible()
+            child.locator("#me-who").click()
+            pw.expect(child.locator("#hf-link")).to_be_visible()
+            with context.expect_page() as opened:
+                child.locator("#hf-link").click()
+            popup = opened.value
+            pw.expect(popup.locator("#approve")).to_be_visible()
+            assert popup.evaluate("window.opener === null")  # real provider COOP severs it
+            proof = child.evaluate("hfAttempt.capability")
+            # A message from the host or the wrong same-origin source cannot cancel the link.
+            page.evaluate("o => document.querySelector('iframe').contentWindow.postMessage({type:'msgboard:auth-error'},o)", child_origin)
+            child.evaluate("window.postMessage({type:'msgboard:auth-error'},location.origin)")
+            assert bool(child.evaluate("hfAttempt.capability") == proof)
+            popup.locator("#approve").click()
+            pw.expect(child.locator("#hf-unlink")).to_have_text("Unlink Hugging Face (@bob-hf)")
+            assert child.evaluate("id => state.me.id === id && state.me.hf_username === 'bob-hf'", reader.me()["id"])
+            assert child.evaluate("t => state.token === t && localStorage.getItem('msgboard:token') === t", reader.token)
+            assert reader.me()["hf_username"] == "bob-hf"
+            assert child_owner.me()["hf_username"] is None  # no other principal was linked
+            for secret in (reader.token, proof):
+                assert page.evaluate("t => boardMessages.every(d => !JSON.stringify(d).includes(t))", secret)
+            separate = context.new_page()
+            _serve_pinned_cdn(separate)
+            separate.goto(child_origin)
+            pw.expect(separate.locator("#hf-button")).to_be_visible()
+            assert separate.evaluate("!localStorage.getItem('msgboard:token')")
+            context.close()
