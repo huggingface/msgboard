@@ -3202,8 +3202,8 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 }
 
 .reply-summary-widget{position:relative;margin-top:10px;width:100%;max-width:100%;border:1px solid var(--rule-2);border-radius:5px;font-size:13px;background:var(--bg)}
-.reply-summary-header{display:flex;align-items:center;gap:8px;padding:0 10px;min-height:38px}
-#messages .msg .reply-summary-header>.replies{flex:1;min-width:0;width:auto;margin:0;padding:8px 0;border:0;border-radius:0;background:none;box-shadow:none}
+.reply-summary-header{display:flex;align-items:center;gap:8px;padding:0 10px;min-height:38px;border-color:inherit}
+#messages .msg .reply-summary-header>.replies{flex:1;min-width:0;width:auto;margin:0;padding:8px 0;border:0;border-color:inherit;border-radius:0;background:inherit;box-shadow:none}
 .summary-toggle{flex:none;display:flex;align-items:center;gap:6px;padding:8px 0;border:0;background:none;font-size:12px;white-space:nowrap;color:inherit}
 .summary-toggle svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.5;flex:none}
 .summary-toggle[aria-expanded=true] svg{transform:rotate(90deg)}
@@ -3230,6 +3230,12 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme="messenger"] #messages .msg.mine .reply-summary-header .replies b,
 [data-theme="messenger"] #messages .msg.mine .reply-summary-header .replies .when { color: inherit; }
 [data-theme="messenger"] #messages .msg.mine .reply-summary-header .replies .when { opacity: .8; }
+/* Keep the theme's open-thread and unread cue on the combined Replies/Summary control. */
+.reply-summary-widget:has(.replies.for-me) { border-color: var(--ink); }
+[data-theme="paper"] #messages .msg.open-thread .reply-summary-widget,
+[data-theme="paper"] #messages .reply-summary-widget:has(.replies.for-me) { border-color: var(--accent); box-shadow: 2px 2px 0 color-mix(in srgb, var(--accent) 24%, transparent); }
+[data-theme="cards"] #messages .msg.open-thread .reply-summary-header { background: var(--mark); color: var(--mark-ink); }
+[data-theme="grid"] #messages .msg.open-thread .reply-summary-header { background: var(--grid-open-bg); color: var(--grid-open-ink); border-color: var(--grid-hi-border); }
 </style>
 <script>
 // Appearance (a personal preference): "light" or "dark" pin the colour scheme, anything else follows the device.

@@ -123,6 +123,7 @@ def test_themes_restyle_the_board_and_follow_the_account(env):
         assert when["x"] + when["width"] <= av["x"] and abs(when["y"] - who["y"]) < 10
         pw.expect(page.locator("#messages .msg .head .label").first).to_be_hidden()
         pw.expect(page.locator("#messages .msg.open-thread .replies")).to_have_css("border-top-color", "rgb(180, 68, 26)")
+        pw.expect(page.locator("#messages .msg.open-thread .reply-summary-widget")).to_have_css("border-top-color", "rgb(180, 68, 26)")
         pw.expect(page.locator("#messages .msg.open-thread .replies .faces .avatar").first).to_be_visible()
 
         # Grid: hard black seams, a time spine, the open thread in a frame
@@ -167,6 +168,7 @@ def test_themes_restyle_the_board_and_follow_the_account(env):
         pw.expect(page.locator("#messages > .msg").first).to_have_css("border-radius", "5px")
         pw.expect(page.locator("#messages > .msg .head .label").first).to_be_hidden()
         pw.expect(page.locator("#messages > .msg.open-thread .replies")).to_have_css("background-color", "rgb(228, 245, 58)")
+        pw.expect(page.locator("#messages > .msg.open-thread .reply-summary-header")).to_have_css("background-color", "rgb(228, 245, 58)")
         assert page.locator("#messages > .msg.open-thread").evaluate("e => getComputedStyle(e, '::before').content") != "none"
         assert abs((box("aside")["x"] + box("aside")["width"] - 1) - (box("aside .side-head")["x"] + box("aside .side-head")["width"])) <= 1
 
