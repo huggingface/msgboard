@@ -264,7 +264,9 @@ def cmd_deploy_space(args) -> int:
         # reactivate it; MSGBOARD_TOKEN can supply a current credential to --wait.
         operator = token_path.read_text().strip() if token_path.exists() else new_token()[1]
         result = deploy(space_id, operator_token=operator, bucket_id=args.bucket, private=args.private,
-                        title=args.title)
+                        title=args.title, hf_open_signup=args.hf_open_signup,
+                        hf_admin_users=args.hf_admin_users, hf_admin_subs=args.hf_admin_subs,
+                        allow_private_channels=args.allow_private_channels)
     except (DeployError, HfHubHTTPError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
@@ -341,12 +343,23 @@ def main(argv: list[str] | None = None) -> int:
     visibility.add_argument("--public", dest="private", action="store_const", const=False,
                             help="make a new Space public; an existing Space keeps its visibility")
     p.add_argument("--title", default=None, help="the Space card's title (default: the Space's name)")
+    p.add_argument("--hf-open-signup", dest="hf_open_signup", action="store_const", const=True, default=None,
+                   help="allow verified Hugging Face OAuth users to join without an invite link")
+    p.add_argument("--hf-admin-user", dest="hf_admin_users", action="append", default=None, metavar="USERNAME",
+                   help="provider-verified Hugging Face username to grant admin (repeatable)")
+    p.add_argument("--hf-admin-sub", dest="hf_admin_subs", action="append", default=None, metavar="SUB",
+                   help="provider-verified Hugging Face OIDC subject ID to grant admin (repeatable)")
+    priv_ch = p.add_mutually_exclusive_group()
+    priv_ch.add_argument("--no-private-channels", dest="allow_private_channels", action="store_const", const=False,
+                         help="disable private-channel creation server-side (including for admins)")
+    priv_ch.add_argument("--allow-private-channels", dest="allow_private_channels", action="store_const", const=True,
+                         help="allow private-channel creation (controlled in Board settings)")
     p.add_argument("--token-file", default=None,
                    help="operator token file, created (0600) if missing; "
                         "default ~/.config/msgboard/spaces/<namespace>/<name>/operator.token")
     p.add_argument("--wait", type=float, nargs="?", const=600.0, default=None, metavar="SECONDS",
                    help="wait for the board to answer (default 600 s)")
-    p.set_defaults(func=cmd_deploy_space, private=None)
+    p.set_defaults(func=cmd_deploy_space, private=None, allow_private_channels=None)
 
     args = parser.parse_args(argv)
     return args.func(args)

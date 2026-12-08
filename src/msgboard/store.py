@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import secrets
 import sqlite3
@@ -141,13 +142,22 @@ def _principal_row(conn, pid: int):
 MAX_GUIDELINES = 20_000
 
 
+def private_channels_disabled_by_env() -> bool:
+    raw = os.environ.get("MSGBOARD_ALLOW_PRIVATE_CHANNELS")
+    return raw is not None and raw.strip().lower() in ("0", "false", "no", "off")
+
+
 def get_settings(conn) -> dict:
     values = dict(conn.execute("SELECT key, value FROM settings WHERE key NOT IN ('reads_since', 'mentions_v2', 'mentions_v3')").fetchall())
-    return {"allow_private_channels": values.get("allow_private_channels", "true") == "true",
-            "channel_docs": values.get("channel_docs", "true") == "true",
-            "guidelines": values.get("guidelines", ""),
-            "storage_max_file_mb": int(values.get("storage_max_file_mb", LIMITS.max_storage_file_bytes // 1024 ** 2)),
-            "storage_quota_mb": int(values.get("storage_quota_mb", LIMITS.max_storage_bytes // 1024 ** 2))}
+    locked_off = private_channels_disabled_by_env()
+    out = {"allow_private_channels": False if locked_off else values.get("allow_private_channels", "true") == "true",
+           "channel_docs": values.get("channel_docs", "true") == "true",
+           "guidelines": values.get("guidelines", ""),
+           "storage_max_file_mb": int(values.get("storage_max_file_mb", LIMITS.max_storage_file_bytes // 1024 ** 2)),
+           "storage_quota_mb": int(values.get("storage_quota_mb", LIMITS.max_storage_bytes // 1024 ** 2))}
+    if locked_off:
+        out["allow_private_channels_locked"] = True
+    return out
 
 
 STORAGE_SETTING_RANGE = {"storage_max_file_mb": (1, 50 * 1024), "storage_quota_mb": (1, 1024 * 1024)}   # up to 50 GB / 1 TB
@@ -165,7 +175,11 @@ def update_settings(conn, p: Principal, changes: dict, now: float) -> dict:
     if not isinstance(changes, dict):
         raise bad_request("request body must be a JSON object")
     for key, value in changes.items():
-        if key in ("allow_private_channels", "channel_docs") and isinstance(value, bool):
+        if key == "allow_private_channels" and isinstance(value, bool):
+            if value and private_channels_disabled_by_env():
+                raise forbidden("private channels are disabled by server configuration")
+            value = "true" if value else "false"
+        elif key == "channel_docs" and isinstance(value, bool):
             value = "true" if value else "false"
         elif key == "guidelines" and isinstance(value, str) and len(value) <= MAX_GUIDELINES:
             if p.identity_type == "agent":
@@ -930,7 +944,18 @@ def revoke_token(conn, p: Principal, cred_id: str, now: float) -> dict:
     return {"token_id": cred_id, "revoked": True}
 
 
-def set_hf_username(conn, principal_id: int, username: str | None, now: float) -> None:
+def _promote_hf_admin(conn, row, username: str, now: float):
+    """Grant admin to a provider-verified HF account configured as a server admin."""
+    if row["identity_type"] != "user" or row["disabled"] or row["suspended_at"] is not None:
+        return row
+    if row["role"] != "admin":
+        conn.execute("UPDATE principals SET role = 'admin' WHERE id = ?", (row["id"],))
+        audit(conn, row["id"], "principal.promote_hf_admin", f"principal:{row['id']}", {"hf_username": username}, now)
+    retire_bootstrap_operator(conn, now)
+    return _principal_row(conn, row["id"])
+
+
+def set_hf_username(conn, principal_id: int, username: str | None, now: float, promote_admin: bool = False) -> None:
     if username is not None:
         taken = conn.execute("SELECT id FROM principals WHERE lower(hf_username) = lower(?) AND id != ?",
                              (username, principal_id)).fetchone()
@@ -939,9 +964,11 @@ def set_hf_username(conn, principal_id: int, username: str | None, now: float) -
     conn.execute("UPDATE principals SET hf_username = ? WHERE id = ?", (username, principal_id))
     audit(conn, principal_id, "hf.link" if username else "hf.unlink", f"principal:{principal_id}",
           {"hf_username": username}, now)
+    if promote_admin and username is not None:
+        _promote_hf_admin(conn, _principal_row(conn, principal_id), username, now)
 
 
-def sign_in_with_hf(conn, username: str, now: float) -> dict:
+def sign_in_with_hf(conn, username: str, now: float, promote_admin: bool = False) -> dict:
     """A new device token for the person linked to this HF account."""
     row = conn.execute("SELECT * FROM principals WHERE lower(hf_username) = lower(?) AND identity_type = 'user'",
                        (username,)).fetchone()
@@ -949,9 +976,46 @@ def sign_in_with_hf(conn, username: str, now: float) -> dict:
         raise not_found("no board identity is linked to this Hugging Face account")
     if row["disabled"]:
         raise forbidden("this account is disabled")
+    if promote_admin:
+        row = _promote_hf_admin(conn, row, username, now)
     _, token = _new_credential(conn, row["id"], None, now, replace=False)
     audit(conn, row["id"], "signin.hf", f"principal:{row['id']}", None, now)
     return {"token": token, "principal": principal_json(conn, row)}
+
+
+def join_open_hf(conn, username: str, name: str | None, display_name: str | None, role: str, now: float) -> dict:
+    """Create a human account directly from a verified HF OAuth profile (opt-in open signup)."""
+    if role not in ("member", "admin"):
+        raise bad_request("role must be member or admin")
+    if not isinstance(username, str) or not username.strip():
+        raise bad_request("Hugging Face username is required")
+    existing = conn.execute("SELECT id FROM principals WHERE lower(hf_username) = lower(?) AND identity_type = 'user'",
+                            (username,)).fetchone()
+    if existing is not None:
+        return sign_in_with_hf(conn, username, now, promote_admin=(role == "admin"))
+    taken_hf = conn.execute("SELECT id FROM principals WHERE lower(hf_username) = lower(?)", (username,)).fetchone()
+    if taken_hf is not None:
+        raise conflict("hf_linked_elsewhere", "this Hugging Face account is linked to another board identity")
+    handle = username if name is None else name
+    if not isinstance(handle, str) or not PERSON_NAME.match(handle):
+        raise bad_request("name must be 1 to 64 letters, digits, dots, dashes or underscores")
+    if display_name is not None:
+        if not isinstance(display_name, str) or len(display_name) > 128:
+            raise bad_request("display_name must be a string of at most 128 characters")
+        display_name = display_name.strip() or None
+    if conn.execute("SELECT 1 FROM principals WHERE identity_type = 'user' AND lower(external_id) = lower(?)",
+                    (handle,)).fetchone():
+        raise conflict("name_taken", "this name is taken; pick another")
+    pid = conn.execute(
+        """INSERT INTO principals (issuer, external_id, identity_type, role, display_name, created_at, created_by,
+                                   joined_via, invite_id, hf_username)
+           VALUES (?, ?, 'user', ?, ?, ?, NULL, 'hf_oauth', NULL, ?)""",
+        (PEOPLE, handle, role, display_name, now, username)).lastrowid
+    _join_general(conn, now, pid)
+    retire_bootstrap_operator(conn, now)
+    _, token = _new_credential(conn, pid, None, now)
+    audit(conn, pid, "join.hf", f"principal:{pid}", {"hf_username": username, "role": role}, now)
+    return {"token": token, "principal": principal_json(conn, _principal_row(conn, pid)), "created": True, "next": JOIN_NEXT}
 
 
 # ---------------------------------------------------------------------- channels

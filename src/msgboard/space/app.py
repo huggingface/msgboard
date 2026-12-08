@@ -6,6 +6,10 @@ Environment (Space secrets/variables):
   MSGBOARD_REPLICA           hf://buckets/<ns>/<bucket>[/<prefix>]
   MSGBOARD_SNAPSHOT_INTERVAL seconds between snapshots (default 15)
   MSGBOARD_INVITE_CODE       optional secret; kept working as a standing member invite link
+  MSGBOARD_HF_OPEN_SIGNUP    optional "1"/"true"; allow verified HF OAuth users to join without an invite
+  MSGBOARD_HF_ADMIN_USERS    optional comma-separated HF usernames granted admin on verified OAuth login
+  MSGBOARD_HF_ADMIN_SUBS     optional comma-separated HF OIDC `sub` IDs granted admin on verified OAuth login
+  MSGBOARD_ALLOW_PRIVATE_CHANNELS optional "false"/"0"; disable private channels server-side (even for admins)
   MSGBOARD_DEMO_BOTS         "1" to run the demo's bots (hfspace/demo_bots.py, uploaded by hfspace/deploy.py)
 
 The Space runs `python -m msgboard.space.app`; msgboard.space.deploy() uploads this package to it.

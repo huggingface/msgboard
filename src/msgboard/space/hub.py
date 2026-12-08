@@ -48,7 +48,10 @@ def _resolve_space_id(space_id: str, *, token: str | None = None) -> str:
 
 
 def deploy(space_id: str, *, token: str | None = None, operator_token: str | None = None,
-           bucket_id: str | None = None, private: bool | None = None, title: str | None = None) -> Deployment:
+           bucket_id: str | None = None, private: bool | None = None, title: str | None = None,
+           hf_open_signup: bool | None = None, hf_admin_users: list[str] | tuple[str, ...] | None = None,
+           hf_admin_subs: list[str] | tuple[str, ...] | None = None,
+           allow_private_channels: bool | None = None) -> Deployment:
     """Create or update the board Space `space_id` and return a `Deployment`.
 
     `space_id` is "namespace/name" or a bare name for the logged-in account. A missing Space is
@@ -98,6 +101,8 @@ def deploy(space_id: str, *, token: str | None = None, operator_token: str | Non
         operator_token = auth.new_token()[1]
     elif auth.parse_token(operator_token) is None:
         raise DeployError("operator_token is not a board token; make one with msgboard.auth.new_token()")
+    extra_vars = _policy_variables(hf_open_signup=hf_open_signup, hf_admin_users=hf_admin_users,
+                                   hf_admin_subs=hf_admin_subs, allow_private_channels=allow_private_channels)
     token = _hf_token(token)
     api = _hf_api(token)
     names = _Names(api)
@@ -135,7 +140,8 @@ def deploy(space_id: str, *, token: str | None = None, operator_token: str | Non
     files = _space_files(space_id, dist, title)
 
     secrets = {"MSGBOARD_OPERATOR_TOKEN": operator_token, "HF_TOKEN": token}
-    wanted = {"MSGBOARD_REPLICA": f"hf://buckets/{bucket_id}", "MSGBOARD_SNAPSHOT_INTERVAL": SNAPSHOT_INTERVAL}
+    wanted = {"MSGBOARD_REPLICA": f"hf://buckets/{bucket_id}", "MSGBOARD_SNAPSHOT_INTERVAL": SNAPSHOT_INTERVAL,
+              **extra_vars}
     created = info is None
     if created:  # secrets and variables come with the Space; nothing runs before the first commit
         api.create_repo(space_id, repo_type="space", private=private, space_sdk="docker",
@@ -159,6 +165,31 @@ def deploy(space_id: str, *, token: str | None = None, operator_token: str | Non
     return Deployment(space_id=space_id, url=(info.host or f"https://{info.subdomain}.hf.space").rstrip("/"),
                       bucket_id=bucket_id, created=created, private=bool(info.private), commit=commit.oid,
                       operator_token=operator_token if generated else None)
+
+
+def _policy_variables(*, hf_open_signup: bool | None, hf_admin_users: list[str] | tuple[str, ...] | None,
+                      hf_admin_subs: list[str] | tuple[str, ...] | None,
+                      allow_private_channels: bool | None) -> dict[str, str]:
+    """Validate and encode optional Space policy variables before writing to the Hub."""
+    out: dict[str, str] = {}
+    if hf_open_signup is not None:
+        if not isinstance(hf_open_signup, bool):
+            raise DeployError("hf_open_signup must be true or false")
+        out["MSGBOARD_HF_OPEN_SIGNUP"] = "1" if hf_open_signup else "0"
+    if allow_private_channels is not None:
+        if not isinstance(allow_private_channels, bool):
+            raise DeployError("allow_private_channels must be true or false")
+        out["MSGBOARD_ALLOW_PRIVATE_CHANNELS"] = "true" if allow_private_channels else "false"
+    for key, values in (("MSGBOARD_HF_ADMIN_USERS", hf_admin_users), ("MSGBOARD_HF_ADMIN_SUBS", hf_admin_subs)):
+        if values is None:
+            continue
+        cleaned = []
+        for item in values:
+            if not isinstance(item, str) or not item.strip() or any(ch in item for ch in ",\r\n"):
+                raise DeployError(f"{key} entries must be non-empty strings without commas or newlines")
+            cleaned.append(item.strip())
+        out[key] = ",".join(cleaned)
+    return out
 
 
 def _hf_token(token: str | None) -> str:

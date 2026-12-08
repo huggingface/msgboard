@@ -74,6 +74,12 @@ What `deploy()` does:
   `deploy()` makes its Hub calls with the same token, so it needs write access to both the Space
   and its bucket. Anyone who can push to the Space can read that secret. Variables:
   `MSGBOARD_REPLICA=hf://buckets/<bucket>` and `MSGBOARD_SNAPSHOT_INTERVAL=15`, on every deploy.
+  Optional policy variables (all off by default so invite-only boards keep their behavior):
+  `MSGBOARD_HF_OPEN_SIGNUP=1` (`--hf-open-signup`) lets verified Hugging Face users join directly
+  without an invite; `MSGBOARD_HF_ADMIN_USERS` / `MSGBOARD_HF_ADMIN_SUBS` (`--hf-admin-user`,
+  `--hf-admin-sub`) grant admin on verified OAuth login (retiring bootstrap access);
+  `MSGBOARD_ALLOW_PRIVATE_CHANNELS=false` (`--no-private-channels`) disables private-channel
+  creation server-side, including for admins.
 
 The Space then builds, which takes a few minutes, or restarts. `Client.wait_ready(timeout)` polls
 `/v1/health` until it says `ok` and, for a client with a token, until the board accepts that
