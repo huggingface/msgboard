@@ -204,3 +204,104 @@ def test_summarize_before_initial_read_reuses_cache_but_refresh_does_not(env):
         pw.expect(page.locator('[data-summary-card="thread"]')).to_contain_text('Waiting for')
         assert len([m for m in agent.activity_page(0)['messages'] if m['reason'] == 'dm']) == 2
         browser.close()
+
+
+def test_channel_summary_empty_generation_sharing_freshness_and_phone(env, tmp_path):
+    _, token, sam = env.human('sam', display_name='Sam')
+    _, reader_token, reader = env.human('thom', display_name='Thom')
+    aid, _, agent = env.agent('summarizer', owner=sam, display_name='Summarizer')
+    cid = sam.create_channel('channel-summaries')['id']
+    root = sam.post(cid, 'Keep the export private; what is ready?')
+    agent.post(cid, 'Tests pass. Waiting for the destination.', reply_to=root['id'])
+    reads, errors = [], []
+    path = f'/threads/{root["id"]}/summaries'
+    with pw.sync_playwright() as w:
+        browser = w.chromium.launch(executable_path=os.environ.get('PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH'))
+        ctx = browser.new_context(viewport={'width': 1100, 'height': 900})
+        ctx.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
+        page = ctx.new_page()
+        _serve_pinned_cdn(page)
+        page.on('pageerror', lambda e: errors.append(str(e)))
+        page.on('request', lambda r: reads.append(r.url) if r.method == 'GET' and r.url.endswith(path) else None)
+        page.goto(env.url + '/#channel-summaries')
+        widget = page.locator(f'[data-inline-summary="{root["id"]}"]')
+        toggle = widget.get_by_role('button', name='Summary', exact=True)
+        content = widget.locator('.summary-expanded')
+        pw.expect(toggle).to_be_visible()
+        pw.expect(content).to_be_hidden()
+        # A real channel poll completed with no summary reads for collapsed widgets.
+        sam.post(cid, 'Another channel message')
+        pw.expect(page.locator('#messages')).to_contain_text('Another channel message')
+        assert reads == []
+        toggle.click()
+        pw.expect(content).to_contain_text('No summary yet.')
+        pw.expect(page.locator('#panel')).to_be_hidden()
+        content.get_by_role('button', name='Summarize', exact=True).click()
+        pw.expect(content).to_contain_text('Choose a summarizer')
+        pw.expect(content.get_by_role('button', name='Personal settings')).to_be_visible()
+        assert sam.summaries(cid, root['id'])['summaries'] == []
+        configure(env, token, aid['id'])
+        page.reload()
+        toggle.click()
+        pw.expect(content).to_contain_text('No summary yet.')
+        content.get_by_role('button', name='Summarize', exact=True).click()
+        pw.expect(content).to_contain_text('Waiting for Summarizer')
+        jobs = sam.summaries(cid, root['id'])['summaries']
+        assert len(jobs) == 1
+        agent.complete_summary(jobs[0]['id'], '- Export stays **private**.\n- Tests pass; choose the destination.', model='existing-agent')
+        pw.expect(content).to_contain_text('Tests pass; choose the destination.', timeout=15000)
+        pw.expect(content.locator('strong')).to_have_text('private')
+        pw.expect(content).to_contain_text('Up to date')
+        info = content.get_by_role('button', name='Summary details')
+        details = content.locator('.summary-info')
+        pw.expect(details).to_be_hidden()
+        info.click()
+        pw.expect(details).to_contain_text('existing-agent')
+        info.press('Escape')
+        pw.expect(details).to_be_hidden()
+        pw.expect(info).to_be_focused()
+        toggle.click()
+        pw.expect(content).to_be_hidden()
+        pw.expect(content.locator('.summary-meta')).to_be_hidden()
+        toggle.click()
+        pw.expect(content).to_contain_text('Up to date')
+        # Channel redraws preserve the open expander; the next read accounts for a new reply.
+        info.focus()
+        sam.post(cid, 'Use the private destination.', reply_to=root['id'])
+        pw.expect(content).to_contain_text('1 message behind', timeout=15000)
+        pw.expect(toggle).to_have_attribute('aria-expanded', 'true')
+        pw.expect(info).to_be_focused()
+        refresh = content.get_by_role('button', name='Refresh summary', exact=True)
+        refresh.click()
+        pw.expect(content).to_contain_text('Waiting for Summarizer')
+        content.get_by_role('button', name='Cancel', exact=True).click()
+        pw.expect(content).to_contain_text('Request cancelled.', timeout=15000)
+        pw.expect(content).to_contain_text('Export stays')  # previous valid result remains while retrying
+        # Shared reading needs neither a selected agent nor a second request DM.
+        reader.subscribe_thread(cid, root['id'])
+        before_read = reader.thread_subscription(cid, root['id'])['after_seq']
+        mobile = browser.new_context(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True)
+        mobile.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(reader_token) + ")")
+        phone = mobile.new_page()
+        _serve_pinned_cdn(phone)
+        phone.goto(env.url + '/#channel-summaries')
+        phone_widget = phone.locator(f'[data-inline-summary="{root["id"]}"]')
+        phone_widget.locator('[data-summary-toggle]').tap()
+        pw.expect(phone_widget.locator('.summary-expanded')).to_contain_text('Export stays')
+        assert reader.me().get('prefs', {}).get('summary_agent_id') is None
+        assert len([m for m in agent.activity_page(0)['messages'] if m['reason'] == 'dm']) == 2
+        assert phone.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        phone_widget.screenshot(path=str(tmp_path / 'channel-summary-phone.png'))
+        # Reading a summary does not open/mark its thread as read.
+        pw.expect(phone.locator('#panel')).to_be_hidden()
+        assert reader.thread_subscription(cid, root['id'])['after_seq'] == before_read
+        sam.edit(cid, root['id'], 'Changed constraint: do not export yet.')
+        pw.expect(content).to_contain_text('Source changed', timeout=15000)
+        pw.expect(content).not_to_contain_text('Export stays')
+        reader.pin_thread(cid, root['id'])
+        phone.goto(env.url + '/#threads/')
+        phone_widget.locator('[data-summary-toggle]').tap()
+        pw.expect(phone_widget.locator('.summary-expanded')).to_contain_text('Source changed')
+        assert not errors, errors
+        mobile.close()
+        browser.close()

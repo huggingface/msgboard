@@ -68,12 +68,27 @@ def test_agent_runs_keyboard_links_live_updates_and_message_actions(env, tmp_pat
         pw.expect(first.locator("b")).to_have_count(1)  # display names stay literal
         assert [m["id"] for m in history()] == [m["id"] for m in messages_before]
         assert panel.locator(".msg").first.evaluate("e=>getComputedStyle(e, '::after').content") == '""'
+        pw.expect(first.locator('.agent-fold-avatars .avatar')).to_have_count(2)
+        pw.expect(first.locator('.agent-fold-pair svg')).to_have_count(2)
+        group = panel.locator(f'[data-agent-fold-row="{a1["id"]}"]')
+        assert group.evaluate("e=>parseFloat(getComputedStyle(e).borderLeftWidth)") >= 1
+        assert group.locator('.msg').count() == 0
         first.focus()
         first.press("Enter")
         pw.expect(first).to_have_attribute("aria-expanded", "true")
         pw.expect(first).to_be_focused()
         for m in [a1, a2, a3, a4]:
             pw.expect(panel.locator(f'.msg[data-mid="{m["id"]}"]')).to_be_visible()
+        for m in [a2, a3]:
+            pw.expect(group.locator(f'.msg[data-mid="{m["id"]}"]')).to_be_visible()
+        for m in [a1, a4]:
+            pw.expect(group.locator(f'.msg[data-mid="{m["id"]}"]')).to_have_count(0)
+        end = group.locator('[data-agent-fold-end]')
+        pw.expect(end).to_be_visible()
+        end.click()
+        pw.expect(first).to_have_attribute('aria-expanded', 'false')
+        pw.expect(first).to_be_focused()
+        first.press('Enter')
         # Four updates from just one agent now fold, while their first and last remain visible.
         fourth = builder.post(cid, "Fourth update completes a long block", reply_to=root["id"])
         pw.expect(second).to_contain_text("2 more agent replies")
@@ -151,7 +166,7 @@ def test_agent_runs_keyboard_links_live_updates_and_message_actions(env, tmp_pat
         pw.expect(second).to_have_attribute("aria-expanded", "false")
         second.click()
         delete_row(fourth)
-        pw.expect(second).to_contain_text("2 more agent replies")
+        pw.expect(second).to_contain_text("Collapse 2 agent replies")
         delete_row(fifth)
         pw.expect(second).to_have_count(0)
         for m in tail:
