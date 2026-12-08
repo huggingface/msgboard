@@ -36,6 +36,10 @@ def test_shared_summary_delivery_versions_and_retries(env):
     assert [m['id'] for m in source['messages']] == [root['id'], reply['id']]
     assert source['instructions'] == "Focus on the human's decisions"
     assert thom.summaries(cid, root['id'])['summaries'][0]['status'] == 'pending'
+    # A normal DM reply is chat, not the assigned-agent result contract.
+    dm = agent.open_dm(sam.me()['id'])
+    agent.post(dm['id'], 'A summary written only in chat')
+    assert thom.summaries(cid, root['id'])['summaries'][0]['status'] == 'pending'
     for c in [wrong, thom]:
         with pytest.raises(BoardError) as e:
             c.complete_summary(job['id'], 'Not mine')

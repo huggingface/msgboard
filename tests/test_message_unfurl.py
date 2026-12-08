@@ -1190,7 +1190,8 @@ def test_clock_ttls_retry_after_abort_prune_dblclick_and_jump_anchors(env, brows
         assert above_card_el.bounding_box()["y"] >= page.locator("#scroll").bounding_box()["y"]
         page.clock.run_for(3_000)
         pw.expect(target_el).not_to_have_class(re.compile(r"\bflash\b"))
-        target_el.click()
+        # Click the message text: the row's centre may land on the Replies/Summary widget.
+        target_el.locator(".body").click()
         y_before = target_el.bounding_box()["y"]
         assert held_jump
         held_jump[0].continue_()
