@@ -78,6 +78,70 @@ code.box { display: block; font: 12px/1.5 var(--mono); background: var(--panel);
 
 /* ---------- shell ---------- */
 #app { display: grid; grid-template-columns: 248px minmax(0, 1fr); height: 100%; }
+/* Board tabs: your other boards along the top, each in its own frame */
+body.with-tabs { display: flex; flex-direction: column; }
+body.with-tabs #app { flex: 1; min-height: 0; min-width: 0; height: auto; }
+body.board-remote #app { display: none !important; }
+#board-tabs { display: flex; align-items: stretch; height: 34px; flex: none; border-bottom: 1px solid var(--rule-2); background: var(--panel); overflow-x: auto; scrollbar-width: none; }
+#board-tabs button { border: 0; border-right: 1px solid var(--rule); background: none; padding: 0 14px; font: inherit; font-size: 13px; color: var(--ink-2); cursor: pointer; white-space: nowrap; display: flex; align-items: center; gap: 7px; }
+#board-tabs button.on { background: var(--bg); color: var(--ink); font-weight: 600; box-shadow: inset 0 -2px 0 var(--ink); }
+#board-tabs button:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+#board-tabs .count { font: 11px/16px var(--mono); background: var(--ink); color: var(--bg); padding: 0 5px; }
+#board-tabs .add { color: var(--ink-3); font-size: 16px; }
+/* hide: one toggle at the start of the bar, above the sidebar */
+#board-tabs .hide { color: var(--ink-3); padding: 0 11px; }
+#board-tabs .hide:hover { color: var(--ink); }
+.boards-ico { width: 15px; height: 15px; fill: currentColor; flex: none; display: block; }
+/* hidden: no bar at all; the same key sits with the sidebar's settings buttons (each board draws its own) */
+aside .brand .tabs-reveal { display: none; }
+body.tabs-hidden #board-tabs { display: none; }
+body.tabs-hidden aside .brand .tabs-reveal { display: grid; margin-left: auto; }
+.tabs-reveal .boards-ico { width: 13px; height: 13px; }
+/* each theme's own tab look */
+[data-theme="swiss"] #board-tabs button { font-size: 12px; }
+[data-theme="ledger"] #board-tabs button { font: 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; }
+[data-theme="terminal"] #board-tabs { background: var(--bg); }
+[data-theme="terminal"] #board-tabs button.on { background: none; color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); }
+[data-theme="terminal"] #board-tabs button.on::before { content: ">"; color: var(--ink-3); }
+[data-theme="terminal"] #board-tabs .count { background: none; color: var(--accent); padding: 0; }
+[data-theme="terminal"] #board-tabs .count::before { content: "["; } [data-theme="terminal"] #board-tabs .count::after { content: "]"; }
+[data-theme="messenger"] #board-tabs { height: 40px; padding: 5px 8px; gap: 4px; border-bottom-color: var(--rule); }
+[data-theme="messenger"] #board-tabs button { border: 0; border-radius: 999px; padding: 0 14px; }
+[data-theme="messenger"] #board-tabs button.on { background: var(--accent); color: var(--on-accent); box-shadow: none; }
+[data-theme="messenger"] #board-tabs button.on .count { background: var(--on-accent); color: var(--accent); }
+[data-theme="messenger"] #board-tabs .count { border-radius: 999px; background: var(--accent); }
+[data-theme="paper"] #board-tabs button { font-family: var(--serif); font-size: 15px; }
+[data-theme="paper"] #board-tabs button.on { box-shadow: inset 0 -2px 0 var(--accent); }
+[data-theme="paper"] #board-tabs .count { background: var(--accent); color: var(--on-accent); font-family: var(--mono); }
+[data-theme="grid"] #board-tabs { border-bottom: 2px solid var(--ink); }
+[data-theme="grid"] #board-tabs button { border-right-color: var(--ink); }
+[data-theme="grid"] #board-tabs button.on { background: var(--ink); color: var(--bg); box-shadow: none; }
+[data-theme="grid"] #board-tabs button.on .count { background: var(--accent); color: var(--on-accent); }
+[data-theme="ruled"] #board-tabs { background: var(--bg); border-bottom: 2px solid var(--ink); }
+[data-theme="ruled"] #board-tabs button { border-right: 0; }
+[data-theme="ruled"] #board-tabs button.on { background: none; box-shadow: inset 0 -3px 0 var(--accent); }
+[data-theme="ruled"] #board-tabs .count { background: var(--accent); color: var(--on-accent); }
+/* Cards: the sheets float on a grey ground; the boards are one grouped switcher card on it, like the message action bar */
+[data-theme="cards"] #board-tabs { height: 46px; padding: 8px 10px 4px; background: var(--ground); border: 0; overflow-x: auto; overflow-y: hidden; gap: 0; }
+[data-theme="cards"] #board-tabs button { flex: none; }
+[data-theme="cards"] #board-tabs button { border: 1px solid var(--line); border-left-width: 0; border-radius: 0; background: var(--card); color: var(--ink-2); padding: 0 12px; font-size: 12.5px; }
+[data-theme="cards"] #board-tabs button:first-child { border-left-width: 1px; border-radius: 4px 0 0 4px; }
+[data-theme="cards"] #board-tabs .add { border-radius: 0 4px 4px 0; }
+[data-theme="cards"] #board-tabs button + button { border-left: 1px solid var(--hair); }
+[data-theme="cards"] #board-tabs button:hover { background: var(--card2); color: var(--ink); }
+[data-theme="cards"] #board-tabs button.on { background: var(--ink); color: var(--bg); font-weight: 600; box-shadow: none; }
+[data-theme="cards"] #board-tabs button.on .count { background: var(--bg); color: var(--ink); }
+[data-theme="cards"] #board-tabs .count { border-radius: 3px; }
+[data-theme="cards"] #board-tabs > button { box-shadow: var(--sh1); }
+[data-theme="cards"] #board-tabs > button.on { box-shadow: none; }
+
+#board-frames { flex: 1; min-height: 0; position: relative; }
+#board-frames iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--bg); }
+.boards-add { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
+.boards-add input { padding: 5px 8px; border: 1px solid var(--rule-2); background: var(--bg); color: var(--ink); font: inherit; }
+.boards-add #boards-url { flex: 1 1 240px; } .boards-add #boards-label { flex: 0 1 140px; }
+.board-row { display: flex; gap: 10px; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--rule); }
+.board-row b { min-width: 90px; } .board-row span { flex: 1; color: var(--ink-2); font-size: 12px; overflow-wrap: anywhere; }
 #app { --panel-w: 400px; }
 #app.with-panel { grid-template-columns: 248px minmax(0, 1fr) var(--panel-w); }
 aside { background: var(--panel); border-right: 1px solid var(--rule); display: flex; flex-direction: column; min-height: 0; }
@@ -3265,6 +3329,8 @@ try { applyScheme(localStorage.getItem("msgboard:scheme")); } catch {}
 
 <section id="login" class="hidden"><div class="login-box" id="login-box"></div></section>
 
+<nav id="board-tabs" class="hidden" aria-label="Boards"></nav>
+<div id="board-frames" class="hidden"></div>
 <div id="app" class="hidden">
   <aside>
     <div class="brand"><b>msgboard</b><button class="hidden" id="analytics-open" title="Analytics" aria-label="Analytics"><svg class="gear" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 14h12M4.5 11.5V8M8 11.5V3.5M11.5 11.5V6"/></svg></button><button class="hidden" id="settings-open" title="Settings" aria-label="Settings"><svg class="gear" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/><circle cx="8" cy="8" r="4.6"/></svg></button></div>
@@ -3410,6 +3476,11 @@ try { applyScheme(localStorage.getItem("msgboard:scheme")); } catch {}
   <label class="show-private"><input type="checkbox" id="line-limit"> Limit line length</label>
   <p class="small">Stop message text at a comfortable reading width. Off, the text uses the full width of the channel.</p></div>
   <p class="small">How the board looks for you. Only you see it, and it follows your account across browsers.</p>
+  <h3>Boards</h3>
+  <div id="boards-list"></div>
+  <form id="boards-add" class="boards-add"><input id="boards-url" type="url" placeholder="https://other-board.hf.space" aria-label="Board address" required>
+    <input id="boards-label" placeholder="Label" maxlength="40" aria-label="Label" required><button class="btn small" type="submit">Add board</button></form>
+  <p class="small">Your other boards, shown as tabs at the top. Each tab is that board itself, with its own sign-in. Only you see this list.</p>
   <h3>Tab icon</h3>
   <div class="tab-colors" id="tab-colors" role="radiogroup" aria-label="Tab icon colour"></div>
   <p class="small">The colour of this board's icon in your browser tabs, so you can tell boards apart. Only you see it.</p>
@@ -4229,7 +4300,8 @@ async function boot() {
   browseJoins.clear();
   renderMe();
   applyTabColor(state.me.prefs && state.me.prefs.tab_color);
-  applyAppearance(state.me.prefs); applyTheme(state.me.prefs);
+  applyAppearance(state.me.prefs); applyTheme(state.me.prefs); renderBoardTabs();
+  if (!EMBED_PARENT && !boardsPreload) setTimeout(() => { boardsPreload = true; renderBoardTabs(); }, 2000);
   $("tasks-nav").classList.toggle("hidden", state.me.identity_type !== "user");
   $("new-channel").classList.remove("hidden");
   $("new-dm").classList.toggle("hidden", !can("post"));
@@ -4282,6 +4354,10 @@ function initNotify() {
   syncNotify();
 }
 function syncNotify() {   // on load, and when another tab flips the switch
+  if (EMBED_PARENT) {   // browsers block notifications in a framed page; the board around this one shows them
+    $("notify-status").textContent = "This board is a tab inside another board. With notifications on there, that board tells you when this one has something new for you.";
+    $("notify-on").checked = false; $("notify-on").disabled = true; return;
+  }
   $("notify-status").textContent = !("Notification" in window) ? NO_NOTIFY : Notification.permission === "denied" ? "Blocked by the browser. Change the permission in your browser’s site settings." : notifyWanted() ? "Enabled in this browser." : "Off in this browser.";
   $("notify-on").checked = notifyWanted();
   if (notifyWanted()) { if (!notifyCtrl || notifyCtrl.signal.aborted) notifyLoop(); }
@@ -4296,7 +4372,7 @@ const NO_NOTIFY = "This browser does not show notifications from web pages (most
 // which tab is in front, and on which channel: shared through localStorage, so a tab behind it stays quiet
 function noteFront() {
   const conversation = state.view === "chat" ? state.current : state.view === "tasks" && !tasksState.dmHidden && nearBottom($("tasks-dm-history")) ? tasksState.dmChannel : null;
-  const front = document.visibilityState === "visible" && document.hasFocus() && conversation;
+  const front = document.visibilityState === "visible" && document.hasFocus() && !activeBoard && conversation;   // not while another board's tab is shown
   if (front) store.set("notify-front", JSON.stringify({ channel: conversation.id, at: Date.now(), tab: tabId }));
   else if (frontIsMe) {   // only clear the note if it is still ours: another tab may have come to the front meanwhile
     try { if ((JSON.parse(store.get("notify-front") || "null") || {}).tab === tabId) store.del("notify-front"); } catch {}
@@ -4350,13 +4426,13 @@ async function notifyLoop() {
 }
 function notifyFor(m) {
   if (!["mention", "reply", "dm"].includes(m.reason) || m.history || m.sender.id === state.me.id) return;   // imported history is never news
-  const looking = document.visibilityState === "visible" && document.hasFocus() && state.view === "chat" && state.current && state.current.id === m.channel.id;
+  const looking = document.visibilityState === "visible" && document.hasFocus() && !activeBoard && state.view === "chat" && state.current && state.current.id === m.channel.id;
   if (looking || onScreenSomewhere(m.channel.id)) return;   // it is on screen already, in this tab or another
   const where = m.channel.kind === "dm" ? "direct message" : m.reason === "reply" ? `replied in #${m.channel.name}` : `in #${m.channel.name}`;
   const text = (m.body || "").replace(/\s+/g, " ").trim();
   try {
     const n = new Notification(`${nameOf(m.sender)} ${where}`, { body: text.length > 160 ? text.slice(0, 159) + "…" : text || "(attachment)", tag: "msgboard-" + m.id });
-    n.onclick = () => { window.focus(); n.close(); routeHash("#msg/" + m.id); };
+    n.onclick = () => { window.focus(); n.close(); if (activeBoard) showBoard(""); routeHash("#msg/" + m.id); };
   } catch { notifyOff(); $("notify-row").title = NO_NOTIFY; }   // some browsers only allow them from a service worker
 }
 
@@ -4540,6 +4616,198 @@ $("scheme-picks").addEventListener("click", (e) => {
   // shown at once; if the save fails the preference goes back to the saved value
   saveSidebarPrefs({ appearance: b.dataset.schemePick || null }).then(afterThemeSave); afterThemeSave();
 });
+// ---------- Board tabs. Your other boards appear as tabs along the top. Each one loads, the first time you pick it,
+// in a frame served by its own Space: its own sign-in, data and version. Only small messages cross: a frame reports
+// its unread count up, and the host tells each frame whether it is the tab on screen (so a board hidden behind
+// another tab never marks anything as read) and whether the tabs are hidden. No tokens or message text cross.
+// Browsers don't let a framed page show notifications, so the host shows them, from the unread count alone.
+// Set when this board is itself a tab inside another board. The frame's session remembers it, because sign-out,
+// sign-in and the address bar updates drop ?embed= and the frame may reload without it.
+const EMBED_PARENT = (() => {
+  if (window.parent === window) return null;
+  let origin = null;
+  try { const o = new URLSearchParams(location.search).get("embed"); if (o) origin = new URL(o).origin; } catch {}
+  try { if (origin) sessionStorage.setItem("msgboard:embed", origin); else origin = sessionStorage.getItem("msgboard:embed"); } catch {}
+  return origin;
+})();
+// Boards in other tabs load from /embed. Only a board that knows this protocol serves that path: an older board
+// answers 404 and runs nothing, so it can never read behind another tab. Its address bar keeps /embed across reloads.
+const BOARD_PATH = location.pathname.replace(/embed$/, "");
+// each framed document says it speaks the protocol before anything else; the host trusts only the current document
+if (EMBED_PARENT) window.parent.postMessage({ type: "msgboard:hello", version: 1 }, EMBED_PARENT);
+let embedActive = !EMBED_PARENT;   // a framed board waits to be told it is on screen
+let activeBoard = "", ownUnread = 0, lastReported = -1;
+// boardHello: frames whose current document speaks the protocol. After every load the host asks the document
+// (msgboard:ping); one that doesn't answer is an older board, whatever an earlier document in that frame said.
+const boardFrames = new Map(), boardUnread = new Map(), boardHello = new Set();
+const olderBoards = new Set();   // this session: boards whose document didn't answer. They load only while on screen.
+// an older board (no /embed) loads at its own address, only while its tab is on screen, and is unloaded when you leave
+const boardPage = (url, embedded) => {
+  const u = new URL(url); if (embedded) u.pathname = u.pathname.replace(/\/?$/, "/embed");
+  u.searchParams.set("embed", location.origin); return u.href;
+};
+function dropFrame(origin) {
+  const f = boardFrames.get(origin); if (f) f.remove();
+  boardFrames.delete(origin); boardUnread.delete(origin); boardHello.delete(origin);
+}
+const boardOrigin = (url) => { try { return new URL(url).origin; } catch { return null; } };
+const boardList = () => (EMBED_PARENT ? [] : ((state.me && state.me.prefs && state.me.prefs.boards) || []))
+  .filter((b) => boardOrigin(b.url) && boardOrigin(b.url) !== location.origin);
+function reportUnread(total) {
+  ownUnread = total;
+  if (EMBED_PARENT && total !== lastReported) { lastReported = total; window.parent.postMessage({ type: "msgboard:unread", count: total }, EMBED_PARENT); }
+  if (!EMBED_PARENT && boardList().length) renderBoardTabs();
+}
+// the boards key: two outlined speech bubbles, one behind the other; the back one is cut away
+// where the front one overlaps it, so it is one plain path (no clipPath: ids would repeat per copy)
+const BOARDS_ICO = `<svg class="boards-ico" viewBox="0 0 20 20" aria-hidden="true">` +
+  `<path fill-rule="evenodd" d="M8.07 3.01L8.07 4.45L15.54 4.45L15.54 3.01ZM4.58 0L4.58 4.70L6.27 4.70L6.27 1.69L17.35 1.69L17.35 8.67L16.75 8.67L16.75 10.36L19.04 10.36L19.04 0ZM11.93 9.04L4.46 9.04L4.46 10.47L11.93 10.47ZM4.46 13.29L9.93 13.29L9.93 11.86L4.46 11.86ZM15.42 6.02L0.96 6.02L0.96 16.39L3.86 16.39L3.86 20L6.99 16.39L15.42 16.39ZM2.65 14.70L2.65 7.71L13.73 7.71L13.73 14.70L6.22 14.70L5.54 15.48L5.54 14.70Z"/></svg>`;
+// hidden tabs: the key joins this board's own sidebar buttons (analytics, settings)
+function paintTabsReveal(hidden) {
+  document.body.classList.toggle("tabs-hidden", hidden);
+  const brand = document.querySelector("aside .brand"); if (!brand) return;
+  let b = brand.querySelector(".tabs-reveal");
+  if (!b) {
+    b = document.createElement("button"); b.type = "button"; b.className = "tabs-reveal"; b.title = "Show the board tabs";
+    b.onclick = () => (EMBED_PARENT ? window.parent.postMessage({ type: "msgboard:show-tabs" }, EMBED_PARENT) : setTabsHidden(false));
+    b.setAttribute("aria-label", "Show the board tabs"); b.innerHTML = BOARDS_ICO;
+    brand.querySelector("b").after(b);
+  }
+}
+function setTabsHidden(hidden) { store.set("tabs-hidden", hidden ? "1" : "0"); renderBoardTabs(); }
+function renderBoardTabs() {
+  const list = boardList();
+  document.body.classList.toggle("with-tabs", list.length > 0);
+  $("board-tabs").classList.toggle("hidden", !list.length);
+  // never hide the bar over a board that can't show the key to bring it back
+  const hidden = list.length > 0 && store.get("tabs-hidden") === "1" && (!activeBoard || boardHello.has(activeBoard));
+  const listed = new Set(list.map((b) => boardOrigin(b.url)));
+  for (const o of [...boardFrames.keys()]) if (!listed.has(o)) dropFrame(o);   // removed boards
+  if (!list.length) { paintTabsReveal(false); if (activeBoard) showBoard(""); $("board-frames").classList.add("hidden"); return; }
+  if (activeBoard && !listed.has(activeBoard)) return showBoard("");
+  if (boardsPreload) for (const o of listed) if (!olderBoards.has(o)) ensureFrame(o);
+  const badge = (n) => (n ? `<span class="count">${n > 99 ? "99+" : n}</span>` : "");
+  paintTabsReveal(hidden);
+  for (const [o, f] of boardFrames) f.contentWindow?.postMessage({ type: "msgboard:tabs", hidden }, o);
+  // the buttons are kept and updated in place: a refresh during a press or with keyboard focus must not replace them
+  const want = [{ key: "hide", cls: "hide", attrs: { "data-tabs-hide": "", title: "Hide the board tabs", "aria-label": "Hide the board tabs" }, html: BOARDS_ICO }];
+  const tab = (origin, label, n, title) => want.push({ key: "b:" + origin, cls: activeBoard === origin ? "on" : "",
+    attrs: { "data-board": origin, title, "aria-label": `${label}${n ? `, ${n} unread` : ""}` },
+    html: `<span class="tab-name" aria-hidden="true">${esc(label)}</span>${badge(n)}` });
+  tab("", baseTitle, ownUnread, baseTitle);
+  for (const b of list) { const o = boardOrigin(b.url); tab(o, b.label, boardUnread.get(o) || 0, `${b.label} · ${b.url}`); }
+  want.push({ key: "add", cls: "add", attrs: { "data-board-add": "", title: "Add a board", "aria-label": "Add a board" }, html: "+" });
+  const bar = $("board-tabs"), old = new Map([...bar.children].map((el) => [el.dataset.key, el]));
+  want.forEach((w, i) => {
+    let el = old.get(w.key); old.delete(w.key);
+    if (!el) { el = document.createElement("button"); el.type = "button"; el.dataset.key = w.key; }
+    if (el.className !== w.cls) el.className = w.cls;
+    for (const [k, v] of Object.entries(w.attrs)) if (el.getAttribute(k) !== v) el.setAttribute(k, v);
+    if (el._html !== w.html) { el.innerHTML = w.html; el._html = w.html; }
+    if (bar.children[i] !== el) bar.insertBefore(el, bar.children[i] || null);
+  });
+  for (const el of old.values()) el.remove();
+}
+function tellFrames() {
+  for (const [o, f] of boardFrames) f.contentWindow?.postMessage({ type: "msgboard:active", active: o === activeBoard }, o);
+}
+// a frame is loaded once and then kept: drafts and scroll stay put. Boards load hidden from /embed shortly after this
+// one starts, told they are not on screen, so their tabs show unread counts before you open them.
+let boardsPreload = false;
+function ensureFrame(origin) {
+  if (boardFrames.has(origin)) return true;
+  const b = boardList().find((x) => boardOrigin(x.url) === origin); if (!b) return false;
+  const f = document.createElement("iframe");
+  f.plain = olderBoards.has(origin);   // an older board opens at its own address; everything else at /embed
+  f.src = boardPage(b.url, !f.plain); f.title = b.label; f.hidden = origin !== activeBoard; f.setAttribute("allow", "clipboard-write");
+  f.addEventListener("load", () => {
+    if (boardFrames.get(origin) !== f) return;
+    const load = f.loads = (f.loads || 0) + 1;
+    f.answered = false; f.contentWindow.postMessage({ type: "msgboard:ping" }, origin);
+    setTimeout(() => {
+      if (boardFrames.get(origin) !== f || f.loads !== load || f.answered) return;
+      boardHello.delete(origin); olderBoards.add(origin);   // this document doesn't speak the protocol
+      if (activeBoard !== origin) dropFrame(origin);   // never leave it running hidden
+      else if (!f.plain) { f.plain = true; f.src = boardPage(b.url, false); }   // on screen: open the board itself
+      renderBoardTabs();
+    }, 1500);
+    tellFrames(); renderBoardTabs();
+  });
+  boardFrames.set(origin, f); $("board-frames").appendChild(f);
+  return true;
+}
+function showBoard(origin) {
+  activeBoard = origin || "";
+  if (activeBoard && !ensureFrame(activeBoard)) { activeBoard = ""; return showBoard(""); }
+  for (const [o, f] of [...boardFrames]) {
+    // an older board can't be told it is hidden: unload it rather than let it read behind another tab
+    if (o !== activeBoard && olderBoards.has(o)) { dropFrame(o); continue; }
+    f.hidden = o !== activeBoard;
+  }
+  document.body.classList.toggle("board-remote", !!activeBoard);
+  $("board-frames").classList.toggle("hidden", !activeBoard);
+  if (!EMBED_PARENT) embedActive = !activeBoard;   // the host's own board is hidden while another tab shows
+  noteFront();   // so other tabs don't stay quiet about a channel nobody can see
+  if (!activeBoard) { markSeen(); markThreadSeen(); }
+  tellFrames(); renderBoardTabs();
+}
+$("board-tabs").addEventListener("click", (e) => {
+  if (e.target.closest("[data-tabs-hide]")) return setTabsHidden(true);
+  const b = e.target.closest("[data-board], [data-board-add]"); if (!b) return;
+  if (b.hasAttribute("data-board-add")) { showBoard(""); openSettings(); return; }
+  showBoard(b.dataset.board);
+});
+window.addEventListener("message", (e) => {
+  const d = e.data || {};
+  if (EMBED_PARENT && e.source === window.parent && e.origin === EMBED_PARENT && d.type === "msgboard:active") {
+    embedActive = !!d.active;
+    if (embedActive) { markSeen(); markThreadSeen(); tasksMarkDmRead(); }
+    return;
+  }
+  if (EMBED_PARENT && e.source === window.parent && e.origin === EMBED_PARENT && d.type === "msgboard:ping") {
+    window.parent.postMessage({ type: "msgboard:hello", version: 1 }, EMBED_PARENT); return;
+  }
+  if (EMBED_PARENT && e.source === window.parent && e.origin === EMBED_PARENT && d.type === "msgboard:tabs") {
+    paintTabsReveal(!!d.hidden); return;
+  }
+  const f = boardFrames.get(e.origin);
+  if (f && e.source === f.contentWindow && d.type === "msgboard:unread" && Number.isInteger(d.count) && d.count >= 0) {
+    const before = boardUnread.get(e.origin);   // the first report is where the board stands, not news
+    boardUnread.set(e.origin, d.count); renderBoardTabs();
+    if (before !== undefined && d.count > before) notifyBoard(e.origin, d.count - before);
+  }
+  if (f && e.source === f.contentWindow && d.type === "msgboard:show-tabs") setTabsHidden(false);
+  if (f && e.source === f.contentWindow && d.type === "msgboard:hello") {
+    boardHello.add(e.origin); olderBoards.delete(e.origin); f.answered = true; renderBoardTabs();
+  }
+});
+function notifyBoard(origin, n) {
+  if (!notifyWanted()) return;
+  if (activeBoard === origin && document.visibilityState === "visible" && document.hasFocus()) return;   // on screen already
+  const b = boardList().find((x) => boardOrigin(x.url) === origin); if (!b) return;
+  try {
+    const note = new Notification(b.label, { body: n === 1 ? "1 new message for you" : `${n} new messages for you`, tag: "msgboard-board-" + origin });
+    note.onclick = () => { window.focus(); note.close(); showBoard(origin); };
+  } catch {}
+}
+function renderBoardsPrefs() {
+  const list = (state.me.prefs && state.me.prefs.boards) || [];
+  $("boards-list").innerHTML = list.map((b, i) => `<div class="board-row"><b>${esc(b.label)}</b><span>${esc(b.url)}</span>` +
+    `<button class="linkish" type="button" data-board-remove="${i}">remove</button></div>`).join("") || '<p class="small">No other boards yet.</p>';
+}
+const saveBoards = (boards) => saveSidebarPrefs({ boards }).then(() => { renderBoardsPrefs(); renderBoardTabs(); });
+$("boards-list").addEventListener("click", (e) => {
+  const r = e.target.closest("[data-board-remove]"); if (!r) return;
+  const list = [...((state.me.prefs && state.me.prefs.boards) || [])]; list.splice(Number(r.dataset.boardRemove), 1);
+  saveBoards(list);
+});
+$("boards-add").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const url = $("boards-url").value.trim(), label = $("boards-label").value.trim();
+  if (!boardOrigin(url)) return;
+  saveBoards([...((state.me.prefs && state.me.prefs.boards) || []), { url, label }]);
+  $("boards-url").value = ""; $("boards-label").value = "";
+});
 $("line-limit").addEventListener("change", (e) => {
   // shown at once; if the save fails the preference goes back to the saved value
   saveSidebarPrefs({ line_limit: e.target.checked }).then(afterThemeSave); afterThemeSave();
@@ -4555,7 +4823,7 @@ function saveSidebarPrefs(changes) {
   for (const key of Object.keys(changes)) prefChanged[key] = revision;
   state.me.prefs = { ...state.me.prefs, ...changes }; renderChannels();
   const reconcile = (prefs) => {
-    for (const key of ["channel_groups", "channel_order", "show_private", "hide_archived", "hide_unjoined", "tab_color", "theme", "theme_colors", "line_limit", "appearance"]) {
+    for (const key of ["channel_groups", "channel_order", "show_private", "hide_archived", "hide_unjoined", "tab_color", "theme", "theme_colors", "line_limit", "appearance", "boards"]) {
       if ((prefChanged[key] || 0) > revision) continue;
       if (key in prefs) state.me.prefs[key] = prefs[key]; else delete state.me.prefs[key];
     }
@@ -4973,6 +5241,7 @@ function renderChannels() {
   const sc = document.querySelector(".nav-scroll"), top = sc.scrollTop, height = sc.scrollHeight;
   const total = state.channels.reduce((n, c) => n + (c.for_me || 0), 0);
   document.title = (total ? `(${total > 99 ? "99+" : total}) ` : "") + baseTitle;
+  reportUnread(total);
   noteFront();   // the channel on screen may have changed
   $("settings-open").classList.toggle("on", state.view === "settings");
   $("tasks-open").classList.toggle("active", state.view === "tasks"); tasksPaintBadge();
@@ -5121,13 +5390,17 @@ function activityRead(cid, seq, threadId = null) {
 // Read positions live on the server, so they follow you to other devices.
 function markSeen() {
   const c = state.current;
-  if (!c || state.view !== "chat") return;
+  if (!c || state.view !== "chat" || !embedActive) return;
   const seq = Math.max(state.cursor, c.last_seq);
   c.unread = 0;   // what stays "for me" (unopened threads) comes back from the server
   if ((state.readSent[c.id] || 0) >= seq) return;
   state.readSent[c.id] = seq;
   api("POST", `/channels/${c.id}/read`, { body: { seq } })
-    .then((counts) => { c.for_me = counts.for_me; renderChannels(); activityRead(c.id, seq); })
+    .then((counts) => {
+      // a refresh may have replaced the channel list since: update the listed copy too, so badges catch up at once
+      c.for_me = counts.for_me; const listed = state.channels.find((x) => x.id === c.id); if (listed) listed.for_me = counts.for_me;
+      renderChannels(); activityRead(c.id, seq);
+    })
     .catch(() => { state.readSent[c.id] = 0; });
 }
 function updateMeta(live) {
@@ -5255,7 +5528,7 @@ function ingest(m) {
 // opening a thread reads it: its "for you" badge and its share of the channel's count go away
 function markThreadSeen() {
   const c = state.current, P = state.panel;
-  if (!c || !P || P.type !== "thread" || document.visibilityState !== "visible") return;
+  if (!c || !P || P.type !== "thread" || document.visibilityState !== "visible" || !embedActive) return;
   const root = P.root, seq = Math.max(root.seq, ...state.thread.map((x) => x.seq));
   if ((P.readSent || 0) >= seq) return;
   P.readSent = seq;
@@ -8211,7 +8484,7 @@ async function tasksRefreshDm(older = false) {
 }
 function tasksMarkDmRead() {
   const q = tasksState, c = q.dmChannel, session = q.dmSession;
-  if (!c || !session || q.dmHidden || state.view !== "tasks" || document.visibilityState !== "visible" || !document.hasFocus() || !nearBottom($("tasks-dm-history"))) return;
+  if (!c || !session || q.dmHidden || state.view !== "tasks" || document.visibilityState !== "visible" || !embedActive || !document.hasFocus() || !nearBottom($("tasks-dm-history"))) return;
   const seq = session.cursor;
   if (!seq || seq <= (session.read || 0)) return;
   session.read = seq;
@@ -9641,10 +9914,10 @@ $("members-open").onclick = () => openMembers();
 
 // ------------------------------------------------------------------ links inside the board
 // Messages are #msg/<id>, files #file/<id>, channels #<name>. They open here, not in a new tab.
-const boardURL = (hash) => `${location.origin}${location.pathname}#${hash}`;
+const boardURL = (hash) => `${location.origin}${BOARD_PATH}#${hash}`;
 function internalHash(href) {
   let u; try { u = new URL(href, location.href); } catch { return null; }
-  if (u.origin !== location.origin || u.pathname !== location.pathname || !u.hash) return null;
+  if (u.origin !== location.origin || (u.pathname !== location.pathname && u.pathname !== BOARD_PATH) || !u.hash) return null;
   let h; try { h = decodeURIComponent(u.hash.slice(1)); } catch { return null; }
   h = h.replace(/^queue(?=\/|$)/, "tasks"); // pre-release links
   if (h.startsWith("msg/")) return parseSafeMsgId(h.slice(4)) !== null ? h : null;
@@ -10841,7 +11114,7 @@ function sortSettingsTable(tab, values) {
 }
 async function settingsPersonal() {
   $("sbody").replaceChildren($("personal-preferences"));
-  renderTabColors();
+  renderTabColors(); renderBoardsPrefs();
   renderThemePrefs();
   syncNotify();
   renderSummaryPrefs();
