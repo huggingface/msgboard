@@ -62,7 +62,7 @@ def fixture_history(source):
     att = ghost.upload(ch, b"attachment bytes", filename="trace.log")
     image = alice.upload(ch, b"image bytes", filename="screen.png", content_type="image/png")
     alice.storage_put("design.png", b"storage image", content_type="image/png")
-    body = f"latest @all @operator msg 123 ![screen](/v1/attachments/{image['id']}) [storage](/v1/storage/alice/design.png)"
+    body = f"latest @all @{source.admin_handle} msg 123 ![screen](/v1/attachments/{image['id']}) [storage](/v1/storage/alice/design.png)"
     alice.edit(ch, root["id"], body)
     reply = ghost.post(ch, "reply", reply_to=root["id"], attachments=[att["id"]])
     nested = alice.post(ch, "nested", reply_to=reply["id"])
@@ -209,7 +209,7 @@ def test_keep_target_doc_preserves_versions_and_replay(pair, has_target_doc):
     ch = source.op.create_channel("history")["id"]
     source.op.post(ch, "history message")
     source.op.storage_put("old-doc.txt", b"old document file")
-    source.op.save_doc(ch, "[old](/v1/storage/operator/old-doc.txt)", base_version=0)
+    source.op.save_doc(ch, f"[old]({source.admin_storage}/old-doc.txt)", base_version=0)
     data = export(source, ch).content
     dest = target.op.create_channel("target")["id"]
     if has_target_doc:
@@ -241,7 +241,7 @@ def test_keep_target_doc_preserves_versions_and_replay(pair, has_target_doc):
 def test_admin_public_only_and_restart_remains_quiet(pair):
     source, target = pair
     ch = source.op.create_channel("history")["id"]
-    source.op.post(ch, "@all @operator secret old mention")
+    source.op.post(ch, f"@all @{source.admin_handle} secret old mention")
     _, token, _ = source.human("nonadmin")
     assert export(source, ch, token).status_code == 403
     private = source.op.create_channel("private", private=True)["id"]
@@ -343,15 +343,21 @@ def test_concurrent_imports_publish_once(pair):
 @pytest.mark.parametrize("keep_target_doc", [False, True])
 def test_copy_script_defaults_to_dry_run(pair, tmp_path, keep_target_doc):
     source, target = pair
+    credentials = []
+    for name, board in [("source", source), ("target", target)]:
+        path = tmp_path / f"{name}-admin.token"
+        path.write_text(board.operator_token)
+        path.chmod(0o600)
+        credentials.append(str(path))
     ch = source.op.create_channel("history")["id"]
     source.op.post(ch, "CLI history")
     source.op.save_doc(ch, "source doc", base_version=0)
     dest = target.op.create_channel("target")["id"]
     command = [sys.executable, str(Path(__file__).parents[1] / "scripts/transfer_channel.py"),
                "--source", source.url, "--source-channel", str(ch),
-               "--source-token-file", str(source.data_dir / "operator.token"),
+               "--source-token-file", credentials[0],
                "--target", target.url, "--target-channel", str(dest),
-               "--target-token-file", str(target.data_dir / "operator.token"), "--bundle"]
+               "--target-token-file", credentials[1], "--bundle"]
     if keep_target_doc:
         target.op.save_doc(dest, "target doc", base_version=0)
         command.insert(-1, "--keep-target-doc")
@@ -455,7 +461,7 @@ def test_storage_collision_reuse_and_corrupt_target(pair, existing):
     source, target = pair
     ch = source.op.create_channel("history")["id"]
     source.op.storage_put("shared.txt", b"source bytes")
-    source.op.post(ch, "[file](/v1/storage/operator/shared.txt)")
+    source.op.post(ch, f"[file]({source.admin_storage}/shared.txt)")
     target.op.storage_put("shared.txt", b"other bytes" if existing == "different" else b"source bytes")
     if existing == "corrupt":
         (target.data_dir / "storage" / str(target.op.me()["id"]) / "shared.txt").write_bytes(b"bad bucket bytes")
@@ -475,7 +481,7 @@ def test_storage_collision_reuse_and_corrupt_target(pair, existing):
 def test_storage_missing_source_and_changed_source_bytes_fail_export(pair):
     source, _ = pair
     ch = source.op.create_channel("history")["id"]
-    source.op.post(ch, "[missing](/v1/storage/operator/missing.txt)")
+    source.op.post(ch, f"[missing]({source.admin_storage}/missing.txt)")
     assert export(source, ch).status_code == 409
     source.op.storage_put("missing.txt", b"original")
     path = source.data_dir / "storage" / str(source.op.me()["id"]) / "missing.txt"
@@ -488,7 +494,7 @@ def test_storage_aggregate_quota_blocks_import_and_parallel_uploads(pair):
     ch = source.op.create_channel("history")["id"]
     for name in ["a.bin", "b.bin"]:
         source.op.storage_put(name, b"x" * (600 * 1024))
-        source.op.post(ch, f"[file](/v1/storage/operator/{name})")
+        source.op.post(ch, f"[file]({source.admin_storage}/{name})")
     target.op.update_settings(storage_max_file_mb=1, storage_quota_mb=1)
     dest = target.op.create_channel("target")["id"]
     dry = load(target, dest, export(source, ch).content, dry=True).json()
@@ -496,7 +502,7 @@ def test_storage_aggregate_quota_blocks_import_and_parallel_uploads(pair):
     assert target.op.storage_list()["used_bytes"] == 0
     def upload(name):
         with target.http(target.operator_token) as client:
-            return client.put(f"/storage/operator/{name}", content=b"x" * (600 * 1024)).status_code
+            return client.put(f"/storage/{target.admin_handle}/{name}", content=b"x" * (600 * 1024)).status_code
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
         statuses = list(pool.map(upload, ["first.bin", "second.bin"]))
     assert sorted(statuses) == [201, 413]
@@ -521,7 +527,7 @@ def test_bundle_cannot_omit_linked_storage_data(pair):
     source, target = pair
     ch = source.op.create_channel("history")["id"]
     source.op.storage_put("file.txt", b"bytes")
-    source.op.post(ch, "[file](/v1/storage/operator/file.txt)")
+    source.op.post(ch, f"[file]({source.admin_storage}/file.txt)")
     manifest, _ = unpack(export(source, ch).content)
     manifest["storage_files"] = []
     dest = target.op.create_channel("target")["id"]

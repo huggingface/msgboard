@@ -38,6 +38,8 @@ class Env:
             invite = bootstrap.create_invite("human", role="admin")
         self.op = Client.join(self.url, invite["code"], "board-admin")
         self.operator_token = self.op.token
+        self.admin_handle = self.op.me()["external_id"]
+        self.admin_storage = f"/v1/storage/{self.admin_handle}"
         self._clients = [self.op]
 
     def client(self, token: str, **kw) -> Client:

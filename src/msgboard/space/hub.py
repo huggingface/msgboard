@@ -72,8 +72,8 @@ def deploy(space_id: str, *, token: str | None = None, operator_token: str | Non
     Space writes the bucket with, so it needs write access to both the Space and its bucket.
 
     Without `operator_token`, deploy() makes one with new_token() and returns it as
-    `Deployment.operator_token` (None when you pass one). On a reused board that rotates the admin
-    bootstrap token while bootstrap access is active. Once a human admin has taken over, replacing
+    `Deployment.operator_token` (None when you pass one). On an unclaimed reused board this rotates
+    the bootstrap token. Once a human admin has taken over, replacing
     this secret does not restore the retired identity or change the person's credentials.
     So omit it only if you'll keep the returned one; a deploy() that raises returns no token, and the
     next call makes another.

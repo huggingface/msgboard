@@ -855,6 +855,8 @@ def unsuspend(conn, p: Principal, target_id: int, now: float) -> dict:
     if not p.is_admin:
         raise forbidden("only admins can lift a suspension")
     t = _principal_row(conn, target_id)
+    if t["joined_via"] == "bootstrap retired":
+        raise forbidden("the bootstrap identity is retired")
     if t["suspended_at"] is None:
         raise conflict("not_suspended", "this account is not suspended")
     if t["suspended_via"] is not None:

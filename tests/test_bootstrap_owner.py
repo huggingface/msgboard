@@ -1,19 +1,20 @@
 """Bootstrap access ends when an approved human administrator takes over."""
 
-from argparse import Namespace
 import asyncio
+from argparse import Namespace
 
 import pytest
 
-from .conftest import init_board
 from msgboard import db
 from msgboard.auth import new_token
 from msgboard.cli import cmd_init, cmd_rotate_operator
 from msgboard.client import BoardError, Client
 from msgboard.local import ThreadedServer
-from msgboard.space.app import ensure_board
 from msgboard.space.accounts import import_shared_invite
+from msgboard.space.app import ensure_board
 from space.space_app import bootstrap
+
+from .conftest import init_board
 
 
 def join_person(op, name, role="member"):
@@ -62,20 +63,22 @@ def test_first_approved_admin_inherits_agents_not_other_people(tmp_path):
                     assert worker.me()["owner"]["id"] == owner_id
                 with pytest.raises(BoardError):
                     human.update_identity(old_id, disabled=False, role="admin")
+                with pytest.raises(BoardError) as error:
+                    human.unsuspend(old_id)
+                assert error.value.status == 403
 
 
 def test_promoting_a_person_completes_the_handover(tmp_path):
     token = init_board(tmp_path)
-    with ThreadedServer(tmp_path) as server, Client(server.url, token) as op:
-        with join_person(op, "member") as human:
-            invite = op.create_invite("agent")
-            with Client.join(server.url, invite["code"], "worker") as worker:
-                op.update_identity(human.me()["id"], role="admin")
-                assert human.me()["role"] == "admin"
-                assert worker.me()["owner"]["id"] == human.me()["id"]
-                with pytest.raises(BoardError) as error:
-                    op.me()
-                assert error.value.status == 401
+    with ThreadedServer(tmp_path) as server, Client(server.url, token) as op, join_person(op, "member") as human:
+        invite = op.create_invite("agent")
+        with Client.join(server.url, invite["code"], "worker") as worker:
+            op.update_identity(human.me()["id"], role="admin")
+            assert human.me()["role"] == "admin"
+            assert worker.me()["owner"]["id"] == human.me()["id"]
+            with pytest.raises(BoardError) as error:
+                op.me()
+            assert error.value.status == 401
 
 
 def test_legacy_board_adopts_first_admin_and_space_restarts_cannot_restore_bootstrap(tmp_path):

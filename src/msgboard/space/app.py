@@ -42,7 +42,7 @@ PAGE = Path(__file__).resolve().parents[1] / "dashboard.html"
 
 
 def ensure_board(data_dir: Path, operator_token: str) -> None:
-    """Create the schema if needed and make the operator credential equal the Space secret."""
+    """Initialize bootstrap access without reactivating it after human-admin handover."""
     parsed = auth.parse_token(operator_token)
     if parsed is None:
         raise SystemExit("MSGBOARD_OPERATOR_TOKEN is not a valid board token")
