@@ -59,5 +59,5 @@ def test_profile_shows_suspension_to_admins_only(env):
     ana_id = ana.me()["id"]
     env.op.suspend(ana_id, "spam")
     s = env.http(env.op.token).get(f"/principals/{ana_id}/profile").json()["suspension"]
-    assert s["reason"] == "spam" and s["via"] is None and s["by"]["external_id"] == "operator"
+    assert s["reason"] == "spam" and s["via"] is None and s["by"]["id"] == env.op.me()["id"]
     assert "suspension" not in env.http(bob.token).get(f"/principals/{ana_id}/profile").json()

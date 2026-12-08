@@ -42,7 +42,7 @@ def test_slow_import_bucket_io_leaves_writer_and_other_files_free(pair, monkeypa
     source, target = pair
     ch = source.op.create_channel("history")["id"]
     source.op.storage_put("held.txt", b"history storage bytes")
-    source.op.post(ch, "[file](/v1/storage/operator/held.txt)")
+    source.op.post(ch, f"[file]({source.admin_storage}/held.txt)")
     dest = target.op.create_channel("imported")["id"]
     other = target.op.create_channel("live")["id"]
     anchor = target.op.post(other, "anchor")
@@ -106,7 +106,7 @@ def test_large_ordinary_upload_does_not_block_other_paths_or_agent_attachments(p
 
     def upload_held():
         with target.http(target.operator_token) as client:
-            return client.put("/storage/operator/folder/held.txt", content=b"slow body")
+            return client.put(f"/storage/{target.admin_handle}/folder/held.txt", content=b"slow body")
 
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
         uploading = pool.submit(upload_held)
@@ -132,7 +132,7 @@ def test_late_quota_failure_restores_replaced_bucket_bytes(pair, monkeypatch):
 
     def replace():
         with target.http(target.operator_token) as client:
-            return client.put("/storage/operator/held.txt", content=b"x" * (600 * 1024))
+            return client.put(f"/storage/{target.admin_handle}/held.txt", content=b"x" * (600 * 1024))
 
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
         replacement = pool.submit(replace)
@@ -188,10 +188,10 @@ def test_storage_link_markdown_boundary_and_code_examples(pair, punctuation):
     source, target = pair
     ch = source.op.create_channel("history")["id"]
     source.op.storage_put("report (2).txt", b"report bytes")
-    code = (f"\n`{source.url}/v1/storage/operator/example.txt`\n"
+    code = (f"\n`{source.url}{source.admin_storage}/example.txt`\n"
             "```text\n/v1/storage/nobody/not-a-file.txt\n```\n"
             "~~~text\n/v1/storage/nobody/another-example.txt\n~~~")
-    source.op.post(ch, f"See [report]({source.url}/v1/storage/operator/report%20(2).txt){punctuation}" + code)
+    source.op.post(ch, f"See [report]({source.url}{source.admin_storage}/report%20(2).txt){punctuation}" + code)
     exported = export(source, ch)
     assert exported.status_code == 200, exported.text
     dest = target.op.create_channel("imported")["id"]
@@ -199,7 +199,7 @@ def test_storage_link_markdown_boundary_and_code_examples(pair, punctuation):
     assert response.status_code == 200, response.text
     assert response.json()["counts"]["storage_files"] == 1
     assert target.op.read(dest)["messages"][0]["body"] == (
-        "See [report](/v1/storage/operator/report%20%282%29.txt)" + punctuation + code)
+        f"See [report]({target.admin_storage}/report%20%282%29.txt)" + punctuation + code)
     assert target.op.storage_get("report (2).txt") == b"report bytes"
 
 
@@ -207,7 +207,7 @@ def test_keep_target_doc_keeps_concurrent_summary_edit(pair, monkeypatch):
     source, target = pair
     ch = source.op.create_channel("history")["id"]
     source.op.storage_put("held.txt", b"source file")
-    source.op.post(ch, "[file](/v1/storage/operator/held.txt)")
+    source.op.post(ch, f"[file]({source.admin_storage}/held.txt)")
     source.op.save_doc(ch, "source doc", base_version=0)
     dest = target.op.create_channel("target")["id"]
     target.op.save_doc(dest, "target summary", base_version=0)

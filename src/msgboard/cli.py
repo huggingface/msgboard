@@ -67,6 +67,10 @@ def cmd_init(args) -> int:
         if store.admin_exists(conn):
             note = "migrated" if before != version else "unchanged"
             print(f"Board already initialized in {data_dir} (schema v{version}, {note}).")
+            bootstrap = conn.execute("SELECT joined_via FROM principals WHERE issuer='local' AND external_id='operator'").fetchone()
+            if bootstrap[0] == "bootstrap retired":
+                print("Bootstrap access is retired; sign in with a human administrator's account.")
+                return 0
             tmp_path = data_dir / (OPERATOR_TOKEN_FILE + ".tmp")
             if not token_path.exists() and tmp_path.exists():
                 # An earlier init committed but stopped before moving the file into place.
@@ -129,6 +133,10 @@ def cmd_rotate_operator(args) -> int:
             token = store.rotate_operator(conn, time.time())
             _write_secret_file(new_path, token)
             conn.execute("COMMIT")
+        except RuntimeError as exc:
+            conn.execute("ROLLBACK")
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
         except BaseException:
             conn.execute("ROLLBACK")
             if new_path.exists():
@@ -252,7 +260,8 @@ def cmd_deploy_space(args) -> int:
         space_id = _resolve_space_id(args.space_id)
         token_path = Path(args.token_file or Path.home() / ".config/msgboard/spaces" / space_id / OPERATOR_TOKEN_FILE)
         token_path = token_path.expanduser()
-        # A new token replaces the Space's MSGBOARD_OPERATOR_TOKEN secret, which the app adopts on restart.
+        # A new token replaces the bootstrap secret. A claimed board does not
+        # reactivate it; MSGBOARD_TOKEN can supply a current credential to --wait.
         operator = token_path.read_text().strip() if token_path.exists() else new_token()[1]
         result = deploy(space_id, operator_token=operator, bucket_id=args.bucket, private=args.private,
                         title=args.title)
@@ -265,7 +274,7 @@ def cmd_deploy_space(args) -> int:
     print(f"{'Created' if result.created else 'Updated'} the {'private' if result.private else 'public'} "
           f"Space {result.space_id} at {result.url}")
     print(f"Snapshots go to the private bucket {result.bucket_id}.")
-    print(f"Operator token in {token_path} (mode 0600). Keep it secret; open the dashboard with it to create invite links.")
+    print(f"Bootstrap token in {token_path} (mode 0600). After human-admin handover it stays retired.")
     if args.wait is None:
         print("The Space is building; the board answers in a few minutes.")
         return 0
@@ -274,7 +283,7 @@ def cmd_deploy_space(args) -> int:
     if result.private:  # the Space's gate wants an HF token in Authorization; the board token moves aside
         gate = {"headers": {"Authorization": f"Bearer {os.environ.get('MSGBOARD_HF_TOKEN') or get_token()}"},
                 "token_header": "X-Msgboard-Token"}
-    with Client(result.url, operator, **gate) as client:
+    with Client(result.url, os.environ.get("MSGBOARD_TOKEN") or operator, **gate) as client:
         try:
             client.wait_ready(args.wait)
         except TimeoutError as exc:

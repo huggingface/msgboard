@@ -93,7 +93,7 @@ def test_candidates_include_readable_nonmembers_and_mentions_notify(env):
             assert http.get("/me").status_code == 401
 
     got = candidates(sender, channel)
-    assert {"operator", "member-bot", "person", "reader", "outside-bot", "outside-service"} <= set(got)
+    assert {env.op.me()["external_id"], "member-bot", "person", "reader", "outside-bot", "outside-service"} <= set(got)
     assert not ({"sender", "guest-person", "inactive-bot", "disabled-person", "inactive-owner-bot",
                  "demoted-admin-bot", "demoted-reader-bot"} & set(got))
     assert "demoted-member-bot" in got
@@ -138,7 +138,7 @@ def test_candidates_preserve_private_dm_and_guest_directory_boundaries(env):
     owner.add_member(hidden, shared_agent["id"])
 
     got = candidates(owner, hidden)
-    assert {"friend", "guest", "operator", "another-admin", "reader-bot"} <= set(got)
+    assert {"friend", "guest", env.op.me()["external_id"], "another-admin", "reader-bot"} <= set(got)
     assert not ({"outsider", "outside-bot"} & set(got))
     assert not got["another-admin"]["member"]  # an admin can read private channels
     # Guests must not gain directory access to people merely because those people are admins.

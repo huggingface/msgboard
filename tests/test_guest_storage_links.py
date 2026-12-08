@@ -133,7 +133,8 @@ def test_nonsharing_references_do_not_grant_file_access(env):
     channel = env.op.create_channel("files")["id"]
     identity, token, _ = env.agent("guest", role="guest")
     env.op.add_member(channel, identity["id"])
-    env.op.storage_put("private.txt", b"private", handle="operator")
+    handle = env.op.me()["external_id"]
+    env.op.storage_put("private.txt", b"private", handle=handle)
     for body in [
         "`[example](/v1/storage/owner/private.txt)`",
         "```\n![example](/v1/storage/owner/private.txt)\n```",
@@ -149,7 +150,7 @@ def test_nonsharing_references_do_not_grant_file_access(env):
         "[bad path](/v1/storage/owner/../private.txt)",
     ]:
         # Keep the same target handle as the fixture, without adding a real author account per case.
-        body = body.replace("/owner/", "/operator/")
+        body = body.replace("/owner/", f"/{handle}/")
         env.op.post(channel, body)
-        response = request(env, token, "GET", "/storage/operator/private.txt")
+        response = request(env, token, "GET", f"/storage/{handle}/private.txt")
         assert response.status_code == 404, body

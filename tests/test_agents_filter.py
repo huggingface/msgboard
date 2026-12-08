@@ -235,7 +235,7 @@ def test_admin_agents_filter_bar_interactions_mutations_and_edge_cases(env):
         op_page.locator('#settings [data-tab="agents"]').click()
         pw.expect(op_page.locator("#agents-mine")).to_have_text("Mine 0")
         op_page.locator("#agents-mine").click()
-        pw.expect(op_page.locator("#agents-owner")).to_contain_text("operator (you) · 0")
+        pw.expect(op_page.locator("#agents-owner")).to_contain_text(f"{env.op.me()['external_id']} (you) · 0")
         pw.expect(op_page.locator("#agents-tbody tr.agents-empty")).to_be_visible()
         pw.expect(op_page.locator("#agents-meta")).to_contain_text("Showing 0 of 5")
         op_ctx.close()

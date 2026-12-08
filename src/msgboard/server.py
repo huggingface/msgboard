@@ -224,6 +224,7 @@ class Board:
             conn = self.db._writer_conn
             conn.execute("BEGIN IMMEDIATE")
             try:
+                store.retire_bootstrap_operator(conn, time.time())
                 store.backfill_mentions(conn)
                 store.backfill_mentioned_as(conn)
                 conn.execute("COMMIT")

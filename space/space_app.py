@@ -32,9 +32,14 @@ def bootstrap(data_dir: Path, token: str) -> None:
         connection.execute("BEGIN IMMEDIATE")
         if not store.admin_exists(connection):
             store.create_operator(connection, time.time())
-        principal_id = connection.execute(
-            "SELECT id FROM principals WHERE issuer='local' AND external_id='operator'"
-        ).fetchone()[0]
+        store.retire_bootstrap_operator(connection, time.time())
+        bootstrap = connection.execute(
+            "SELECT * FROM principals WHERE issuer='local' AND external_id='operator'"
+        ).fetchone()
+        if bootstrap["joined_via"] == "bootstrap retired":
+            connection.execute("COMMIT")
+            return
+        principal_id = bootstrap["id"]
         credential_id, secret = parsed
         connection.execute(
             "UPDATE credentials SET revoked_at=? WHERE principal_id=? AND revoked_at IS NULL",

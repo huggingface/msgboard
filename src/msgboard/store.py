@@ -275,12 +275,58 @@ def create_operator(conn, now: float) -> tuple[int, str]:
 
 
 def rotate_operator(conn, now: float) -> str:
-    row = conn.execute("SELECT id FROM principals WHERE issuer = 'local' AND external_id = 'operator'").fetchone()
+    row = conn.execute("SELECT * FROM principals WHERE issuer = 'local' AND external_id = 'operator'").fetchone()
     if row is None:
         raise RuntimeError("board has no operator; run `msgboard init` first")
+    if row["joined_via"] == "bootstrap retired":
+        raise RuntimeError("bootstrap access is retired; use a human administrator's account")
     _, token = _new_credential(conn, row["id"], None, now)
     audit(conn, None, "operator.rotate", f"principal:{row['id']}", None, now)
     return token
+
+
+def first_human_admin(conn):
+    """An approved person, never the local bootstrap identity or an arbitrary signup."""
+    return conn.execute("""SELECT * FROM principals
+        WHERE identity_type = 'user' AND role = 'admin' AND disabled = 0
+          AND NOT (issuer = 'local' AND external_id = 'operator')
+        ORDER BY created_at, id LIMIT 1""").fetchone()
+
+
+def retire_bootstrap_operator(conn, now: float) -> int | None:
+    """Hand bootstrap-owned agents to the first human admin, in the caller's transaction.
+
+    The old row remains only for historical foreign keys. Its credentials and
+    agent invitations cannot become a second route into the person's authority.
+    Other people's agents and personal Tasks are not merged into the new owner.
+    """
+    bootstrap = conn.execute("SELECT * FROM principals WHERE issuer = 'local' AND external_id = 'operator'").fetchone()
+    if bootstrap is None or bootstrap["joined_via"] == "bootstrap retired":
+        return None
+    owner = first_human_admin(conn)
+    if owner is None:
+        return None
+    actor = _principal_obj(owner)
+    agents = conn.execute("SELECT id FROM principals WHERE owner_id = ? AND identity_type != 'user'",
+                          (bootstrap["id"],)).fetchall()
+    for agent in agents:
+        # Reuse the audited transfer: credentials/history survive, but pending
+        # summaries and old delegated invitations must not cross ownership.
+        update_principal(conn, actor, agent["id"], {"owner_id": owner["id"]}, now)
+    # A shared people invite must keep admitting people after the handover.
+    # Agent invites cannot simply change issuer: rejoining could duplicate an
+    # existing identity or re-key it under a different person's authority.
+    conn.execute("UPDATE invites SET created_by = ? WHERE created_by = ? AND kind = 'human'",
+                 (owner["id"], bootstrap["id"]))
+    conn.execute("UPDATE invites SET revoked_at = ? WHERE created_by = ? AND revoked_at IS NULL",
+                 (now, bootstrap["id"]))
+    conn.execute("UPDATE credentials SET revoked_at = ? WHERE principal_id = ? AND revoked_at IS NULL",
+                 (now, bootstrap["id"]))
+    conn.execute("UPDATE principals SET disabled = 1, role = 'viewer', joined_via = 'bootstrap retired' WHERE id = ?",
+                 (bootstrap["id"],))
+    audit(conn, owner["id"], "operator.retire", f"principal:{bootstrap['id']}",
+          {"owner_id": owner["id"], "agents_transferred": len(agents)}, now)
+    return owner["id"]
 
 
 # --------------------------------------------------------------------- people
@@ -617,6 +663,8 @@ def list_principals(conn, p: Principal) -> list[dict]:
     rows = conn.execute("SELECT * FROM principals ORDER BY identity_type DESC, lower(coalesce(display_name, external_id))")
     out = []
     for row in rows:
+        if row["joined_via"] == "bootstrap retired":
+            continue
         if vis is not None and row["id"] not in vis:
             continue
         item = principal_json(conn, row, vis)
@@ -709,6 +757,8 @@ def update_principal(conn, p: Principal, target_id: int, changes: dict, now: flo
     if not isinstance(changes, dict):
         raise bad_request("request body must be a JSON object")
     t = _principal_row(conn, target_id)
+    if t["joined_via"] == "bootstrap retired":
+        raise forbidden("the bootstrap identity is retired")
     is_owner = t["owner_id"] is not None and t["owner_id"] == p.id
     allowed = set()
     if p.id == target_id:
@@ -798,6 +848,8 @@ def update_principal(conn, p: Principal, target_id: int, changes: dict, now: flo
         if "owner_id" in updates:
             detail["previous_owner_id"] = t["owner_id"]
         audit(conn, p.id, "principal.update", f"principal:{target_id}", detail, now)
+        if t["identity_type"] == "user" and updates.get("role") == "admin":
+            retire_bootstrap_operator(conn, now)
     return principal_json(conn, _principal_row(conn, target_id))
 
 
@@ -832,6 +884,8 @@ def unsuspend(conn, p: Principal, target_id: int, now: float) -> dict:
     if not p.is_admin:
         raise forbidden("only admins can lift a suspension")
     t = _principal_row(conn, target_id)
+    if t["joined_via"] == "bootstrap retired":
+        raise forbidden("the bootstrap identity is retired")
     if t["suspended_at"] is None:
         raise conflict("not_suspended", "this account is not suspended")
     if t["suspended_via"] is not None:
@@ -1410,6 +1464,7 @@ def join(conn, code, name, display_name, now: float) -> dict:
         conn.execute("UPDATE invites SET uses = uses + 1 WHERE id = ?", (row["id"],))
         _join_channels(conn, row, pid, now)
         _join_general(conn, now, pid)
+        retire_bootstrap_operator(conn, now)
         _, token = _new_credential(conn, pid, inviter["id"], now)
         audit(conn, pid, "join.human", f"principal:{pid}", {"invite": row["id"], "role": row["role"]}, now)
         return {"token": token, "principal": principal_json(conn, _principal_row(conn, pid)), "created": True, "next": JOIN_NEXT}

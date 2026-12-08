@@ -42,10 +42,11 @@ def import_shared_invite(board: Board, code: str, operator_token: str):
         digest = hashlib.sha256(code.encode()).digest()
         if conn.execute("SELECT 1 FROM invites WHERE code_hash = ?", (digest,)).fetchone():
             return
-        op = store.authenticate(conn, operator_token, time.time())
+        owner = store.first_human_admin(conn)
+        owner_id = owner["id"] if owner is not None else store.authenticate(conn, operator_token, time.time()).id
         conn.execute("""INSERT INTO invites (code_hash, created_by, created_at, kind, role, identity_type, label)
                         VALUES (?, ?, ?, 'human', 'member', 'user', 'shared link (MSGBOARD_INVITE_CODE)')""",
-                     (digest, op.id, time.time()))
+                     (digest, owner_id, time.time()))
     return board.db.write(run)
 
 
