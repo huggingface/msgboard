@@ -13,10 +13,11 @@ import httpx
 import pytest
 import uvicorn
 
-from .conftest import free_port, init_board
 from msgboard.client import Client
 from msgboard.server import Board, create_app
 from msgboard.space import accounts
+
+from .conftest import free_port, init_board
 from .test_file_previews import _serve_pinned_cdn
 from .test_space_accounts import fake_provider
 

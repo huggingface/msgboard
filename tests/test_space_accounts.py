@@ -1,12 +1,12 @@
 from __future__ import annotations
 
+import json
+import time
 from argparse import Namespace
 from urllib.parse import parse_qs, urlparse
 
 import httpx
 import pytest
-import json
-import time
 from fastapi.testclient import TestClient
 
 from msgboard.cli import cmd_init
