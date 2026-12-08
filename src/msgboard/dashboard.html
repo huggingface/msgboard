@@ -9253,7 +9253,12 @@ function foldableAgentRun(run) {
 }
 function keepThreadPosition(box) {
   const bounds = box.getBoundingClientRect();
-  const first = [...box.querySelectorAll(".shared-summary, .msg, .agent-fold")].find((el) => el.getBoundingClientRect().bottom > bounds.top + 1);
+  const first = [...box.querySelectorAll(".shared-summary, .msg, .agent-fold")].find((el) => {
+    // An expanded insert can contain the reading position. Its offscreen header must not
+    // eclipse the visible reply (or block summary) used by the normal message anchor.
+    const node = el.classList.contains("agent-fold") && el.querySelector(".agent-fold-messages:not([hidden])") ? el.querySelector(".agent-fold-actions") : el;
+    return node.getBoundingClientRect().bottom > bounds.top + 1;
+  });
   const fallback = keepAnchor(box);
   if (first?.classList.contains("shared-summary")) {
     const key = first.dataset.summaryCard, offset = first.getBoundingClientRect().top - bounds.top;

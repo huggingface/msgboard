@@ -296,7 +296,9 @@ def test_channel_summary_empty_generation_sharing_freshness_and_phone(env, tmp_p
         phone_widget.screenshot(path=str(tmp_path / 'channel-summary-phone.png'))
         # Reading a summary does not open/mark its thread as read.
         pw.expect(phone.locator('#panel')).to_be_hidden()
-        assert reader.thread_subscription(cid, root['id'])['after_seq'] == before_read
+        unread = reader.thread_subscription(cid, root['id'])
+        assert unread['after_seq'] == before_read
+        assert unread['for_me_unread'] == 1
         sam.edit(cid, root['id'], 'Changed constraint: do not export yet.')
         pw.expect(content).to_contain_text('Source changed', timeout=15000)
         pw.expect(content).not_to_contain_text('Export stays')

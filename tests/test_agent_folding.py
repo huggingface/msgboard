@@ -174,3 +174,32 @@ def test_agent_runs_keyboard_links_live_updates_and_message_actions(env, tmp_pat
         assert not errors, errors
         ctx.close()
         browser.close()
+
+
+def test_summary_completion_keeps_the_reply_inside_an_expanded_group_in_view(env):
+    _, token, sam = env.human('sam', role='admin')
+    aid, _, agent = env.agent('builder', owner=sam)
+    cid = sam.create_channel('long-agent-group')['id']
+    root = sam.post(cid, 'Review this discussion')
+    replies = [agent.post(cid, '\n\n'.join(f'Reply {i}, paragraph {j}. ' * 4 for j in range(10)),
+                          reply_to=root['id']) for i in range(6)]
+    with env.http(token) as h:
+        h.put('/me/prefs', json={'summary_agent_id': aid['id']}).raise_for_status()
+    job = sam.request_summary(cid, root['id'], message_ids=[m['id'] for m in replies[1:-1]])
+    with pw.sync_playwright() as w:
+        browser = w.chromium.launch(executable_path=os.environ.get('PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH'))
+        ctx = browser.new_context(viewport={'width': 1280, 'height': 900})
+        ctx.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
+        page = ctx.new_page()
+        _serve_pinned_cdn(page)
+        page.goto(env.url + '/#long-agent-group')
+        page.locator(f'#messages .replies[data-thread="{root["id"]}"]').click()
+        panel = page.locator('#panel-scroll')
+        panel.locator('[data-agent-fold]').click()
+        reading = panel.locator(f'.msg[data-mid="{replies[3]["id"]}"] .body p').nth(3)
+        reading.evaluate("e=>{const box=document.getElementById('panel-scroll');box.scrollTop+=e.getBoundingClientRect().top-box.getBoundingClientRect().top-20}")
+        before = reading.bounding_box()['y']
+        agent.complete_summary(job['id'], '\n\n'.join(f'Result paragraph {i}. ' * 4 for i in range(10)))
+        pw.expect(panel.locator(f'[data-summary-card="block:{replies[1]["id"]}"]')).to_contain_text('Result paragraph 0', timeout=15000)
+        assert abs(reading.bounding_box()['y'] - before) < 2
+        browser.close()
