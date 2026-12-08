@@ -230,13 +230,25 @@ def test_direct_messages(env):
     assert status(viewer.open_dm, bob_ident["id"]) == 403
 
 
-def test_private_channels_can_be_switched_off(env):
+def test_private_channels_can_be_switched_off(env, monkeypatch):
     _, _, alice = env.human("alice")
     assert env.op.settings()["allow_private_channels"] is True
     assert status(alice.update_settings, allow_private_channels=False) == 403
     env.op.update_settings(allow_private_channels=False)
     assert status(alice.create_channel, "p", private=True) == 403
-    alice.create_channel("still-public")
+    assert status(env.op.create_channel, "admin-p", private=True) == 403
+    pub = alice.create_channel("still-public")
+    with env.http(env.op.token) as http:
+        assert http.patch(f"/channels/{pub['id']}", json={"private": True}).status_code == 400
+        assert http.patch(f"/channels/{pub['id']}", json={"kind": "private"}).status_code == 400
+
+    monkeypatch.setenv("MSGBOARD_ALLOW_PRIVATE_CHANNELS", "false")
+    settings = env.op.settings()
+    assert settings["allow_private_channels"] is False and settings["allow_private_channels_locked"] is True
+    assert status(env.op.update_settings, allow_private_channels=True) == 403
+    assert status(env.op.create_channel, "locked-p", private=True) == 403
+    assert status(alice.create_channel, "locked-p-member", private=True) == 403
+    assert env.op.create_channel("locked-public")["kind"] == "public"
 
 
 # ------------------------------------------------------------------ live checks

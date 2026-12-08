@@ -270,6 +270,14 @@ def test_wait_ready_waits_for_the_board_to_accept_its_token(tmp_path):
             server.stop()
 
 
+def test_deploy_validates_policy_variables_before_contacting_hub(sent):
+    with pytest.raises(DeployError, match="MSGBOARD_HF_ADMIN_USERS"):
+        deploy("ns/board", token="hf_" + "0" * 34, hf_admin_users=["bad,name"])
+    with pytest.raises(DeployError, match="MSGBOARD_HF_ADMIN_SUBS"):
+        deploy("ns/board", token="hf_" + "0" * 34, hf_admin_subs=[" "])
+    assert sent == []
+
+
 @pytest.mark.live
 def test_deploy_live():
     """Deploys a private CPU Basic Space, checks that the returned token is the board's admin, deletes both."""

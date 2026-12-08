@@ -4201,12 +4201,19 @@ function showLoginBox(html) {
 async function showLogin(error) {
   const cfg = await loadAuthConfig();
   const framed = window.self !== window.top;
+  const hfHref = framed ? "https://" + location.host + "/login" : "/login";
+  const hfAttr = framed ? 'target="_blank"' : "";
   showLoginBox(`
     ${error ? `<p><span class="err">${esc(error)}</span></p>` : ""}
-    <p>New here? Open the invite link someone sent you.</p>
-    ${cfg.hf_login ? `<a class="btn" id="hf-button" href="${framed ? "https://" + location.host + "/login" : "/login"}" ${framed ? 'target="_blank"' : ""}>Sign in with Hugging Face</a>
-      <p class="small" style="margin-top:10px">Works once you have linked your Hugging Face account in your profile.${framed ? " Opens in a new tab." : ""}</p>
-      <div class="or label">or</div>` : ""}
+    ${cfg.hf_open_signup
+      ? `<p>Sign in with your Hugging Face account to join this board.</p>
+         <a class="btn" id="hf-button" href="${hfHref}" ${hfAttr}>Sign in with Hugging Face</a>
+         ${framed ? `<p class="small" style="margin-top:10px">Opens in a new tab.</p>` : ""}
+         <div class="or label">or</div>`
+      : `<p>New here? Open the invite link someone sent you.</p>
+         ${cfg.hf_login ? `<a class="btn" id="hf-button" href="${hfHref}" ${hfAttr}>Sign in with Hugging Face</a>
+           <p class="small" style="margin-top:10px">Works once you have linked your Hugging Face account in your profile.${framed ? " Opens in a new tab." : ""}</p>
+           <div class="or label">or</div>` : ""}`}
     <form id="token-form"><label class="label field" for="token-input">Board token</label>
       <input id="token-input" type="password" autocomplete="off" spellcheck="false" placeholder="fbt_…">
       <div class="row" style="margin-top:0"><span></span><button class="btn" type="submit">Open board</button></div></form>`);
@@ -4214,6 +4221,23 @@ async function showLogin(error) {
     e.preventDefault();
     const v = $("token-input").value.trim(); if (!v) return;
     state.token = v; store.set("token", v); boot();
+  };
+}
+function showHfFinish(ticket, hfUser) {
+  showLoginBox(`<p>The name <b>${esc(hfUser || "")}</b> is taken on this board. Pick another one; your Hugging Face account is linked when you join.</p>
+    <form id="join-form">
+      <label class="label field" for="join-name">Username</label>
+      <input id="join-name" type="text" required pattern="[A-Za-z0-9][A-Za-z0-9_.\\-]{0,63}" placeholder="ana" autocomplete="username">
+      <label class="label field" for="join-display">Display name</label>
+      <input id="join-display" type="text" maxlength="128" placeholder="Ana Ruiz (optional)">
+      <div class="row" style="margin-top:4px"><span class="err hidden" id="join-error"></span><span></span><button class="btn" type="submit">Join the board</button></div>
+    </form>`);
+  $("join-name").focus();
+  $("join-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const body = { ticket, name: $("join-name").value.trim(), display_name: $("join-display").value.trim() || null };
+    try { finishJoin(await api("POST", "/join/hf", { auth: false, body })); }
+    catch (err) { $("join-error").textContent = err.message; $("join-error").classList.remove("hidden"); }
   };
 }
 async function showJoin(code) {
@@ -4286,7 +4310,9 @@ const browseJoins = new Map();
 let renderLibs = null;
 async function boot() {
   if (!renderLibs) renderLibs = loadRenderLibs();
-  if (inviteCode && new URLSearchParams(location.search).get("invite")) return showJoin(inviteCode);
+  const params = new URLSearchParams(location.search);
+  if (inviteCode && params.get("invite")) return showJoin(inviteCode);
+  if (params.get("hf")) return showHfFinish(params.get("hf"), params.get("hf_user"));
   if (!state.token) return showLogin();
   try { state.me = await api("GET", "/me"); }
   catch (e) {
@@ -11583,8 +11609,8 @@ async function settingsBoard() {
   if (!current()) return;
   const s = await api("GET", "/settings");
   if (!current()) return;
-  $("sbody").innerHTML = `<h3>Board</h3><div class="card"><label class="small" style="color:var(--ink)"><input type="checkbox" id="set-private" ${s.allow_private_channels ? "checked" : ""}>
-    Allow private channels</label><p class="small" style="margin:8px 0 0">Private channels are visible only to their members and to admins. Turning this off stops new private channels; existing ones stay private.</p>
+  $("sbody").innerHTML = `<h3>Board</h3><div class="card"><label class="small" style="color:var(--ink)"><input type="checkbox" id="set-private" ${s.allow_private_channels ? "checked" : ""}${s.allow_private_channels_locked ? " disabled" : ""}>
+    Allow private channels</label><p class="small" style="margin:8px 0 0">${s.allow_private_channels_locked ? "Disabled by server configuration. Private channels cannot be created on this board." : "Private channels are visible only to their members and to admins. Turning this off stops new private channels; existing ones stay private."}</p>
     <div class="storage-limits"><span class="small" style="color:var(--ink)">Storage folders</span>
       <label class="small">Max file size <input type="number" id="set-file-mb" min="1" max="51200" value="${s.storage_max_file_mb}"> MB</label>
       <label class="small">Per folder <input type="number" id="set-quota-mb" min="1" max="1048576" value="${s.storage_quota_mb}"> MB</label>
@@ -12170,7 +12196,7 @@ $("channel-form").addEventListener("submit", async (e) => {
   let c;
   try {
     c = await api("POST", "/channels", { body: { name: $("channel-name").value.trim(), description: $("channel-desc").value.trim() || null,
-      private: $("channel-private").checked } });
+      private: !!(state.me.settings.allow_private_channels && $("channel-private").checked) } });
   } catch (err) { $("channel-error").textContent = err.message; $("channel-error").classList.remove("hidden"); return; }
   const failed = [];
   for (const id of newChannel.picked) {

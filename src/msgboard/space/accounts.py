@@ -1,9 +1,14 @@
 """Optional Hugging Face accounts for the msgboard Space.
 
-People join with invite links: with a username they pick, or with "Join with
+By default, people join with invite links: with a username they pick, or with "Join with
 Hugging Face", which uses their HF username, name and picture and links the account.
-Once linked (at join or later from their profile), "Sign in with Hugging Face"
-gives them a token on any device. HF sign-in never creates an account without an invite.
+Once linked (at join or later from their profile), "Sign in with Hugging Face" gives them
+a token on any device.
+
+Opt-in environment variables:
+  MSGBOARD_HF_OPEN_SIGNUP   "1"/"true" to let verified HF users sign in directly without an invite
+  MSGBOARD_HF_ADMIN_USERS   comma-separated HF usernames granted admin on verified OAuth login
+  MSGBOARD_HF_ADMIN_SUBS    comma-separated HF OIDC `sub` IDs granted admin on verified OAuth login
 """
 
 import hashlib
@@ -53,14 +58,28 @@ def import_shared_invite(board: Board, code: str, operator_token: str):
 HF_API = os.environ.get("MSGBOARD_HF_API", "https://huggingface.co").rstrip("/")
 
 
-def join_with_hf(conn, code, name, display_name, username: str, now: float) -> dict:
+def _env_bool(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _env_csv(name: str, *, lower: bool = False) -> set[str]:
+    out: set[str] = set()
+    for part in os.environ.get(name, "").split(","):
+        item = part.strip()
+        if item:
+            out.add(item.lower() if lower else item)
+    return out
+
+
+def join_with_hf(conn, code, name, display_name, username: str, now: float, promote_admin: bool = False) -> dict:
     """Redeem a people invite and link the HF account in one go; nothing is kept if either fails."""
     row = store._find_invite(conn, code)
     if row is not None and row["kind"] != "human":
         raise ApiError(400, "invalid_request", "only invites for people can be used with Hugging Face")
     result = store.join(conn, code, name, display_name, now)
-    store.set_hf_username(conn, result["principal"]["id"], username, now)
-    result["principal"]["hf_username"] = username
+    pid = result["principal"]["id"]
+    store.set_hf_username(conn, pid, username, now, promote_admin=promote_admin)
+    result["principal"] = store.principal_json(conn, store._principal_row(conn, pid))
     return result
 
 
@@ -107,10 +126,18 @@ def install(app: FastAPI, board: Board) -> None:
     client_secret = os.environ.get("OAUTH_CLIENT_SECRET")
     host = os.environ.get("SPACE_HOST")
     enabled = bool(client_id and client_secret and host)
+    open_signup = enabled and _env_bool("MSGBOARD_HF_OPEN_SIGNUP")
+    admin_users = _env_csv("MSGBOARD_HF_ADMIN_USERS", lower=True)
+    admin_subs = _env_csv("MSGBOARD_HF_ADMIN_SUBS", lower=False)
     redirect_uri = f"https://{host}/login/callback"
     pending: dict[str, tuple] = {}  # state -> (created, mode, principal to link or invite code)
-    # ticket -> (created, invite code, HF username, HF name): an HF join whose username was taken here
-    tickets: dict[str, tuple[float, str, str, str | None]] = {}
+    # ticket -> (created, invite code or None, HF username, HF name, is_admin): HF join needing another name
+    tickets: dict[str, tuple[float, str | None, str, str | None, bool]] = {}
+
+    def is_configured_admin(username: str, sub: str | None) -> bool:
+        if isinstance(sub, str) and sub.strip() and sub.strip() in admin_subs:
+            return True
+        return username.lower() in admin_users
 
     def prune(entries: dict) -> None:
         now = time.time()
@@ -130,7 +157,10 @@ def install(app: FastAPI, board: Board) -> None:
 
     @app.get("/auth/config")
     async def auth_config():
-        return {"hf_login": enabled}
+        out = {"hf_login": enabled}
+        if open_signup:
+            out["hf_open_signup"] = True
+        return out
 
     @app.get("/login")
     async def login(invite: str | None = None):
@@ -148,10 +178,16 @@ def install(app: FastAPI, board: Board) -> None:
         entry = tickets.pop(ticket, None)
         if entry is None or time.time() - entry[0] > 600:
             raise ApiError(410, "hf_join_expired", "the Hugging Face sign-in expired; join with Hugging Face again")
-        _, code, username, hf_name = entry
+        _, code, username, hf_name, is_admin = entry
         try:
-            result = await board.db.write(join_with_hf, code, body.get("name"), body.get("display_name") or hf_name,
-                                          username, time.time())
+            if code is None:
+                result = await board.db.write(store.join_open_hf, username, body.get("name"),
+                                              body.get("display_name") or hf_name,
+                                              "admin" if is_admin else "member", time.time())
+            else:
+                result = await board.db.write(join_with_hf, code, body.get("name"),
+                                              body.get("display_name") or hf_name,
+                                              username, time.time(), is_admin)
         except ApiError as exc:
             if exc.status in (400, 409) and exc.code != "hf_linked_elsewhere":
                 tickets[ticket] = entry  # let them try another name
@@ -174,24 +210,43 @@ def install(app: FastAPI, board: Board) -> None:
         await board.db.write(store.set_hf_username, p.id, None, time.time())
         return {"hf_username": None}
 
-    async def hf_join(code: str, username: str, hf_name: str | None) -> dict | str:
+    async def hf_join(code: str, username: str, hf_name: str | None, *, is_admin: bool = False) -> dict | str:
         """Sign in if this HF account is linked already (the invite stays unused), else join with it.
         Returns the join result, or where to send the person to pick another name."""
         try:
-            return await board.db.write(store.sign_in_with_hf, username, time.time())
+            return await board.db.write(store.sign_in_with_hf, username, time.time(), is_admin)
         except ApiError as exc:
             if exc.status != 404:
                 raise
         display = hf_name.strip()[:128] if isinstance(hf_name, str) and hf_name.strip() else None
         try:
-            return await board.db.write(join_with_hf, code, username, display, username, time.time())
+            return await board.db.write(join_with_hf, code, username, display, username, time.time(), is_admin)
         except ApiError as exc:
             if exc.code != "name_taken":
                 raise
         prune(tickets)
         ticket = secrets.token_urlsafe(24)
-        tickets[ticket] = (time.time(), code, username, display)
+        tickets[ticket] = (time.time(), code, username, display, is_admin)
         return "/?" + urlencode({"invite": code, "hf": ticket, "hf_user": username})
+
+    async def hf_open_signin(username: str, hf_name: str | None, *, is_admin: bool = False) -> dict | str:
+        """Sign in with HF, creating a member (or configured admin) account when open HF signup is enabled."""
+        try:
+            return await board.db.write(store.sign_in_with_hf, username, time.time(), is_admin)
+        except ApiError as exc:
+            if exc.status != 404:
+                raise
+        display = hf_name.strip()[:128] if isinstance(hf_name, str) and hf_name.strip() else None
+        role = "admin" if is_admin else "member"
+        try:
+            return await board.db.write(store.join_open_hf, username, username, display, role, time.time())
+        except ApiError as exc:
+            if exc.code not in ("name_taken", "invalid_request"):
+                raise
+        prune(tickets)
+        ticket = secrets.token_urlsafe(24)
+        tickets[ticket] = (time.time(), None, username, display, is_admin)
+        return "/?" + urlencode({"hf": ticket, "hf_user": username})
 
     @app.get("/login/callback")
     async def callback(request: Request):
@@ -207,25 +262,35 @@ def install(app: FastAPI, board: Board) -> None:
                 "client_id": client_id})
             if tok.status_code != 200:
                 return _page("Sign-in failed", "<p>Hugging Face did not accept the sign-in. Please try again.</p>", 502)
-            info = (await http.get(f"{provider}/oauth/userinfo",
-                                   headers={"Authorization": f"Bearer {tok.json()['access_token']}"})).json()
+            ui = await http.get(f"{provider}/oauth/userinfo",
+                                headers={"Authorization": f"Bearer {tok.json()['access_token']}"})
+            if ui.status_code != 200:
+                return _page("Sign-in failed", "<p>Could not read the Hugging Face profile. Please try again.</p>", 502)
+            info = ui.json()
         username = info.get("preferred_username")
-        if not username:
+        if not isinstance(username, str) or not username.strip():
             return _page("Sign-in failed", "<p>No username in the Hugging Face profile.</p>", 502)
+        username = username.strip()
+        sub = info.get("sub") if isinstance(info.get("sub"), str) else None
+        is_admin = is_configured_admin(username, sub)
         _, mode, target = entry
         try:
             if mode == "link":
-                await board.db.write(store.set_hf_username, target, username, time.time())
+                await board.db.write(store.set_hf_username, target, username, time.time(), is_admin)
                 await adopt_hf_picture(board, target, username)
                 return _page("Hugging Face account linked",
                              f"<p>You can now sign in as <b>@{html.escape(username)}</b> on any device.</p>"
                              '<p><a href="/">Back to the board</a></p>')
             if mode == "join":
-                result = await hf_join(target, username, info.get("name"))
+                result = await hf_join(target, username, info.get("name"), is_admin=is_admin)
+                if isinstance(result, str):
+                    return RedirectResponse(result, status_code=303)
+            elif open_signup:
+                result = await hf_open_signin(username, info.get("name"), is_admin=is_admin)
                 if isinstance(result, str):
                     return RedirectResponse(result, status_code=303)
             else:
-                result = await board.db.write(store.sign_in_with_hf, username, time.time())
+                result = await board.db.write(store.sign_in_with_hf, username, time.time(), is_admin)
             if result.get("principal", {}).get("id"):
                 await adopt_hf_picture(board, result["principal"]["id"], username)
         except ApiError as exc:
