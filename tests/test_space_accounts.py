@@ -5,6 +5,8 @@ from urllib.parse import parse_qs, urlparse
 
 import httpx
 import pytest
+import json
+import time
 from fastapi.testclient import TestClient
 
 from msgboard.cli import cmd_init
@@ -48,7 +50,7 @@ def space(tmp_path, monkeypatch):
     board = Board(tmp_path)
     app = create_app(board)
     accounts.install(app, board)
-    with TestClient(app, follow_redirects=False) as client:
+    with TestClient(app, base_url="https://example.hf.space", follow_redirects=False) as client:
         client.operator = operator
         yield client
     board.close()
@@ -190,6 +192,8 @@ def test_join_with_hf_when_the_name_is_taken_asks_for_another(space):
     q = parse_qs(urlparse(page.headers["location"]).query)
     assert q["invite"] == [code] and q["hf_user"] == ["alice-hf"]
     ticket = q["hf"][0]
+    with TestClient(space.app, base_url="https://example.hf.space") as other_browser:
+        assert other_browser.post("/v1/join/hf", json={"ticket": ticket, "name": "stolen"}).status_code == 403
     taken = space.post("/v1/join/hf", json={"ticket": ticket, "code": code, "name": "alice-hf"})
     assert taken.status_code == 409                                                        # the ticket survives
     joined = space.post("/v1/join/hf", json={"ticket": ticket, "name": "alice2"})
@@ -207,3 +211,91 @@ def test_join_with_hf_needs_a_valid_people_invite(space):
     page = oauth(space, space.get("/login", params={"invite": agent_code}).headers["location"], "code-bob")
     assert page.status_code == 400
     assert oauth(space, space.get("/login").headers["location"], "code-bob").status_code == 404   # nothing was created
+
+
+def embed_attempt(client, invite=None):
+    page = client.get("/login/embed")
+    proof = json.loads(page.text.split("const proof = ")[1].split(", from =")[0])
+    started = client.post("/login/embed/start", headers={"Origin": "https://example.hf.space"},
+                          json={"capability": proof, "invite": invite})
+    assert started.status_code == 200
+    return proof, started.json()["url"]
+
+
+def test_oauth_is_browser_bound_before_invite_link_or_bootstrap_changes(space, monkeypatch):
+    """An attacker-known launch/state/capability cannot collect a victim's authentication."""
+    calls = []
+    def provider(request):
+        calls.append(request.url.path)
+        return fake_provider(request)
+    monkeypatch.setattr(accounts, "_transport", httpx.MockTransport(provider))
+    alice = join_person(space, "alice")
+    invite = person_invite(space, role="admin")
+    proof, embedded = embed_attempt(space, invite)
+    linking = space.post("/v1/me/hf-link", headers={"X-Msgboard-Token": alice["token"]}).json()["url"]
+    standalone = space.get("/login", params={"invite": invite}).headers["location"]
+    with TestClient(space.app, base_url="https://example.hf.space", follow_redirects=False) as victim:
+        # Forging Origin does not supply the attacker's HttpOnly cookie in the victim browser.
+        r = victim.post("/login/embed/start", headers={"Origin": "https://example.hf.space"},
+                        json={"capability": proof, "invite": invite})
+        assert r.status_code == 403
+        for url in (embedded, linking, standalone):
+            assert oauth(victim, url, "code-bob").status_code == 403
+        # A bare bootstrap URL always creates a fresh capability, never reuses the supplied one.
+        page = victim.get("/login/embed", params={"capability": proof})
+        other = json.loads(page.text.split("const proof = ")[1].split(", from =")[0])
+        assert bool(other != proof)
+    assert calls == []  # rejected before even the provider exchange, let alone identity changes
+    h = {"X-Msgboard-Token": space.operator}
+    assert space.get("/v1/me", headers=h).status_code == 200  # bootstrap has not retired
+    assert space.get(f"/v1/join/{invite}").json()["status"] == "active"
+    assert space.get("/v1/me", headers={"X-Msgboard-Token": alice["token"]}).json()["hf_username"] is None
+    assert {p["external_id"] for p in space.get("/v1/principals", headers=h).json()["principals"]} == {"operator", "alice"}
+
+
+def test_embedded_claims_are_private_single_use_cancelled_and_expiring(space, monkeypatch):
+    origin = {"Origin": "https://example.hf.space"}
+    def request(path, proof, headers=origin):
+        return space.post("/login/embed/" + path, headers=headers, json={"capability": proof})
+    invite = person_invite(space, role="admin")
+    proof, url = embed_attempt(space, invite)
+    assert request("result", proof, {"Origin": "https://outer.example"}).status_code == 403
+    assert request("result", "unknown").status_code == 410
+    assert request("result", proof).status_code == 202
+    response = oauth(space, url, "code-alice")
+    assert response.status_code == 200 and "localStorage.setItem" not in response.text
+    result = request("result", proof).json()
+    assert result["status"] == "done"
+    assert space.get("/v1/me", headers={"X-Msgboard-Token": result["result"]["token"]}).json()["role"] == "admin"
+    assert space.get("/v1/me", headers={"X-Msgboard-Token": space.operator}).status_code == 401
+    assert request("result", proof).status_code == 410
+    assert oauth(space, url, "code-alice").status_code == 400
+
+    proof, url = embed_attempt(space)
+    assert request("cancel", proof).status_code == 200
+    assert oauth(space, url, "code-alice").status_code == 410
+    assert request("result", proof).status_code == 410
+    proof, url = embed_attempt(space)
+    assert oauth(space, url, "").status_code == 400
+    assert request("result", proof).json()["status"] == "error"
+    assert request("result", proof).status_code == 410
+
+    proof, url = embed_attempt(space)
+    now = time.time()
+    # Advance the external wall clock; keep the real board, state, cookies and endpoints.
+    with monkeypatch.context() as clock:
+        clock.setattr(time, "time", lambda: now + accounts.LOGIN_TTL + 1)
+        assert oauth(space, url, "code-alice").status_code == 400
+        assert request("result", proof).status_code == 410
+
+
+def test_simultaneous_embedded_attempts_keep_their_own_identity(space):
+    attempts = [embed_attempt(space, person_invite(space)) for _ in range(2)]
+    for (_, url), code in zip(attempts, ("code-alice", "code-bob")):
+        assert oauth(space, url, code).status_code == 200
+    for (proof, _), username in zip(reversed(attempts), ("bob-hf", "alice-hf")):
+        result = space.post("/login/embed/result", headers={"Origin": "https://example.hf.space"},
+                            json={"capability": proof}).json()
+        assert result["status"] == "done"
+        me = space.get("/v1/me", headers={"X-Msgboard-Token": result["result"]["token"]}).json()
+        assert me["hf_username"] == username
