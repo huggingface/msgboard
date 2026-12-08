@@ -385,11 +385,30 @@ def update_prefs(conn, p: Principal, changes, now: float) -> dict:
     `appearance`: "light" or "dark", or null to follow the device;
     `hide_unjoined`: list only joined channels in the sidebar (default on; the open channel stays visible)."""
     supported = {"channel_order", "channel_groups", "show_private", "hide_archived", "hidden_dms", "tab_color",
-                 "theme", "theme_colors", "line_limit", "appearance", "hide_unjoined"}
+                 "theme", "theme_colors", "line_limit", "appearance", "hide_unjoined",
+                 "summary_agent_id", "summary_prompt"}
     if not isinstance(changes, dict) or set(changes) - supported:
         raise bad_request("supported preferences: channel_order, channel_groups, show_private, hide_archived, hidden_dms, "
-                          "tab_color, theme, theme_colors, line_limit, appearance, hide_unjoined")
+                          "tab_color, theme, theme_colors, line_limit, appearance, hide_unjoined, "
+                          "summary_agent_id, summary_prompt")
     prefs = get_prefs(conn, p.id)
+    if "summary_agent_id" in changes or "summary_prompt" in changes:
+        from . import summaries
+        if not p.is_human:
+            raise forbidden("summary settings belong to people")
+        if "summary_agent_id" in changes:
+            aid = changes["summary_agent_id"]
+            if aid is None:
+                prefs.pop("summary_agent_id", None)
+            else:
+                summaries.agent(conn, p, aid)
+                prefs["summary_agent_id"] = aid
+        if "summary_prompt" in changes:
+            prompt = changes["summary_prompt"]
+            if not isinstance(prompt, str) or len(prompt) > summaries.MAX_PROMPT:
+                raise bad_request("summary_prompt must be at most 2000 characters")
+            reject_control_chars(prompt, "summary_prompt")
+            prefs["summary_prompt"] = prompt
     if "tab_color" in changes:
         color = changes["tab_color"]
         if color is not None and color not in TAB_COLORS:

@@ -682,8 +682,24 @@ main:has(#chat-view[style*="none"]) .unfurl-notice { bottom: 20px; }
 .agent-fold-heading { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size: 12px; }
 .agent-fold-heading b { flex: none; }
 .agent-fold-names { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ink-3); font-size: 11px; }
+.agent-fold-actions { display: flex; align-items: center; gap: 8px; padding-right: 10px; }
+.agent-fold-toggle { display: grid; grid-template-columns: 10px minmax(0, 1fr); gap: 3px 7px; flex: 1; min-width: 0; padding: 10px 12px; border: 0; background: transparent; text-align: left; }
+.agent-fold-toggle:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.summary-action { flex: none; white-space: nowrap; }
+.shared-summary { margin: 10px 20px; border: 1px solid var(--rule-2); background: var(--panel); padding: 10px 12px; font-size: 13px; }
+.agent-fold .shared-summary { margin: 0; border: 0; border-top: 1px solid var(--rule-2); }
+.shared-summary-head, .shared-summary-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.shared-summary .body { margin: 8px 0; overflow-wrap: anywhere; }
+.shared-summary .body > :first-child { margin-top: 0; }
+.shared-summary .body > :last-child { margin-bottom: 0; }
+.shared-summary .body pre { overflow-x: auto; max-width: 100%; }
+.summary-prefs { max-width: 560px; }
+.summary-prefs label { display: block; margin: 10px 0 5px; }
+.summary-prefs select, .summary-prefs textarea { width: 100%; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--rule-2); padding: 8px 10px; }
+.summary-prefs textarea { min-height: 70px; resize: vertical; }
+@media (max-width: 720px) { .shared-summary { margin-left: 16px; margin-right: 16px; } #panel-summarize { font-size: 11px; padding: 4px 6px; } }
 /* A fold is a control between messages, not another stop on Ruled's avatar spine. */
-#panel-scroll > .agent-fold::after { display: none; }
+#panel-scroll > .agent-fold::after, #panel-scroll > .shared-summary::after { display: none; }
 @media (max-width: 720px) { .agent-fold { margin-left: 16px; margin-right: 16px; } }
 #panel .msg { padding-left: 20px; padding-right: 20px; }
 
@@ -3279,7 +3295,7 @@ try { applyScheme(localStorage.getItem("msgboard:scheme")); } catch {}
   </main>
   <section id="panel" class="hidden">
     <div class="resizer" id="panel-resize" role="separator" aria-orientation="vertical" aria-label="Resize side panel" tabindex="0" title="Drag to resize · double-click to reset"></div>
-    <div class="topbar"><h2 id="panel-title"></h2><span class="desc" id="panel-sub"></span><button id="panel-pin-thread" class="btn ghost small thread-pin-toggle hidden" type="button" aria-label="Pin thread"></button><button id="panel-subscribe" class="btn ghost small subscription-toggle hidden" type="button"></button><button class="close" id="panel-close" aria-label="Close">×</button></div>
+    <div class="topbar"><h2 id="panel-title"></h2><span class="desc" id="panel-sub"></span><button id="panel-summarize" class="btn ghost small summary-action hidden" type="button">Summarize thread</button><button id="panel-pin-thread" class="btn ghost small thread-pin-toggle hidden" type="button" aria-label="Pin thread"></button><button id="panel-subscribe" class="btn ghost small subscription-toggle hidden" type="button"></button><button class="close" id="panel-close" aria-label="Close">×</button></div>
     <div class="scroll" id="panel-scroll"></div>
     <div class="composer hidden" id="panel-composer"></div>
   </section>
@@ -3338,6 +3354,7 @@ try { applyScheme(localStorage.getItem("msgboard:scheme")); } catch {}
 </dialog>
 
 <div id="preferences-parking" hidden><section id="personal-preferences">
+  <div id="summary-preferences" class="summary-prefs"></div>
   <h3>Notifications</h3>
         <label class="show-private hidden" id="notify-row" title="A system notification when someone mentions you, replies in your threads or sends you a DM, while this board is open in a tab"><input type="checkbox" id="notify-on"> Notify me in this browser</label>
   <p class="small">System notifications for mentions, DMs and replies in threads you follow. Keep a board tab open.</p>
@@ -9125,10 +9142,13 @@ function openPanel(kind, title, sub) {
   $("panel-composer").classList.toggle("hidden", kind !== "thread");
   $("panel-subscribe").classList.toggle("hidden", kind !== "thread");
   $("panel-pin-thread").classList.toggle("hidden", kind !== "thread");
+  $("panel-summarize").classList.toggle("hidden", kind !== "thread" || state.me.identity_type !== "user" || !can("post"));
+  if (kind !== "thread") clearTimeout(summaryTimer);
   paintThreadPin();
   paintSubscriptionButtons();
 }
 function closePanel() {
+  clearTimeout(summaryTimer);
   $("ch-doc").classList.remove("on"); $("ch-pins").classList.remove("on");
   state.panel = null; state.thread = [];
   preserveFeedPosition(() => { $("panel").classList.add("hidden"); $("app").classList.remove("with-panel"); markScrollingCode(document); }); fitViewer();
@@ -9139,6 +9159,7 @@ $("panel-close").onclick = closePanel;
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && state.panel && !document.querySelector("dialog[open]")) closePanel(); });
 
 async function openThread(rootId, revealId = null) {
+  clearTimeout(summaryTimer);
   const root = state.byId.get(rootId), c = messageChannel(root);
   if (state.view === "threads" && c) {
     if (state.poll) state.poll.abort();
@@ -9146,7 +9167,7 @@ async function openThread(rootId, revealId = null) {
   }
   if (!c || !root) return;
   const navigation = channelNavigation;
-  state.panel = { type: "thread", root, agentExpanded: new Set(revealId ? [revealId] : []) }; state.thread = [];
+  state.panel = { type: "thread", root, summaries: [], agentExpanded: new Set(revealId ? [revealId] : []) }; state.thread = [];
   openPanel("thread", "Thread", c.kind === "dm" ? channelTitle(c) : "#" + c.name);
   $("panel-scroll").innerHTML = `<div class="empty">Loading…</div>`;
   mountComposer($("panel-composer"), { placeholder: "Reply…", replyTo: () => root.id });
@@ -9169,6 +9190,7 @@ async function openThread(rootId, revealId = null) {
   if (freshRoot?.subscription && version === subscriptionVersions.get(rootId) && read === subscriptionReads.get(rootId) && !subscriptionPending.has(rootId)) applySubscription(c.id, rootId, freshRoot.subscription);
   state.thread = page.messages.filter((m) => m.id !== rootId);
   renderThread(true);
+  refreshThreadSummaries(state.panel);
   markThreadSeen();
   if (state.view === "threads") pollLoop(c);
 }
@@ -9192,8 +9214,16 @@ function foldableAgentRun(run) {
 }
 function keepThreadPosition(box) {
   const bounds = box.getBoundingClientRect();
-  const first = [...box.querySelectorAll(".msg, .agent-fold")].find((el) => el.getBoundingClientRect().bottom > bounds.top + 1);
+  const first = [...box.querySelectorAll(".shared-summary, .msg, .agent-fold")].find((el) => el.getBoundingClientRect().bottom > bounds.top + 1);
   const fallback = keepAnchor(box);
+  if (first?.classList.contains("shared-summary")) {
+    const key = first.dataset.summaryCard, offset = first.getBoundingClientRect().top - bounds.top;
+    return () => {
+      const card = box.querySelector(`[data-summary-card="${CSS.escape(key)}"]`);
+      if (card) setScrollTopAuto(box, box.scrollTop + card.getBoundingClientRect().top - box.getBoundingClientRect().top - offset);
+      else fallback();
+    };
+  }
   if (!first?.classList.contains("agent-fold")) return fallback;
   const key = first.dataset.agentFoldRow, offset = first.getBoundingClientRect().top - bounds.top;
   return () => {
@@ -9222,9 +9252,11 @@ function renderThread(stickToBottom, force = false) {
   if (!force && !box.querySelector(".empty") && holdWhileScrolling("thread", () => state.panel && state.panel.type === "thread" && renderThread(stickToBottom))) return;
   if (force) held.delete("thread");
   const focused = box.contains(document.activeElement) && document.activeElement.dataset.agentFold;
+  const summaryFocus = box.contains(document.activeElement) && document.activeElement.dataset.summaryAction;
   const restore = stickToBottom ? null : keepThreadPosition(box);
   if (stickToBottom) clearJumpAnchor(box);
   box.innerHTML = "";
+  box.insertAdjacentHTML("beforeend", sharedSummaryHTML("thread"));
   renderList(box, [root], { inThread: true, noDays: true, rootId: root.id, deferHydrate: true });
   const n = state.thread.length;
   box.insertAdjacentHTML("beforeend", `<div class="thread-count label">${n ? n + (n === 1 ? " reply" : " replies") : "No replies yet"}</div>`);
@@ -9240,14 +9272,144 @@ function renderThread(stickToBottom, force = false) {
     renderList(box, [run[0]], { inThread: true, noDays: true, rootId: root.id, deferHydrate: true });
     const names = [...new Map(middle.map((m) => [m.sender.id, displayNameOf(m.sender)])).values()].join(", ");
     const action = `${open ? "Hide" : "Show"} ${middle.length} agent replies from ${names}`;
-    box.insertAdjacentHTML("beforeend", `<div class="agent-fold" data-agent-fold-row="${run[0].id}"><button type="button" data-agent-fold="${run[0].id}" aria-expanded="${!!open}" aria-label="${esc(action)}"><span aria-hidden="true">${open ? "▾" : "▸"}</span><span class="agent-fold-heading"><b>${middle.length} more agent replies</b><span class="agent-fold-names">${esc(names)}</span></span></button></div>`);
+    const key = `block:${middle[0].id}`;
+    box.insertAdjacentHTML("beforeend", `<div class="agent-fold" data-agent-fold-row="${run[0].id}"><div class="agent-fold-actions"><button class="agent-fold-toggle" type="button" data-agent-fold="${run[0].id}" aria-expanded="${!!open}" aria-label="${esc(action)}"><span aria-hidden="true">${open ? "▾" : "▸"}</span><span class="agent-fold-heading"><b>${middle.length} more agent replies</b><span class="agent-fold-names">${esc(names)}</span></span></button>${summaryButtonHTML(key)}</div>${sharedSummaryHTML(key, middle.map((m) => m.id))}</div>`);
     renderList(box, open ? run.slice(1) : [run[run.length - 1]], { inThread: true, noDays: true, rootId: root.id, deferHydrate: true });
   }
   box.querySelectorAll("[data-agent-fold]").forEach((button) => { button.onclick = () => toggleAgentFold(Number(button.dataset.agentFold)); });
   hydrateMessageList(box);
+  bindSummaryControls();
   if (stickToBottom) setScrollTopAuto(box, box.scrollHeight); else restore();
   if (focused) box.querySelector(`[data-agent-fold="${focused}"]`)?.focus({ preventScroll: true });
+  if (summaryFocus) box.querySelector(`[data-summary-action="${CSS.escape(summaryFocus)}"]`)?.focus({ preventScroll: true });
 }
+
+// Shared summaries are produced by the person's chosen agent, never by a browser model call.
+let summaryTimer = null;
+function summaryItems(key) { return (state.panel?.summaries || []).filter((s) => s.scope_key === key); }
+function summaryPending(key) { return summaryItems(key).find((s) => s.status === "pending"); }
+function summaryButtonHTML(key) {
+  if (state.me.identity_type !== "user" || !can("post")) return "";
+  const items = summaryItems(key), pending = summaryPending(key), ready = items.some((s) => s.status === "ready");
+  return `<button type="button" class="btn ghost small summary-action" data-summary-action="${key}" ${pending || state.panel?.summaryBusy ? "disabled" : ""}>${pending ? "Waiting…" : ready ? "Refresh" : "Summarize"}</button>`;
+}
+function sharedSummaryHTML(key, currentIds = null) {
+  const panel = state.panel, items = summaryItems(key), attempt = items[0], ready = items.find((s) => s.status === "ready");
+  const error = panel.summaryErrors?.get(key);
+  if (!attempt && !error) return "";
+  const title = key === "thread" ? "Thread summary" : "Block summary", pending = summaryPending(key);
+  let content = "", meta = "";
+  if (ready && !panel.hiddenSummaries?.has(key)) {
+    const covered = new Set(ready.source_ids), newer = currentIds ? currentIds.filter((id) => !covered.has(id)).length : ready.newer_count;
+    content = `<div class="body">${renderDocBody(ready.body)}</div>`;
+    meta = `${ready.source_ids.length} messages covered${newer ? ` · ${newer} newer` : ""} · by ${esc(nameOf(ready.agent))}${ready.model ? " · " + esc(ready.model) : ""} · requested by ${esc(nameOf(ready.requested_by))}`;
+  }
+  const labels = { pending: `Waiting for ${attempt ? nameOf(attempt.agent) : "agent"}…`, failed: attempt?.error || "Agent could not summarize. Try again.",
+    expired: "The agent did not return a result in time. Try again.", cancelled: "Request cancelled.", invalidated: "Source changed. Summarize again." };
+  const notice = error?.message || (pending ? labels.pending : attempt && attempt.status !== "ready" ? labels[attempt.status] : "");
+  const cancel = pending?.requested_by?.id === state.me.id ? `<button type="button" class="linkish" data-summary-cancel="${pending.id}">Cancel</button>` : "";
+  const hide = ready ? `<button type="button" class="linkish" data-summary-hide="${key}">${panel.hiddenSummaries?.has(key) ? "Show summary" : "Hide summary"}</button>` : "";
+  return `<section class="shared-summary" data-summary-card="${key}" aria-label="${title}"><div class="shared-summary-head"><b>${title}</b>${hide}</div>${content}
+    ${notice ? `<p class="small" role="status">${esc(notice)} ${cancel}${error?.settings ? ' <button class="linkish" data-summary-config>Personal settings</button>' : ""}</p>` : ""}
+    ${meta ? `<div class="small">${meta}</div>` : ""}</section>`;
+}
+async function refreshThreadSummaries(panel) {
+  if (state.panel !== panel || panel?.type !== "thread") return;
+  clearTimeout(summaryTimer);
+  if (document.hidden) return;
+  const user = state.me.id, read = panel.summaryRead = (panel.summaryRead || 0) + 1;
+  try {
+    const data = await api("GET", `/channels/${panel.root.channel_id}/threads/${panel.root.id}/summaries`);
+    if (state.panel !== panel || state.me.id !== user || panel.summaryRead !== read) return;
+    if (JSON.stringify(data.summaries) !== JSON.stringify(panel.summaries)) {
+      panel.summaries = data.summaries; panel.summaryDirty = true;
+    }
+    // Completing a background request must not replace an editor with an unsaved draft.
+    if (panel.summaryDirty && !$("panel-scroll").querySelector(".edit-box")) {
+      panel.summaryDirty = false; renderThread(false);
+    }
+  } catch (e) {
+    if (state.panel === panel && (e.status === 403 || e.status === 404)) { panel.summaries = []; renderThread(false, true); }
+  } finally {
+    if (state.panel === panel && state.me.id === user && panel.summaryRead === read && !document.hidden) {
+      clearTimeout(summaryTimer);
+      summaryTimer = setTimeout(() => refreshThreadSummaries(panel), panel.summaryDirty ? 1000 : panel.summaries?.some((s) => s.status === "pending") ? 2000 : 10000);
+    }
+  }
+}
+async function requestThreadSummary(key) {
+  const panel = state.panel, user = state.me.id;
+  if (panel?.type !== "thread" || panel.summaryBusy) return;
+  panel.summaryErrors ||= new Map();
+  if (!state.me.prefs?.summary_agent_id) {
+    panel.summaryErrors.set(key, { message: "Choose a summarizer in Personal settings first.", settings: true });
+    renderThread(false, true);
+    $("panel-scroll").querySelector(`[data-summary-card="${CSS.escape(key)}"]`)?.scrollIntoView({ block: "nearest" }); return;
+  }
+  let ids = null;
+  if (key !== "thread") {
+    const run = threadReplyGroups().find((r) => foldableAgentRun(r) && `block:${r[1].id}` === key);
+    if (!run) return;
+    ids = run.slice(1, -1).map((m) => m.id);
+  }
+  panel.summaryBusy = true; panel.summaryErrors.delete(key); panel.summaryRead = (panel.summaryRead || 0) + 1;
+  const body = { scope: ids ? "block" : "thread", ...(ids ? { message_ids: ids } : {}),
+    refresh: summaryItems(key).some((s) => s.status === "ready") };
+  panel.summaryKeys ||= new Map();
+  const fingerprint = JSON.stringify(body), previous = panel.summaryKeys.get(key);
+  const requestKey = previous?.fingerprint === fingerprint ? previous.id : crypto.randomUUID();
+  panel.summaryKeys.set(key, { fingerprint, id: requestKey });
+  renderThread(false, true);
+  try {
+    const item = await api("POST", `/channels/${panel.root.channel_id}/threads/${panel.root.id}/summaries`, {
+      headers: { "Idempotency-Key": requestKey }, body });
+    if (state.panel !== panel || state.me.id !== user) return;
+    panel.summaryKeys.delete(key);
+    panel.summaries = [item, ...(panel.summaries || []).filter((s) => s.id !== item.id)];
+    panel.hiddenSummaries?.delete(key);
+  } catch (e) {
+    if (state.panel === panel && state.me.id === user) panel.summaryErrors.set(key, {
+      message: e.message, settings: ["summary_agent_unset", "summary_agent_unavailable"].includes(e.code) });
+  }
+  finally {
+    panel.summaryBusy = false;
+    if (state.panel === panel && state.me.id === user) {
+      renderThread(false, true);
+      $("panel-scroll").querySelector(`[data-summary-card="${CSS.escape(key)}"]`)?.scrollIntoView({ block: "nearest" });
+      refreshThreadSummaries(panel);
+    }
+  }
+}
+function bindSummaryControls() {
+  const panel = state.panel, box = $("panel-scroll"), pending = summaryPending("thread");
+  $("panel-summarize").textContent = pending ? "Waiting…" : summaryItems("thread").some((s) => s.status === "ready") ? "Refresh thread" : "Summarize thread";
+  $("panel-summarize").disabled = !!pending || !!panel.summaryBusy;
+  box.querySelectorAll("[data-summary-action]").forEach((b) => b.onclick = () => requestThreadSummary(b.dataset.summaryAction));
+  box.querySelectorAll("[data-summary-config]").forEach((b) => b.onclick = () => openSettings("personal"));
+  box.querySelectorAll("[data-summary-hide]").forEach((b) => b.onclick = () => {
+    panel.hiddenSummaries ||= new Set();
+    const key = b.dataset.summaryHide;
+    if (panel.hiddenSummaries.has(key)) panel.hiddenSummaries.delete(key); else panel.hiddenSummaries.add(key);
+    renderThread(false, true);
+  });
+  box.querySelectorAll("[data-summary-cancel]").forEach((b) => b.onclick = async () => {
+    const key = b.closest("[data-summary-card]").dataset.summaryCard;
+    b.disabled = true;
+    try { await api("DELETE", `/summary-requests/${b.dataset.summaryCancel}`); }
+    catch (e) {
+      if (state.panel === panel) {
+        panel.summaryErrors ||= new Map(); panel.summaryErrors.set(key, { message: e.message, settings: false });
+        renderThread(false, true);
+      }
+    }
+    if (state.panel === panel) refreshThreadSummaries(panel);
+  });
+}
+$("panel-summarize").onclick = () => requestThreadSummary("thread");
+document.addEventListener("visibilitychange", () => {
+  clearTimeout(summaryTimer);
+  if (!document.hidden && state.panel?.type === "thread") refreshThreadSummaries(state.panel);
+});
 
 $("members-open").onclick = () => openMembers();
 
@@ -10456,6 +10618,39 @@ async function settingsPersonal() {
   renderTabColors();
   renderThemePrefs();
   syncNotify();
+  renderSummaryPrefs();
+}
+
+async function renderSummaryPrefs() {
+  const box = $("summary-preferences"), user = state.me.id, current = settingsCurrent("personal");
+  box.innerHTML = "";
+  if (state.me.identity_type !== "user") return;
+  box.innerHTML = '<h3>Summaries</h3><p class="small">Loading your agents…</p>';
+  try {
+    const data = await api("GET", "/summary-agents");
+    if (!current() || state.me.id !== user) return;
+    const prefs = state.me.prefs || {}, selected = prefs.summary_agent_id;
+    box.innerHTML = `<h3>Summaries</h3><p class="small">Choose an agent you run to summarize threads or folded replies. Results are shared with everyone who can read the source. Generation uses your agent’s existing quota.</p>
+      <label for="summary-agent">Agent</label><select id="summary-agent"><option value="">Choose an agent…</option>
+      ${selected && !data.agents.some((a) => a.id === selected) ? `<option value="${selected}" selected disabled>Selected agent is unavailable</option>` : ""}
+      ${data.agents.map((a) => `<option value="${a.id}" ${a.id === selected ? "selected" : ""}>${esc(nameOf(a))}</option>`).join("")}</select>
+      <label for="summary-prompt">Extra instructions (optional)</label><textarea id="summary-prompt" maxlength="2000" placeholder="Focus on decisions, human constraints and open questions. Link sources.">${esc(prefs.summary_prompt || "")}</textarea>
+      <p class="small">The agent must be running and able to read the source. Its own configuration controls the model. Summaries run only when a person clicks Summarize or Refresh.</p>
+      <button class="btn small" id="summary-save" type="button">Save</button> <span class="small" id="summary-save-status" role="status"></span>`;
+    $("summary-save").onclick = async () => {
+      const button = $("summary-save"), output = $("summary-save-status"), agent = $("summary-agent").value;
+      button.disabled = true; output.textContent = "Saving…";
+      try {
+        const saved = await api("PUT", "/me/prefs", { body: { summary_agent_id: agent ? Number(agent) : null, summary_prompt: $("summary-prompt").value } });
+        if (state.me.id !== user || !current()) return;
+        for (const key of ["summary_agent_id", "summary_prompt"]) {
+          if (key in saved) state.me.prefs[key] = saved[key]; else delete state.me.prefs[key];
+        }
+        output.textContent = "Saved";
+      } catch (e) { if (state.me.id === user && current()) output.textContent = e.message; }
+      finally { if (button.isConnected) button.disabled = false; }
+    };
+  } catch (e) { if (current() && state.me.id === user) box.innerHTML = `<h3>Summaries</h3><p class="err">${esc(e.message)}</p>`; }
 }
 
 async function settingsInvites() {

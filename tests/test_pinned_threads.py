@@ -80,6 +80,8 @@ def test_thread_pin_migration_keeps_existing_board(env):
     root = env.op.post(channel["id"], "Existing message")
     env.server.stop()
     with db.connect(env.data_dir / "board.db") as conn:
+        conn.execute("DROP TABLE summary_receipts")
+        conn.execute("DROP TABLE summary_requests")
         conn.execute("DROP TABLE personal_thread_pins")
         conn.execute("PRAGMA user_version=34")
         conn.commit()
@@ -89,6 +91,6 @@ def test_thread_pin_migration_keeps_existing_board(env):
     env.op.pin_thread(channel["id"], root["id"])
     assert env.op.pinned_threads()["messages"][0]["id"] == root["id"]
     with db.connect(env.data_dir / "board.db") as conn:
-        assert db.schema_version(conn) == 35
+        assert db.schema_version(conn) == db.SCHEMA_VERSION
         assert not conn.execute("PRAGMA foreign_key_check").fetchall()
-    assert list(env.data_dir.glob('board.db.pre-v35-*.bak'))
+    assert list(env.data_dir.glob(f'board.db.pre-v{db.SCHEMA_VERSION}-*.bak'))
