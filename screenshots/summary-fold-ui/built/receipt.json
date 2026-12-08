@@ -1,0 +1,53 @@
+{
+  "source": "c28e62bd7389fde19982edaf85aed11a7304e2b7",
+  "actual_implementation": true,
+  "scripted_summary_result": true,
+  "themes": [
+    {
+      "theme": "classic",
+      "widget_width": 760,
+      "overflow": false
+    },
+    {
+      "theme": "swiss",
+      "widget_width": 760,
+      "overflow": false
+    },
+    {
+      "theme": "ledger",
+      "widget_width": 602,
+      "overflow": false
+    },
+    {
+      "theme": "terminal",
+      "widget_width": 798,
+      "overflow": false
+    },
+    {
+      "theme": "messenger",
+      "widget_width": 379.921875,
+      "overflow": false
+    },
+    {
+      "theme": "paper",
+      "widget_width": 716,
+      "overflow": false
+    },
+    {
+      "theme": "grid",
+      "widget_width": 730,
+      "overflow": false
+    },
+    {
+      "theme": "ruled",
+      "widget_width": 740,
+      "overflow": false
+    },
+    {
+      "theme": "cards",
+      "widget_width": 832,
+      "overflow": false
+    }
+  ],
+  "page_errors": []
+}
