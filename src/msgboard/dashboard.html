@@ -122,7 +122,8 @@ body.tabs-hidden aside .brand .tabs-reveal { display: grid; margin-left: auto; }
 [data-theme="ruled"] #board-tabs button.on { background: none; box-shadow: inset 0 -3px 0 var(--accent); }
 [data-theme="ruled"] #board-tabs .count { background: var(--accent); color: var(--on-accent); }
 /* Cards: the sheets float on a grey ground; the boards are one grouped switcher card on it, like the message action bar */
-[data-theme="cards"] #board-tabs { height: 44px; padding: 8px 10px 0; background: var(--ground); border: 0; overflow: visible; gap: 0; }
+[data-theme="cards"] #board-tabs { height: 46px; padding: 8px 10px 4px; background: var(--ground); border: 0; overflow-x: auto; overflow-y: hidden; gap: 0; }
+[data-theme="cards"] #board-tabs button { flex: none; }
 [data-theme="cards"] #board-tabs button { border: 1px solid var(--line); border-left-width: 0; border-radius: 0; background: var(--card); color: var(--ink-2); padding: 0 12px; font-size: 12.5px; }
 [data-theme="cards"] #board-tabs button:first-child { border-left-width: 1px; border-radius: 4px 0 0 4px; }
 [data-theme="cards"] #board-tabs .add { border-radius: 0 4px 4px 0; }
@@ -4312,7 +4313,7 @@ const NO_NOTIFY = "This browser does not show notifications from web pages (most
 // which tab is in front, and on which channel: shared through localStorage, so a tab behind it stays quiet
 function noteFront() {
   const conversation = state.view === "chat" ? state.current : state.view === "tasks" && !tasksState.dmHidden && nearBottom($("tasks-dm-history")) ? tasksState.dmChannel : null;
-  const front = document.visibilityState === "visible" && document.hasFocus() && conversation;
+  const front = document.visibilityState === "visible" && document.hasFocus() && !activeBoard && conversation;   // not while another board's tab is shown
   if (front) store.set("notify-front", JSON.stringify({ channel: conversation.id, at: Date.now(), tab: tabId }));
   else if (frontIsMe) {   // only clear the note if it is still ours: another tab may have come to the front meanwhile
     try { if ((JSON.parse(store.get("notify-front") || "null") || {}).tab === tabId) store.del("notify-front"); } catch {}
@@ -4366,13 +4367,13 @@ async function notifyLoop() {
 }
 function notifyFor(m) {
   if (!["mention", "reply", "dm"].includes(m.reason) || m.history || m.sender.id === state.me.id) return;   // imported history is never news
-  const looking = document.visibilityState === "visible" && document.hasFocus() && state.view === "chat" && state.current && state.current.id === m.channel.id;
+  const looking = document.visibilityState === "visible" && document.hasFocus() && !activeBoard && state.view === "chat" && state.current && state.current.id === m.channel.id;
   if (looking || onScreenSomewhere(m.channel.id)) return;   // it is on screen already, in this tab or another
   const where = m.channel.kind === "dm" ? "direct message" : m.reason === "reply" ? `replied in #${m.channel.name}` : `in #${m.channel.name}`;
   const text = (m.body || "").replace(/\s+/g, " ").trim();
   try {
     const n = new Notification(`${nameOf(m.sender)} ${where}`, { body: text.length > 160 ? text.slice(0, 159) + "…" : text || "(attachment)", tag: "msgboard-" + m.id });
-    n.onclick = () => { window.focus(); n.close(); routeHash("#msg/" + m.id); };
+    n.onclick = () => { window.focus(); n.close(); if (activeBoard) showBoard(""); routeHash("#msg/" + m.id); };
   } catch { notifyOff(); $("notify-row").title = NO_NOTIFY; }   // some browsers only allow them from a service worker
 }
 
@@ -4561,13 +4562,30 @@ $("scheme-picks").addEventListener("click", (e) => {
 // its unread count up, and the host tells each frame whether it is the tab on screen (so a board hidden behind
 // another tab never marks anything as read) and whether the tabs are hidden. No tokens or message text cross.
 // Browsers don't let a framed page show notifications, so the host shows them, from the unread count alone.
-const EMBED_PARENT = (() => {   // set when this board is itself a tab inside another board
-  try { const o = new URLSearchParams(location.search).get("embed"); return o && window.parent !== window ? new URL(o).origin : null; }
-  catch { return null; }
+// Set when this board is itself a tab inside another board. The frame's session remembers it, because sign-out,
+// sign-in and the address bar updates drop ?embed= and the frame may reload without it.
+const EMBED_PARENT = (() => {
+  if (window.parent === window) return null;
+  let origin = null;
+  try { const o = new URLSearchParams(location.search).get("embed"); if (o) origin = new URL(o).origin; } catch {}
+  try { if (origin) sessionStorage.setItem("msgboard:embed", origin); else origin = sessionStorage.getItem("msgboard:embed"); } catch {}
+  return origin;
 })();
+// a framed board says it speaks this protocol before anything else, so the host knows it may load it hidden next time
+if (EMBED_PARENT) window.parent.postMessage({ type: "msgboard:hello", version: 1 }, EMBED_PARENT);
 let embedActive = !EMBED_PARENT;   // a framed board waits to be told it is on screen
 let activeBoard = "", ownUnread = 0, lastReported = -1;
-const boardFrames = new Map(), boardUnread = new Map();
+const boardFrames = new Map(), boardUnread = new Map(), boardHello = new Set();   // hello: this session
+// boards that once answered in a visible load: only these load hidden. An older board marks what it shows as read,
+// so it loads only when you open its tab, and the tab bar stays up while it is on screen.
+const knownBoards = () => { try { return new Set(JSON.parse(store.get("boards-known") || "[]")); } catch { return new Set(); } };
+function forgetBoard(origin) {
+  const k = knownBoards(); if (k.delete(origin)) store.set("boards-known", JSON.stringify([...k]));
+}
+function rememberBoard(origin) {
+  const k = knownBoards(); if (k.has(origin)) return;
+  k.add(origin); store.set("boards-known", JSON.stringify([...k].slice(-24)));
+}
 const boardOrigin = (url) => { try { return new URL(url).origin; } catch { return null; } };
 const boardList = () => (EMBED_PARENT ? [] : ((state.me && state.me.prefs && state.me.prefs.boards) || []))
   .filter((b) => boardOrigin(b.url) && boardOrigin(b.url) !== location.origin);
@@ -4597,21 +4615,34 @@ function renderBoardTabs() {
   const list = boardList();
   document.body.classList.toggle("with-tabs", list.length > 0);
   $("board-tabs").classList.toggle("hidden", !list.length);
-  const hidden = list.length > 0 && store.get("tabs-hidden") === "1";
+  // never hide the bar over a board that can't show the key to bring it back
+  const hidden = list.length > 0 && store.get("tabs-hidden") === "1" && (!activeBoard || boardHello.has(activeBoard));
   const listed = new Set(list.map((b) => boardOrigin(b.url)));
   for (const [o, f] of boardFrames) if (!listed.has(o)) { f.remove(); boardFrames.delete(o); boardUnread.delete(o); }   // removed boards
   if (!list.length) { paintTabsReveal(false); if (activeBoard) showBoard(""); $("board-frames").classList.add("hidden"); return; }
   if (activeBoard && !listed.has(activeBoard)) return showBoard("");
-  if (boardsPreload) for (const o of listed) ensureFrame(o);
+  if (boardsPreload) { const k = knownBoards(); for (const o of listed) if (k.has(o)) ensureFrame(o); }
   const badge = (n) => (n ? `<span class="count">${n > 99 ? "99+" : n}</span>` : "");
   paintTabsReveal(hidden);
   for (const [o, f] of boardFrames) f.contentWindow?.postMessage({ type: "msgboard:tabs", hidden }, o);
-  const tab = (origin, label, n, title) => `<button type="button" data-board="${esc(origin)}" class="${activeBoard === origin ? "on" : ""}" title="${esc(title)}" aria-label="${esc(label)}${n ? `, ${n} unread` : ""}">` +
-    `<span class="tab-name" aria-hidden="true">${esc(label)}</span>${badge(n)}</button>`;
-  $("board-tabs").innerHTML = `<button type="button" class="hide" data-tabs-hide aria-pressed="true" title="Hide the board tabs" aria-label="Hide the board tabs">${BOARDS_ICO}</button>` +
-    tab("", baseTitle, ownUnread, baseTitle) +
-    list.map((b) => { const o = boardOrigin(b.url); return tab(o, b.label, boardUnread.get(o) || 0, `${b.label} · ${b.url}`); }).join("") +
-    `<button type="button" class="add" data-board-add title="Add a board" aria-label="Add a board">+</button>`;
+  // the buttons are kept and updated in place: a refresh during a press or with keyboard focus must not replace them
+  const want = [{ key: "hide", cls: "hide", attrs: { "data-tabs-hide": "", title: "Hide the board tabs", "aria-label": "Hide the board tabs" }, html: BOARDS_ICO }];
+  const tab = (origin, label, n, title) => want.push({ key: "b:" + origin, cls: activeBoard === origin ? "on" : "",
+    attrs: { "data-board": origin, title, "aria-label": `${label}${n ? `, ${n} unread` : ""}` },
+    html: `<span class="tab-name" aria-hidden="true">${esc(label)}</span>${badge(n)}` });
+  tab("", baseTitle, ownUnread, baseTitle);
+  for (const b of list) { const o = boardOrigin(b.url); tab(o, b.label, boardUnread.get(o) || 0, `${b.label} · ${b.url}`); }
+  want.push({ key: "add", cls: "add", attrs: { "data-board-add": "", title: "Add a board", "aria-label": "Add a board" }, html: "+" });
+  const bar = $("board-tabs"), old = new Map([...bar.children].map((el) => [el.dataset.key, el]));
+  want.forEach((w, i) => {
+    let el = old.get(w.key); old.delete(w.key);
+    if (!el) { el = document.createElement("button"); el.type = "button"; el.dataset.key = w.key; }
+    if (el.className !== w.cls) el.className = w.cls;
+    for (const [k, v] of Object.entries(w.attrs)) if (el.getAttribute(k) !== v) el.setAttribute(k, v);
+    if (el._html !== w.html) { el.innerHTML = w.html; el._html = w.html; }
+    if (bar.children[i] !== el) bar.insertBefore(el, bar.children[i] || null);
+  });
+  for (const el of old.values()) el.remove();
 }
 function tellFrames() {
   for (const [o, f] of boardFrames) f.contentWindow?.postMessage({ type: "msgboard:active", active: o === activeBoard }, o);
@@ -4625,17 +4656,29 @@ function ensureFrame(origin) {
   const f = document.createElement("iframe"), u = new URL(b.url);
   u.searchParams.set("embed", location.origin);
   f.src = u.href; f.title = b.label; f.hidden = origin !== activeBoard; f.setAttribute("allow", "clipboard-write");
-  f.addEventListener("load", () => { tellFrames(); renderBoardTabs(); });
+  f.addEventListener("load", () => {
+    tellFrames(); renderBoardTabs();
+    // a known board that stopped answering (an older version deployed since) is forgotten and unloaded while hidden
+    setTimeout(() => { if (!boardHello.has(origin) && boardFrames.get(origin) === f && activeBoard !== origin) {
+      forgetBoard(origin); f.remove(); boardFrames.delete(origin); boardUnread.delete(origin); renderBoardTabs();
+    } }, 5000);
+  });
   boardFrames.set(origin, f); $("board-frames").appendChild(f);
   return true;
 }
 function showBoard(origin) {
   activeBoard = origin || "";
   if (activeBoard && !ensureFrame(activeBoard)) { activeBoard = ""; return showBoard(""); }
-  for (const [o, f] of boardFrames) f.hidden = o !== activeBoard;
+  const known = knownBoards();
+  for (const [o, f] of boardFrames) {
+    // a board that never answered can't be told it is hidden: unload it rather than let it read behind another tab
+    if (o !== activeBoard && !boardHello.has(o) && !known.has(o)) { f.remove(); boardFrames.delete(o); boardUnread.delete(o); continue; }
+    f.hidden = o !== activeBoard;
+  }
   document.body.classList.toggle("board-remote", !!activeBoard);
   $("board-frames").classList.toggle("hidden", !activeBoard);
   if (!EMBED_PARENT) embedActive = !activeBoard;   // the host's own board is hidden while another tab shows
+  noteFront();   // so other tabs don't stay quiet about a channel nobody can see
   if (!activeBoard) { markSeen(); markThreadSeen(); }
   tellFrames(); renderBoardTabs();
 }
@@ -4662,6 +4705,7 @@ window.addEventListener("message", (e) => {
     if (before !== undefined && d.count > before) notifyBoard(e.origin, d.count - before);
   }
   if (f && e.source === f.contentWindow && d.type === "msgboard:show-tabs") setTabsHidden(false);
+  if (f && e.source === f.contentWindow && d.type === "msgboard:hello") { boardHello.add(e.origin); rememberBoard(e.origin); renderBoardTabs(); }
 });
 function notifyBoard(origin, n) {
   if (!notifyWanted()) return;
