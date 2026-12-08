@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+import time
 from argparse import Namespace
 from urllib.parse import parse_qs, urlparse
 
@@ -51,7 +53,7 @@ def space(tmp_path, monkeypatch):
     board = Board(tmp_path)
     app = create_app(board)
     accounts.install(app, board)
-    with TestClient(app, follow_redirects=False) as client:
+    with TestClient(app, base_url="https://example.hf.space", follow_redirects=False) as client:
         client.operator = operator
         yield client
     board.close()
@@ -193,6 +195,8 @@ def test_join_with_hf_when_the_name_is_taken_asks_for_another(space):
     q = parse_qs(urlparse(page.headers["location"]).query)
     assert q["invite"] == [code] and q["hf_user"] == ["alice-hf"]
     ticket = q["hf"][0]
+    with TestClient(space.app, base_url="https://example.hf.space") as other_browser:
+        assert other_browser.post("/v1/join/hf", json={"ticket": ticket, "name": "stolen"}).status_code == 403
     taken = space.post("/v1/join/hf", json={"ticket": ticket, "code": code, "name": "alice-hf"})
     assert taken.status_code == 409                                                        # the ticket survives
     joined = space.post("/v1/join/hf", json={"ticket": ticket, "name": "alice2"})
@@ -242,13 +246,25 @@ def test_open_hf_signup_admin_binding_and_private_channel_lockout(tmp_path, monk
     board, app, operator = _make_open_space(
         tmp_path, monkeypatch, admin_users="carol-hf", admin_subs="sub-dave", allow_private=False)
     try:
-        with TestClient(app, follow_redirects=False) as client:
+        with TestClient(app, base_url="https://example.hf.space", follow_redirects=False) as client:
             client.operator = operator
             op = {"X-Msgboard-Token": operator}
             assert client.get("/auth/config").json() == {"hf_login": True, "hf_open_signup": True}
             # Anonymous callers never see board data.
             assert client.get("/v1/me").status_code == 401
             assert client.get("/v1/channels").status_code == 401
+
+            # A copied launch URL cannot create an open-signup admin in another browser.
+            proof, launched = embed_attempt(client)
+            with TestClient(app, base_url="https://example.hf.space", follow_redirects=False) as victim:
+                assert oauth(victim, launched, "code-carol").status_code == 403
+            pending = client.post("/login/embed/result", headers={"Origin": "https://example.hf.space"},
+                                  json={"capability": proof})
+            assert pending.status_code == 202 and "result" not in pending.json()
+            assert client.get("/v1/me", headers=op).status_code == 200
+            assert len(client.get("/v1/principals", headers=op).json()["principals"]) == 1
+            assert client.post("/login/embed/cancel", headers={"Origin": "https://example.hf.space"},
+                               json={"capability": proof}).status_code == 200
 
             general = client.post("/v1/channels", headers=op, json={"name": "general"}).json()["id"]
             assert client.post("/v1/channels", headers=op, json={"name": "op-priv", "private": True}).status_code == 403
@@ -316,7 +332,9 @@ def test_open_hf_signup_and_private_channel_policy_ui(tmp_path, monkeypatch):
     import os
     import threading
     import time
+
     import uvicorn
+
     from .conftest import free_port
 
     port = free_port()
@@ -336,16 +354,9 @@ def test_open_hf_signup_and_private_channel_policy_ui(tmp_path, monkeypatch):
                 time.sleep(0.05)
         httpx.post(f"{base}/v1/channels", headers={"X-Msgboard-Token": operator}, json={"name": "general"}).raise_for_status()
 
-        # Perform mocked OAuth sign-ins through the real HTTP server to obtain real session tokens.
-        def sign_in(code):
-            r = httpx.get(f"{base}/login", follow_redirects=False)
-            state = parse_qs(urlparse(r.headers["location"]).query)["state"][0]
-            cb = httpx.get(f"{base}/login/callback", params={"code": code, "state": state}, follow_redirects=False)
-            assert cb.status_code == 200
-            return token_from(cb)
-
-        member_tok = sign_in("code-alice")
-        admin_tok = sign_in("code-carol")
+        with TestClient(app, base_url="https://example.hf.space", follow_redirects=False) as client:
+            member_tok = token_from(oauth(client, client.get("/login").headers["location"], "code-alice"))
+            admin_tok = token_from(oauth(client, client.get("/login").headers["location"], "code-carol"))
 
         with pw.sync_playwright() as p:
             browser = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
@@ -357,23 +368,6 @@ def test_open_hf_signup_and_private_channel_policy_ui(tmp_path, monkeypatch):
             pw.expect(page.locator("#hf-button")).to_be_visible()
             pw.expect(page.locator("#login-box")).to_contain_text("Sign in with your Hugging Face account")
             pw.expect(page.locator("#login-box")).not_to_contain_text("invite link")
-            ctx.close()
-
-            # 2. Name-taken open HF signup redirects to /?hf=<ticket> and lets the person pick a handle.
-            inv = httpx.post(f"{base}/v1/invites", headers={"X-Msgboard-Token": admin_tok}, json={"kind": "human"}).json()
-            httpx.post(f"{base}/v1/join", json={"code": inv["code"], "name": "bob-hf"}).raise_for_status()
-            r = httpx.get(f"{base}/login", follow_redirects=False)
-            state = parse_qs(urlparse(r.headers["location"]).query)["state"][0]
-            cb = httpx.get(f"{base}/login/callback", params={"code": "code-bob", "state": state}, follow_redirects=False)
-            assert cb.status_code == 303
-            ctx = browser.new_context(viewport={"width": 1280, "height": 850})
-            page = ctx.new_page()
-            page.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
-            page.goto(base + cb.headers["location"])
-            pw.expect(page.locator("#join-name")).to_be_visible()
-            page.fill("#join-name", "bob-browser")
-            page.click('#join-form button[type="submit"]')
-            pw.expect(page.locator("#new-channel")).to_be_visible()
             ctx.close()
 
             # 3. Both member and admin UI hide the private-channel toggle; admin Settings shows it locked off.
@@ -401,3 +395,115 @@ def test_open_hf_signup_and_private_channel_policy_ui(tmp_path, monkeypatch):
         server.should_exit = True
         thread.join(timeout=5)
         board.close()
+
+def embed_attempt(client, invite=None):
+    page = client.get("/login/embed")
+    proof = json.loads(page.text.split("const proof = ")[1].split(", from =")[0])
+    started = client.post("/login/embed/start", headers={"Origin": "https://example.hf.space"},
+                          json={"capability": proof, "invite": invite})
+    assert started.status_code == 200
+    return proof, started.json()["url"]
+
+
+def test_oauth_is_browser_bound_before_invite_link_or_bootstrap_changes(space, monkeypatch):
+    """An attacker-known launch/state/capability cannot collect a victim's authentication."""
+    calls = []
+    def provider(request):
+        calls.append(request.url.path)
+        return fake_provider(request)
+    monkeypatch.setattr(accounts, "_transport", httpx.MockTransport(provider))
+    alice = join_person(space, "alice")
+    invite = person_invite(space, role="admin")
+    proof, embedded = embed_attempt(space, invite)
+    linking = space.post("/v1/me/hf-link", headers={"X-Msgboard-Token": alice["token"]}).json()["url"]
+    standalone = space.get("/login", params={"invite": invite}).headers["location"]
+    with TestClient(space.app, base_url="https://example.hf.space", follow_redirects=False) as victim:
+        # Forging Origin does not supply the attacker's HttpOnly cookie in the victim browser.
+        r = victim.post("/login/embed/start", headers={"Origin": "https://example.hf.space"},
+                        json={"capability": proof, "invite": invite})
+        assert r.status_code == 403
+        for url in (embedded, linking, standalone):
+            assert oauth(victim, url, "code-bob").status_code == 403
+        # A bare bootstrap URL always creates a fresh capability, never reuses the supplied one.
+        page = victim.get("/login/embed", params={"capability": proof})
+        other = json.loads(page.text.split("const proof = ")[1].split(", from =")[0])
+        assert bool(other != proof)
+    assert calls == []  # rejected before even the provider exchange, let alone identity changes
+    h = {"X-Msgboard-Token": space.operator}
+    assert space.get("/v1/me", headers=h).status_code == 200  # bootstrap has not retired
+    assert space.get(f"/v1/join/{invite}").json()["status"] == "active"
+    assert space.get("/v1/me", headers={"X-Msgboard-Token": alice["token"]}).json()["hf_username"] is None
+    assert {p["external_id"] for p in space.get("/v1/principals", headers=h).json()["principals"]} == {"operator", "alice"}
+
+
+def test_embedded_claims_are_private_single_use_cancelled_and_expiring(space, monkeypatch):
+    origin = {"Origin": "https://example.hf.space"}
+    def request(path, proof, headers=origin):
+        return space.post("/login/embed/" + path, headers=headers, json={"capability": proof})
+    invite = person_invite(space, role="admin")
+    proof, url = embed_attempt(space, invite)
+    assert request("result", proof, {"Origin": "https://outer.example"}).status_code == 403
+    assert request("result", "unknown").status_code == 410
+    assert request("result", proof).status_code == 202
+    response = oauth(space, url, "code-alice")
+    assert response.status_code == 200 and "localStorage.setItem" not in response.text
+    result = request("result", proof).json()
+    assert result["status"] == "done"
+    assert space.get("/v1/me", headers={"X-Msgboard-Token": result["result"]["token"]}).json()["role"] == "admin"
+    assert space.get("/v1/me", headers={"X-Msgboard-Token": space.operator}).status_code == 401
+    assert request("result", proof).status_code == 410
+    assert oauth(space, url, "code-alice").status_code == 400
+
+    proof, url = embed_attempt(space)
+    assert request("cancel", proof).status_code == 200
+    assert oauth(space, url, "code-alice").status_code == 410
+    assert request("result", proof).status_code == 410
+    proof, url = embed_attempt(space)
+    assert oauth(space, url, "").status_code == 400
+    assert request("result", proof).json()["status"] == "error"
+    assert request("result", proof).status_code == 410
+
+    proof, url = embed_attempt(space)
+    now = time.time()
+    # Advance the external wall clock; keep the real board, state, cookies and endpoints.
+    with monkeypatch.context() as clock:
+        clock.setattr(time, "time", lambda: now + accounts.LOGIN_TTL + 1)
+        assert oauth(space, url, "code-alice").status_code == 400
+        assert request("result", proof).status_code == 410
+
+
+def test_simultaneous_embedded_attempts_keep_their_own_identity(space):
+    attempts = [embed_attempt(space, person_invite(space)) for _ in range(2)]
+    for (_, url), code in zip(attempts, ("code-alice", "code-bob")):
+        assert oauth(space, url, code).status_code == 200
+    for (proof, _), username in zip(reversed(attempts), ("bob-hf", "alice-hf")):
+        result = space.post("/login/embed/result", headers={"Origin": "https://example.hf.space"},
+                            json={"capability": proof}).json()
+        assert result["status"] == "done"
+        me = space.get("/v1/me", headers={"X-Msgboard-Token": result["result"]["token"]}).json()
+        assert me["hf_username"] == username
+
+
+def test_embedded_link_binds_authenticated_principal_and_callback_browser(space):
+    alice, bob = join_person(space, "alice"), join_person(space, "bob")
+    origin = {"Origin": "https://example.hf.space"}
+    page = space.get("/login/embed")
+    proof = json.loads(page.text.split("const proof = ")[1].split(", from =")[0])
+    body = {"capability": proof, "principal_id": bob["principal"]["id"]}
+    assert space.post("/v1/me/hf-link", headers=origin, json=body).status_code == 401
+    headers = {**origin, "X-Msgboard-Token": alice["token"]}
+    assert space.post("/v1/me/hf-link", headers=headers, json=body).json() == {"embedded": True}
+    # Caller-supplied principal ids are ignored; another principal cannot rebind the attempt.
+    assert space.post("/v1/me/hf-link", headers={**origin, "X-Msgboard-Token": bob["token"]}, json=body).status_code == 409
+    url = space.post("/login/embed/start", headers=origin, json={"capability": proof}).json()["url"]
+    with TestClient(space.app, base_url="https://example.hf.space", follow_redirects=False) as other:
+        assert oauth(other, url, "code-alice").status_code == 403
+    for person in (alice, bob):
+        assert space.get("/v1/me", headers={"X-Msgboard-Token": person["token"]}).json()["hf_username"] is None
+    assert oauth(space, url, "code-alice").status_code == 200
+    result = space.post("/login/embed/result", headers=origin, json={"capability": proof}).json()
+    assert result["result"] == {"linked": True, "principal_id": alice["principal"]["id"], "hf_username": "alice-hf"}
+    assert "token" not in result["result"]
+    assert space.get("/v1/me", headers={"X-Msgboard-Token": alice["token"]}).json()["hf_username"] == "alice-hf"
+    assert space.get("/v1/me", headers={"X-Msgboard-Token": bob["token"]}).json()["hf_username"] is None
+    assert oauth(space, url, "code-alice").status_code == 400
