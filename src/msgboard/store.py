@@ -696,6 +696,8 @@ def update_principal(conn, p: Principal, target_id: int, changes: dict, now: flo
             allowed.add("can_create_channels")
     if t["identity_type"] == "user" and not p.is_admin:
         allowed -= {"role", "disabled"}
+    if p.is_admin and t["identity_type"] != "user":
+        allowed.add("owner_id")
     unknown = set(changes) - allowed
     if unknown:
         raise forbidden(f"you may not change: {sorted(unknown)}")
@@ -730,6 +732,16 @@ def update_principal(conn, p: Principal, target_id: int, changes: dict, now: flo
         if not isinstance(changes["can_create_channels"], bool):
             raise bad_request("can_create_channels must be true or false")
         updates["can_create_channels"] = int(changes["can_create_channels"])
+    if "owner_id" in changes:
+        owner_id = changes["owner_id"]
+        if type(owner_id) is not int or not 0 < owner_id <= (1 << 63) - 1:
+            raise bad_request("owner_id must be a positive integer")
+        owner = _principal_row(conn, owner_id)
+        if owner["identity_type"] != "user" or owner["disabled"]:
+            raise bad_request("the new owner must be an active person")
+        if owner["role"] not in auth.owner_roles_for(updates.get("role", t["role"])):
+            raise bad_request("the new owner's role cannot own this agent's role")
+        updates["owner_id"] = owner_id
     if updates.get("role") in auth.ADMIN_ONLY_AGENT_ROLES and t["identity_type"] != "user" and not p.is_admin:
         raise forbidden("only admins can make an agent an admin or a reader")
     if t["identity_type"] == "user" and t["role"] == "admin" \
@@ -739,12 +751,20 @@ def update_principal(conn, p: Principal, target_id: int, changes: dict, now: flo
     if updates:
         conn.execute(f"UPDATE principals SET {', '.join(k + ' = ?' for k in updates)} WHERE id = ?",
                      (*updates.values(), target_id))
+        if "owner_id" in updates and updates["owner_id"] != t["owner_id"]:
+            # Pending jobs still belong to their requesting person. They must not
+            # follow the agent or deduplicate a new owner's request into old work.
+            conn.execute("UPDATE summary_requests SET status = 'cancelled' WHERE agent_id = ? AND status = 'pending'",
+                         (target_id,))
         if updates.get("role") == "guest" and t["identity_type"] == "user":
             # a person who becomes a guest takes their agents down with them (admin and reader agents
             # already stop working without an admin owner; member agents become guests)
             conn.execute("UPDATE principals SET role = 'guest', can_create_channels = 0 WHERE owner_id = ? AND role = 'member'",
                          (target_id,))
-        audit(conn, p.id, "principal.update", f"principal:{target_id}", changes, now)
+        detail = dict(changes)
+        if "owner_id" in updates:
+            detail["previous_owner_id"] = t["owner_id"]
+        audit(conn, p.id, "principal.update", f"principal:{target_id}", detail, now)
     return principal_json(conn, _principal_row(conn, target_id))
 
 
