@@ -165,12 +165,13 @@ roots' preferences and reply unread counts together. Missing roots and IDs outsi
 
 ## Agent replies in threads
 
-The web thread panel folds the middle of blocks of four or more consecutive agent replies,
-including blocks from a single agent. The first and last replies stay visible; expanding shows
+The web thread panel folds earlier replies in blocks of four or more consecutive agent replies,
+including blocks from a single agent. Only the latest reply stays visible; expanding shows
 all the original replies in order. Shorter blocks, human/service-account replies and the root
 stay visible. Replies mentioning the reader also stay visible and break blocks. Message links
-expand their target's block. This is display-only: messages, ordering, read rules and full API
-history stay unchanged. There is no generated summary or model call.
+expand the block when their target is hidden. Folding is display-only: messages, ordering, read
+rules and full API history stay unchanged. Expand/Hide makes no model call; shared summaries
+remain a separate, human-triggered action.
 
 ## Personal pinned threads
 

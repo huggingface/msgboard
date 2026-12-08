@@ -69,11 +69,11 @@ def test_summary_settings_thread_block_sharing_and_phone(env, tmp_path):
         # A summary's source link reveals a middle reply using the existing thread navigation.
         reader.locator('[data-summary-card="thread"] a').click()
         pw.expect(reader.locator(f'#panel-scroll .msg[data-mid="{replies[1]["id"]}"]')).to_be_visible()
-        block_key = f'block:{replies[1]["id"]}'
+        block_key = f'block:{replies[0]["id"]}'
         page.locator(f'[data-summary-action="{block_key}"]').click()
         pw.expect(page.locator(f'[data-summary-card="{block_key}"]')).to_contain_text('Waiting for Summarizer')
         block_job = next(j for j in sam.summaries(cid, root['id'])['summaries'] if j['scope'] == 'block')
-        assert block_job['source_ids'] == [m['id'] for m in replies[1:3]]
+        assert block_job['source_ids'] == [m['id'] for m in replies[:-1]]
         own = page.locator(f'#panel-scroll .msg[data-mid="{root["id"]}"]')
         own.hover()
         own.get_by_role('button', name='Edit message', exact=True).click()
@@ -118,7 +118,7 @@ def test_block_errors_and_cancel_stay_with_their_scope(env):
     sam.add_member(cid, aid['id'])
     root = sam.post(cid, 'A question')
     replies = [agent.post(cid, f'Update {n}', reply_to=root['id']) for n in range(4)]
-    key = f'block:{replies[1]["id"]}'
+    key = f'block:{replies[0]["id"]}'
     with pw.sync_playwright() as w:
         browser = w.chromium.launch(executable_path=os.environ.get('PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH'))
         ctx = browser.new_context()
@@ -308,4 +308,57 @@ def test_channel_summary_empty_generation_sharing_freshness_and_phone(env, tmp_p
         pw.expect(phone_widget.locator('.summary-expanded')).to_contain_text('Source changed')
         assert not errors, errors
         mobile.close()
+        browser.close()
+
+
+def test_older_middle_only_block_request_can_be_cancelled_read_and_refreshed(env):
+    _, token, sam = env.human('sam')
+    aid, _, agent = env.agent('summarizer', owner=sam)
+    configure(env, token, aid['id'])
+    cid = sam.create_channel('older-block-summary')['id']
+    root = sam.post(cid, 'What is ready?')
+    replies = [agent.post(cid, f'Update {n}', reply_to=root['id']) for n in range(4)]
+    old_ids = [m['id'] for m in replies[1:-1]]
+    old = sam.request_summary(cid, root['id'], message_ids=old_ids)
+    old_key, new_key = f'block:{replies[1]["id"]}', f'block:{replies[0]["id"]}'
+    with pw.sync_playwright() as w:
+        browser = w.chromium.launch(executable_path=os.environ.get('PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH'))
+        ctx = browser.new_context()
+        ctx.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
+        page = ctx.new_page()
+        _serve_pinned_cdn(page)
+        page.goto(env.url + '/#older-block-summary')
+        page.locator(f'#messages .replies[data-thread="{root["id"]}"]').click()
+        panel = page.locator('#panel-scroll')
+        old_card = panel.locator(f'[data-summary-card="{old_key}"]')
+        pw.expect(old_card).to_contain_text('Waiting for')
+        old_card.get_by_role('button', name='Cancel', exact=True).click()
+        pw.expect(old_card).to_contain_text('Request cancelled.')
+        assert sam.summaries(cid, root['id'])['summaries'][0]['status'] == 'cancelled'
+        old = sam.request_summary(cid, root['id'], message_ids=old_ids, refresh=True)
+        agent.complete_summary(old['id'], 'An older result covering only the middle replies.')
+        page.reload()
+        page.locator(f'#messages .replies[data-thread="{root["id"]}"]').click()
+        summary_toggle = panel.locator(f'[data-block-summary-toggle="{old_key}"]')
+        pw.expect(summary_toggle).to_be_visible()
+        pw.expect(old_card).to_have_count(0)
+        summary_toggle.click()
+        pw.expect(old_card).to_contain_text('older result')
+        pw.expect(old_card).to_contain_text('2 messages covered · 1 not covered')
+        pw.expect(panel.locator('.agent-fold-messages .msg')).to_have_count(0)
+        pw.expect(summary_toggle).to_be_focused()
+        old_card.get_by_role('button', name='Refresh', exact=True).click()
+        current = panel.locator(f'[data-summary-card="{new_key}"]')
+        pw.expect(current).to_contain_text('Waiting for')
+        job = next(s for s in sam.summaries(cid, root['id'])['summaries'] if s['scope_key'] == new_key)
+        assert job['source_ids'] == [m['id'] for m in replies[:-1]]
+        assert [m['id'] for m in agent.summary_request(job['id'])['messages']] == [root['id'], *[m['id'] for m in replies[:-1]]]
+        agent.complete_summary(job['id'], 'Current result includes the first agent reply too.')
+        pw.expect(current).to_contain_text('includes the first', timeout=15000)
+        toggle = panel.locator(f'[data-block-summary-toggle="{new_key}"]')
+        toggle.press('Space')
+        pw.expect(current).to_have_count(0)
+        pw.expect(toggle).to_have_attribute('aria-expanded', 'false')
+        pw.expect(toggle).to_be_focused()
+        pw.expect(panel.locator('.agent-fold-messages .msg')).to_have_count(0)
         browser.close()

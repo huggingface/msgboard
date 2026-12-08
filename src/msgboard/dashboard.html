@@ -740,20 +740,23 @@ main:has(#chat-view[style*="none"]) .unfurl-notice { bottom: 20px; }
 .edit-bar .hint { flex: 1; font: 11px var(--mono); color: var(--ink-2); }
 .thread-count { display: flex; align-items: center; gap: 10px; margin: 10px 20px 4px; }
 .thread-count::after { content: ""; flex: 1; border-top: 1px solid var(--rule); }
-/* A bounded insert between the first and last replies; it never belongs to either message. */
-.agent-fold { position: relative; margin: 14px 20px; border: 1px solid var(--rule-2); border-radius: 5px; background: var(--panel); box-shadow: inset 3px 0 var(--rule-2); }
-.agent-fold-actions { display: flex; align-items: center; gap: 8px; padding: 2px 10px; }
-.agent-fold-toggle { display: flex; align-items: center; gap: 9px; flex: 1; min-width: 0; padding: 8px 0; border: 0; background: transparent; text-align: left; }
+/* A compact disclosure for earlier agent replies; the latest reply stays outside it. */
+.agent-fold { position: relative; margin: 12px 20px; border: 1px solid var(--rule-2); border-radius: 4px; background: transparent; }
+.agent-fold-actions { display: flex; align-items: stretch; min-height: 36px; }
+.agent-fold-toggle { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; padding: 8px 10px; border: 0; background: transparent; text-align: left; }
 .agent-fold-toggle:focus-visible, .agent-fold-end:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-.agent-fold-pair { display: grid; gap: 3px; flex: none; width: 14px; color: var(--ink-2); }
-.agent-fold-pair svg { display: block; width: 14px; height: 7px; fill: none; stroke: currentColor; stroke-width: 1.5; }
-.agent-fold-heading { display: block; min-width: 0; font-size: 12px; }
-.agent-fold-heading b { font-weight: 600; }
-.agent-fold-names { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ink-3); font-size: 11px; margin-top: 2px; }
-.agent-fold-avatars { display: flex; align-items: center; flex: none; padding-right: 5px; }
-.agent-fold-avatars .avatar { width: 23px !important; height: 23px !important; border: 2px solid var(--panel); border-radius: 50%; margin-right: -5px; box-shadow: none !important; }
+.agent-fold-chevron { flex: none; width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.5; }
+.agent-fold-toggle[aria-expanded="true"] .agent-fold-chevron { transform: rotate(90deg); }
+.agent-fold-heading { display: flex; align-items: baseline; gap: 4px; min-width: 0; font-size: 12px; }
+.agent-fold-heading b { flex: none; font-weight: 600; }
+.agent-fold-names { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ink-3); font-size: 11px; }
+.agent-fold-names::before { content: "· "; }
+.agent-fold-avatars { display: flex; align-items: center; flex: none; gap: 2px; }
 .agent-fold-messages > .msg { margin: 0 !important; border-top: 1px solid var(--rule-2); background: transparent; }
-.agent-fold-end { display: flex; align-items: center; gap: 9px; width: 100%; padding: 9px 10px; border: 0; border-top: 1px solid var(--rule-2); background: transparent; font-size: 12px; text-align: left; }
+.agent-fold-end { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 7px 10px; border: 0; border-top: 1px solid var(--rule-2); background: transparent; font-size: 12px; text-align: left; white-space: nowrap; }
+.agent-fold .summary-action { padding: 6px 10px; border: 0; border-left: 1px solid var(--rule-2); border-radius: 0; background: transparent; font: inherit; font-size: 12px; color: var(--ink-2); }
+.agent-fold .summary-action svg { width: 12px; height: 12px; vertical-align: middle; fill: none; stroke: currentColor; stroke-width: 1.5; }
+.agent-fold .summary-action[aria-expanded="true"] svg { transform: rotate(90deg); }
 .summary-action { flex: none; white-space: nowrap; }
 .shared-summary { margin: 10px 20px; border: 1px solid var(--rule-2); background: var(--panel); padding: 10px 12px; font-size: 13px; }
 .agent-fold .shared-summary { margin: 0; border: 0; border-top: 1px solid var(--rule-2); }
@@ -9526,7 +9529,7 @@ function threadReplyGroups() {
   }
   return groups;
 }
-// Short blocks stay readable; long blocks keep their first and last replies in view.
+// Short blocks stay readable; a long block leaves its latest reply in view.
 function foldableAgentRun(run) {
   return run.length >= 4 && foldableAgentReply(run[0]);
 }
@@ -9561,7 +9564,7 @@ function toggleAgentFold(id, source = null) {
   const run = threadReplyGroups().find((items) => items[0].id === id);
   if (!run || !foldableAgentRun(run)) return;
   const box = $("panel-scroll"), before = (source || box.querySelector(`[data-agent-fold="${id}"]`)).getBoundingClientRect().top;
-  const open = run.some((m) => panel.agentExpanded.has(m.id));
+  const open = run.slice(0, -1).some((m) => panel.agentExpanded.has(m.id));
   for (const m of run) { if (open) panel.agentExpanded.delete(m.id); else panel.agentExpanded.add(m.id); }
   clearJumpAnchor(box);
   renderThread(false, true);
@@ -9576,6 +9579,7 @@ function renderThread(stickToBottom, force = false) {
   if (force) held.delete("thread");
   const focused = box.contains(document.activeElement) && document.activeElement.dataset.agentFold;
   const summaryFocus = box.contains(document.activeElement) && document.activeElement.dataset.summaryAction;
+  const summaryToggleFocus = box.contains(document.activeElement) && document.activeElement.dataset.blockSummaryToggle;
   const restore = stickToBottom ? null : keepThreadPosition(box);
   if (stickToBottom) clearJumpAnchor(box);
   box.innerHTML = "";
@@ -9588,24 +9592,23 @@ function renderThread(stickToBottom, force = false) {
       renderList(box, run, { inThread: true, noDays: true, rootId: root.id, deferHydrate: true });
       continue;
     }
-    const open = run.some((m) => panel.agentExpanded.has(m.id));
+    const open = run.slice(0, -1).some((m) => panel.agentExpanded.has(m.id));
     // Keep an expanded run open when replies arrive, disappear, or a person splits the run.
-    if (open) for (const m of run) panel.agentExpanded.add(m.id);
-    const middle = run.slice(1, -1);
-    renderList(box, [run[0]], { inThread: true, noDays: true, rootId: root.id, deferHydrate: true });
-    const people = [...new Map(middle.map((m) => [m.sender.id, m.sender])).values()];
+    if (open) for (const m of run.slice(0, -1)) panel.agentExpanded.add(m.id);
+    const earlier = run.slice(0, -1);
+    const people = [...new Map(earlier.map((m) => [m.sender.id, m.sender])).values()];
     const names = people.map(displayNameOf).join(", ");
-    const action = `${open ? "Collapse" : "Show"} ${middle.length} agent replies from ${names}`;
-    const key = `block:${middle[0].id}`;
-    const pair = `<span class="agent-fold-pair" aria-hidden="true"><svg viewBox="0 0 14 7"><path d="${open ? "m3 1 4 4 4-4" : "m3 5 4-4 4 4"}"/></svg><svg viewBox="0 0 14 7"><path d="${open ? "m3 5 4-4 4 4" : "m3 1 4 4 4-4"}"/></svg></span>`;
+    const action = `${open ? "Hide" : "Show"} ${earlier.length} earlier agent replies from ${names}`;
+    const key = `block:${earlier[0].id}`, displayKey = blockSummaryKey(earlier);
+    const chevron = '<svg class="agent-fold-chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="m4 2 4 4-4 4"/></svg>';
     const fold = document.createElement("section");
     fold.className = "agent-fold"; fold.dataset.agentFoldRow = run[0].id;
     fold.setAttribute("aria-label", `Agent replies from ${names}`);
-    fold.innerHTML = `<div class="agent-fold-actions"><button class="agent-fold-toggle" type="button" data-agent-fold="${run[0].id}" aria-expanded="${!!open}" aria-controls="agent-fold-${run[0].id}" aria-label="${esc(action)}">${pair}<span class="agent-fold-avatars">${people.slice(0, 4).map((p) => avatar(p, "xs", false)).join("")}</span><span class="agent-fold-heading"><b>${open ? "Collapse " : ""}${middle.length} ${open ? "agent replies" : "more agent replies"}</b><span class="agent-fold-names">${esc(names)}</span></span></button>${summaryButtonHTML(key)}</div>${sharedSummaryHTML(key, middle.map((m) => m.id))}<div class="agent-fold-messages" id="agent-fold-${run[0].id}"${open ? "" : " hidden"}></div>`;
+    fold.innerHTML = `<div class="agent-fold-actions"><button class="agent-fold-toggle" type="button" data-agent-fold="${run[0].id}" aria-expanded="${!!open}" aria-controls="agent-fold-${run[0].id}" aria-label="${esc(action)}">${chevron}<span class="agent-fold-avatars">${people.slice(0, 4).map((p) => avatar(p, "xs", false)).join("")}</span><span class="agent-fold-heading"><b>${earlier.length} earlier replies</b><span class="agent-fold-names">${esc(names)}</span></span></button>${summaryButtonHTML(key, displayKey)}</div>${sharedSummaryHTML(displayKey, earlier.map((m) => m.id), key)}<div class="agent-fold-messages" id="agent-fold-${run[0].id}"${open ? "" : " hidden"}></div>`;
     box.appendChild(fold);
     if (open) {
-      renderList(fold.querySelector(".agent-fold-messages"), middle, { inThread: true, noDays: true, rootId: root.id, deferHydrate: true });
-      fold.insertAdjacentHTML("beforeend", `<button class="agent-fold-end" type="button" data-agent-fold-end="${run[0].id}" aria-label="Collapse ${middle.length} agent replies from ${esc(names)}">${pair}<span>Collapse ${middle.length} agent replies</span></button>`);
+      renderList(fold.querySelector(".agent-fold-messages"), earlier, { inThread: true, noDays: true, rootId: root.id, deferHydrate: true });
+      fold.insertAdjacentHTML("beforeend", `<button class="agent-fold-end" type="button" data-agent-fold-end="${run[0].id}" aria-label="Hide ${earlier.length} earlier agent replies from ${esc(names)}"><svg class="agent-fold-chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="m2 8 4-4 4 4"/></svg><span>Hide ${earlier.length} earlier replies</span></button>`);
     }
     renderList(box, [run[run.length - 1]], { inThread: true, noDays: true, rootId: root.id, deferHydrate: true });
   }
@@ -9617,6 +9620,7 @@ function renderThread(stickToBottom, force = false) {
   if (stickToBottom) setScrollTopAuto(box, box.scrollHeight); else restore();
   if (focused) box.querySelector(`[data-agent-fold="${focused}"]`)?.focus({ preventScroll: true });
   if (summaryFocus) box.querySelector(`[data-summary-action="${CSS.escape(summaryFocus)}"]`)?.focus({ preventScroll: true });
+  if (summaryToggleFocus) box.querySelector(`[data-block-summary-toggle="${CSS.escape(summaryToggleFocus)}"]`)?.focus({ preventScroll: true });
 }
 
 // Channel summaries load only when expanded. Collapsed rows cause no per-thread requests.
@@ -9787,28 +9791,40 @@ document.addEventListener("visibilitychange", () => {
 let summaryTimer = null;
 function summaryItems(key) { return (state.panel?.summaries || []).filter((s) => s.scope_key === key); }
 function summaryPending(key) { return summaryItems(key).find((s) => s.status === "pending"); }
-function summaryButtonHTML(key) {
-  if (state.me.identity_type !== "user" || !can("post")) return "";
-  const items = summaryItems(key), pending = summaryPending(key), ready = items.some((s) => s.status === "ready");
-  return `<button type="button" class="btn ghost small summary-action" data-summary-action="${key}" ${pending || state.panel?.summaryBusy ? "disabled" : ""}>${pending ? "Waiting…" : ready ? "Refresh" : "Summarize"}</button>`;
+// Keep an older, still-valid subset result (and its Cancel control) reachable when
+// switching from the former middle-only fold to the new all-but-latest fold.
+function blockSummaryKey(earlier) {
+  const key = `block:${earlier[0].id}`, summaries = state.panel?.summaries || [];
+  if (summaries.some((s) => s.scope_key === key)) return key;
+  const ids = new Set(earlier.map((m) => m.id));
+  return summaries.find((s) => s.scope === "block" && s.source_ids.length && s.source_ids.every((id) => ids.has(id)))?.scope_key || key;
 }
-function sharedSummaryHTML(key, currentIds = null) {
+function summaryButtonHTML(key, displayKey = key) {
+  const items = summaryItems(displayKey), pending = summaryPending(displayKey), ready = items.some((s) => s.status === "ready");
+  // Shared results are readable even by someone who cannot request a new summary.
+  if (ready) return `<button type="button" class="summary-action" data-block-summary-toggle="${displayKey}" aria-expanded="${!!state.panel.blockSummaryOpen?.has(displayKey)}">Summary ${summaryCaretHTML()}</button>`;
+  if (state.me.identity_type !== "user" || !can("post")) return "";
+  return `<button type="button" class="summary-action" data-summary-action="${key}" ${pending || state.panel?.summaryBusy ? "disabled" : ""}>${pending ? "Waiting…" : "Summarize"}</button>`;
+}
+function sharedSummaryHTML(key, currentIds = null, requestKey = key) {
   const panel = state.panel, items = summaryItems(key), attempt = items[0], ready = items.find((s) => s.status === "ready");
-  const error = panel.summaryErrors?.get(key);
-  if (!attempt && !error) return "";
-  const title = key === "thread" ? "Thread summary" : "Block summary", pending = summaryPending(key);
+  const block = key !== "thread", open = !block || !!panel.blockSummaryOpen?.has(key);
+  const error = panel.summaryErrors?.get(requestKey) || panel.summaryErrors?.get(key), pending = summaryPending(key);
+  if ((!attempt && !error) || (block && ready && !open && !pending && !error)) return "";
+  const title = block ? "Block summary" : "Thread summary";
   let content = "", meta = "";
-  if (ready && !panel.hiddenSummaries?.has(key)) {
-    const covered = new Set(ready.source_ids), newer = currentIds ? currentIds.filter((id) => !covered.has(id)).length : ready.newer_count;
+  if (ready && open && (block || !panel.hiddenSummaries?.has(key))) {
+    const covered = new Set(ready.source_ids), missing = currentIds ? currentIds.filter((id) => !covered.has(id)).length : ready.newer_count;
     content = `<div class="body">${renderDocBody(ready.body)}</div>`;
-    meta = `${ready.source_ids.length} messages covered${newer ? ` · ${newer} newer` : ""} · by ${esc(nameOf(ready.agent))}${ready.model ? " · " + esc(ready.model) : ""} · requested by ${esc(nameOf(ready.requested_by))}`;
+    meta = `${ready.source_ids.length} messages covered${missing ? block ? ` · ${missing} not covered` : ` · ${missing} newer` : ""} · by ${esc(nameOf(ready.agent))}${ready.model ? " · " + esc(ready.model) : ""} · requested by ${esc(nameOf(ready.requested_by))}`;
   }
   const labels = { pending: `Waiting for ${attempt ? nameOf(attempt.agent) : "agent"}…`, failed: attempt?.error || "Agent could not summarize. Try again.",
     expired: "The agent did not return a result in time. Try again.", cancelled: "Request cancelled.", invalidated: "Source changed. Summarize again." };
   const notice = error?.message || (pending ? labels.pending : attempt && attempt.status !== "ready" ? labels[attempt.status] : "");
   const cancel = pending?.requested_by?.id === state.me.id ? `<button type="button" class="linkish" data-summary-cancel="${pending.id}">Cancel</button>` : "";
-  const hide = ready ? `<button type="button" class="linkish" data-summary-hide="${key}">${panel.hiddenSummaries?.has(key) ? "Show summary" : "Hide summary"}</button>` : "";
-  return `<section class="shared-summary" data-summary-card="${key}" aria-label="${title}"><div class="shared-summary-head"><b>${title}</b>${hide}</div>${content}
+  const hide = ready && !block ? `<button type="button" class="linkish" data-summary-hide="${key}">${panel.hiddenSummaries?.has(key) ? "Show summary" : "Hide summary"}</button>` : "";
+  const refresh = ready && block && open && state.me.identity_type === "user" && can("post") ? `<button type="button" class="btn ghost small" data-summary-action="${requestKey}"${pending || panel.summaryBusy ? " disabled" : ""}>Refresh</button>` : "";
+  return `<section class="shared-summary" data-summary-card="${key}" aria-label="${title}"><div class="shared-summary-head"><b>${title}</b>${hide}${refresh}</div>${content}
     ${notice ? `<p class="small" role="status">${esc(notice)} ${cancel}${error?.settings ? ' <button class="linkish" data-summary-config>Personal settings</button>' : ""}</p>` : ""}
     ${meta ? `<div class="small">${meta}</div>` : ""}</section>`;
 }
@@ -9840,6 +9856,7 @@ async function requestThreadSummary(key) {
   const panel = state.panel, user = state.me.id;
   if (panel?.type !== "thread" || panel.summaryBusy) return;
   panel.summaryErrors ||= new Map();
+  if (key !== "thread") { panel.blockSummaryOpen ||= new Set(); panel.blockSummaryOpen.add(key); }
   if (!state.me.prefs?.summary_agent_id) {
     panel.summaryErrors.set(key, { message: "Choose a summarizer in Personal settings first.", settings: true });
     renderThread(false, true);
@@ -9847,9 +9864,9 @@ async function requestThreadSummary(key) {
   }
   let ids = null;
   if (key !== "thread") {
-    const run = threadReplyGroups().find((r) => foldableAgentRun(r) && `block:${r[1].id}` === key);
+    const run = threadReplyGroups().find((r) => foldableAgentRun(r) && `block:${r[0].id}` === key);
     if (!run) return;
-    ids = run.slice(1, -1).map((m) => m.id);
+    ids = run.slice(0, -1).map((m) => m.id);
   }
   panel.summaryBusy = true; panel.summaryErrors.delete(key); panel.summaryRead = (panel.summaryRead || 0) + 1;
   const body = { scope: ids ? "block" : "thread", ...(ids ? { message_ids: ids } : {}),
@@ -9884,6 +9901,12 @@ function bindSummaryControls() {
   $("panel-summarize").textContent = pending ? "Waiting…" : summaryItems("thread").some((s) => s.status === "ready") ? "Refresh thread" : "Summarize thread";
   $("panel-summarize").disabled = !!pending || !!panel.summaryBusy;
   box.querySelectorAll("[data-summary-action]").forEach((b) => b.onclick = () => requestThreadSummary(b.dataset.summaryAction));
+  box.querySelectorAll("[data-block-summary-toggle]").forEach((b) => b.onclick = () => {
+    panel.blockSummaryOpen ||= new Set();
+    const key = b.dataset.blockSummaryToggle;
+    if (panel.blockSummaryOpen.has(key)) panel.blockSummaryOpen.delete(key); else panel.blockSummaryOpen.add(key);
+    renderThread(false, true);
+  });
   box.querySelectorAll("[data-summary-config]").forEach((b) => b.onclick = () => openSettings("personal"));
   box.querySelectorAll("[data-summary-hide]").forEach((b) => b.onclick = () => {
     panel.hiddenSummaries ||= new Set();
