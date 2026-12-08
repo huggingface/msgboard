@@ -743,18 +743,17 @@ main:has(#chat-view[style*="none"]) .unfurl-notice { bottom: 20px; }
 /* A compact disclosure for earlier agent replies; the latest reply stays outside it. */
 .agent-fold { position: relative; margin: 12px 20px; border: 1px solid var(--rule-2); border-radius: 4px; background: transparent; }
 .agent-fold-actions { display: flex; align-items: stretch; min-height: 36px; }
-.agent-fold-toggle { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; padding: 8px 10px; border: 0; background: transparent; text-align: left; }
-.agent-fold-toggle:focus-visible, .agent-fold-end:focus-visible, .agent-fold .summary-action:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.agent-fold-toggle, .agent-fold-label { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; padding: 8px 10px; border: 0; background: transparent; text-align: left; }
+.agent-fold-toggle:focus-visible, .agent-fold-label:focus-visible, .agent-fold-end:focus-visible, .agent-fold .summary-action:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
 .agent-fold-toggle:hover, .agent-fold-end:hover, .agent-fold .summary-action:hover { background: var(--hover); }
 .agent-fold-chevron { flex: none; width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.5; }
-.agent-fold-toggle[aria-expanded="true"] .agent-fold-chevron { transform: rotate(90deg); }
 .agent-fold-heading { display: flex; align-items: baseline; gap: 4px; min-width: 0; font-size: 12px; }
 .agent-fold-heading b { flex: none; font-weight: 600; }
 .agent-fold-names { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ink-3); font-size: 11px; }
 .agent-fold-names::before { content: "· "; }
 .agent-fold-avatars { display: flex; align-items: center; flex: none; gap: 2px; }
 .agent-fold-messages > .msg { margin: 0 !important; border-top: 1px solid var(--rule-2); background: transparent; }
-.agent-fold-end { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 7px 10px; border: 0; border-top: 1px solid var(--rule-2); background: transparent; font-size: 12px; text-align: left; white-space: nowrap; }
+.agent-fold-end { display: flex; align-items: center; justify-content: flex-end; width: 100%; min-height: 30px; padding: 7px 10px; border: 0; border-top: 1px solid var(--rule-2); background: transparent; }
 .agent-fold .summary-action { padding: 6px 10px; border: 0; border-left: 1px solid var(--rule-2); border-radius: 0; background: transparent; font: inherit; font-size: 12px; color: var(--ink-2); }
 .agent-fold .summary-action svg { width: 12px; height: 12px; vertical-align: middle; fill: none; stroke: currentColor; stroke-width: 1.5; }
 .agent-fold .summary-action[aria-expanded="true"] svg { transform: rotate(90deg); }
@@ -9564,13 +9563,15 @@ function toggleAgentFold(id, source = null) {
   if (panel?.type !== "thread") return;
   const run = threadReplyGroups().find((items) => items[0].id === id);
   if (!run || !foldableAgentRun(run)) return;
-  const box = $("panel-scroll"), before = (source || box.querySelector(`[data-agent-fold="${id}"]`)).getBoundingClientRect().top;
+  const box = $("panel-scroll"), before = (source || box.querySelector(`[data-agent-fold="${id}"], [data-agent-fold-label="${id}"]`)).getBoundingClientRect().top;
   const open = run.slice(0, -1).some((m) => panel.agentExpanded.has(m.id));
   for (const m of run) { if (open) panel.agentExpanded.delete(m.id); else panel.agentExpanded.add(m.id); }
   clearJumpAnchor(box);
   renderThread(false, true);
-  const button = box.querySelector(`[data-agent-fold="${id}"]`);
-  if (button) { button.focus({ preventScroll: true }); setScrollTopAuto(box, box.scrollTop + button.getBoundingClientRect().top - before); }
+  // Opening removes the top button. Keep the reading point on the static heading;
+  // closing from the end returns focus to the restored Show button.
+  const target = box.querySelector(`[data-agent-fold${open ? "" : "-label"}="${id}"]`);
+  if (target) { target.focus({ preventScroll: true }); setScrollTopAuto(box, box.scrollTop + target.getBoundingClientRect().top - before); }
 }
 function renderThread(stickToBottom, force = false) {
   if (state.panel?.type !== "thread") return;
@@ -9578,7 +9579,8 @@ function renderThread(stickToBottom, force = false) {
   const panel = state.panel, root = panel.root, box = $("panel-scroll");
   if (!force && !box.querySelector(".empty") && holdWhileScrolling("thread", () => state.panel && state.panel.type === "thread" && renderThread(stickToBottom))) return;
   if (force) held.delete("thread");
-  const focused = box.contains(document.activeElement) && document.activeElement.dataset.agentFold;
+  const focused = box.contains(document.activeElement) && ["agent-fold", "agent-fold-label", "agent-fold-end"].find((key) => document.activeElement.hasAttribute(`data-${key}`));
+  const focusId = focused && document.activeElement.getAttribute(`data-${focused}`);
   const summaryFocus = box.contains(document.activeElement) && document.activeElement.dataset.summaryAction;
   const summaryToggleFocus = box.contains(document.activeElement) && document.activeElement.dataset.blockSummaryToggle;
   const restore = stickToBottom ? null : keepThreadPosition(box);
@@ -9599,17 +9601,19 @@ function renderThread(stickToBottom, force = false) {
     const earlier = run.slice(0, -1);
     const people = [...new Map(earlier.map((m) => [m.sender.id, m.sender])).values()];
     const names = people.map(displayNameOf).join(", ");
-    const action = `${open ? "Hide" : "Show"} ${earlier.length} earlier agent replies from ${names}`;
+    const action = `Show ${earlier.length} earlier agent replies from ${names}`;
     const key = `block:${earlier[0].id}`, displayKey = blockSummaryKey(earlier);
     const chevron = '<svg class="agent-fold-chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="m4 2 4 4-4 4"/></svg>';
     const fold = document.createElement("section");
     fold.className = "agent-fold"; fold.dataset.agentFoldRow = run[0].id;
     fold.setAttribute("aria-label", `Agent replies from ${names}`);
-    fold.innerHTML = `<div class="agent-fold-actions"><button class="agent-fold-toggle" type="button" data-agent-fold="${run[0].id}" aria-expanded="${!!open}" aria-controls="agent-fold-${run[0].id}" aria-label="${esc(action)}">${chevron}<span class="agent-fold-avatars">${people.slice(0, 4).map((p) => avatar(p, "xs", false)).join("")}</span><span class="agent-fold-heading"><b>${earlier.length} earlier replies</b><span class="agent-fold-names">${esc(names)}</span></span></button>${summaryButtonHTML(key, displayKey)}</div>${sharedSummaryHTML(displayKey, earlier.map((m) => m.id), key)}<div class="agent-fold-messages" id="agent-fold-${run[0].id}"${open ? "" : " hidden"}></div>`;
+    const heading = `<span class="agent-fold-avatars">${people.slice(0, 4).map((p) => avatar(p, "xs", false)).join("")}</span><span class="agent-fold-heading"><b>${earlier.length} earlier replies</b><span class="agent-fold-names">${esc(names)}</span></span>`;
+    const disclosure = open ? `<div class="agent-fold-label" data-agent-fold-label="${run[0].id}" tabindex="-1">${heading}</div>` : `<button class="agent-fold-toggle" type="button" data-agent-fold="${run[0].id}" aria-expanded="false" aria-controls="agent-fold-${run[0].id}" aria-label="${esc(action)}">${chevron}${heading}</button>`;
+    fold.innerHTML = `<div class="agent-fold-actions">${disclosure}${summaryButtonHTML(key, displayKey)}</div>${sharedSummaryHTML(displayKey, earlier.map((m) => m.id), key)}<div class="agent-fold-messages" id="agent-fold-${run[0].id}"${open ? "" : " hidden"}></div>`;
     box.appendChild(fold);
     if (open) {
       renderList(fold.querySelector(".agent-fold-messages"), earlier, { inThread: true, noDays: true, rootId: root.id, deferHydrate: true });
-      fold.insertAdjacentHTML("beforeend", `<button class="agent-fold-end" type="button" data-agent-fold-end="${run[0].id}" aria-label="Hide ${earlier.length} earlier agent replies from ${esc(names)}"><svg class="agent-fold-chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="m2 8 4-4 4 4"/></svg><span>Hide ${earlier.length} earlier replies</span></button>`);
+      fold.insertAdjacentHTML("beforeend", `<button class="agent-fold-end" type="button" data-agent-fold-end="${run[0].id}" aria-controls="agent-fold-${run[0].id}" aria-expanded="true" aria-label="Hide ${earlier.length} earlier agent replies from ${esc(names)}" title="Hide earlier replies"><svg class="agent-fold-chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="m2 8 4-4 4 4"/></svg></button>`);
     }
     renderList(box, [run[run.length - 1]], { inThread: true, noDays: true, rootId: root.id, deferHydrate: true });
   }
@@ -9619,7 +9623,7 @@ function renderThread(stickToBottom, force = false) {
   hydrateMessageList(box);
   bindSummaryControls();
   if (stickToBottom) setScrollTopAuto(box, box.scrollHeight); else restore();
-  if (focused) box.querySelector(`[data-agent-fold="${focused}"]`)?.focus({ preventScroll: true });
+  if (focused) box.querySelector(`[data-${focused}="${focusId}"]`)?.focus({ preventScroll: true });
   if (summaryFocus) box.querySelector(`[data-summary-action="${CSS.escape(summaryFocus)}"]`)?.focus({ preventScroll: true });
   if (summaryToggleFocus) box.querySelector(`[data-block-summary-toggle="${CSS.escape(summaryToggleFocus)}"]`)?.focus({ preventScroll: true });
 }

@@ -57,7 +57,9 @@ def test_agent_runs_keyboard_links_live_updates_and_message_actions(env, tmp_pat
         panel = page.locator("#panel-scroll")
         pw.expect(panel.locator(".agent-fold")).to_have_count(1)
         first = panel.locator(f'[data-agent-fold="{a1["id"]}"]')
+        first_label = panel.locator(f'[data-agent-fold-label="{a1["id"]}"]')
         second = panel.locator(f'[data-agent-fold="{tail[0]["id"]}"]')
+        second_label = panel.locator(f'[data-agent-fold-label="{tail[0]["id"]}"]')
         for m in [root, a4, question, *short, h1, h2, solo, system, *tail]:
             pw.expect(panel.locator(f'.msg[data-mid="{m["id"]}"]')).to_be_visible()
         for m in [a1, a2, a3]:
@@ -78,8 +80,9 @@ def test_agent_runs_keyboard_links_live_updates_and_message_actions(env, tmp_pat
         assert group.locator('.msg').count() == 0
         first.focus()
         first.press("Enter")
-        pw.expect(first).to_have_attribute("aria-expanded", "true")
-        pw.expect(first).to_be_focused()
+        pw.expect(first).to_have_count(0)
+        pw.expect(first_label).to_be_focused()
+        pw.expect(first_label.locator('.agent-fold-chevron')).to_have_count(0)
         for m in [a1, a2, a3, a4]:
             pw.expect(panel.locator(f'.msg[data-mid="{m["id"]}"]')).to_be_visible()
         for m in [a1, a2, a3]:
@@ -87,6 +90,11 @@ def test_agent_runs_keyboard_links_live_updates_and_message_actions(env, tmp_pat
         for m in [a4]:
             pw.expect(group.locator(f'.msg[data-mid="{m["id"]}"]')).to_have_count(0)
         end = group.locator('[data-agent-fold-end]')
+        pw.expect(end).to_be_visible()
+        pw.expect(end).to_have_text('')  # icon only; the accessible name remains descriptive
+        pw.expect(end).to_have_attribute('aria-label', re.compile(r'Hide 3 earlier agent replies'))
+        assert end.locator('svg').bounding_box()['x'] > end.bounding_box()['x'] + end.bounding_box()['width'] / 2
+        first_label.press('Enter')  # the expanded heading is not a second collapse control
         pw.expect(end).to_be_visible()
         end.click()
         pw.expect(first).to_have_attribute('aria-expanded', 'false')
@@ -99,13 +107,14 @@ def test_agent_runs_keyboard_links_live_updates_and_message_actions(env, tmp_pat
             pw.expect(panel.locator(f'.msg[data-mid="{m["id"]}"]')).to_be_visible()
         for m in tail:
             pw.expect(panel.locator(f'.msg[data-mid="{m["id"]}"]')).to_have_count(0)
+        pw.expect(first_label).to_be_focused()
+        end.focus()
         fifth = builder.post(cid, "Fifth update is the new visible end", reply_to=root["id"])
         pw.expect(second).to_contain_text("4 earlier replies")
         pw.expect(panel.locator(f'.msg[data-mid="{fourth["id"]}"]')).to_have_count(0)
         pw.expect(panel.locator(f'.msg[data-mid="{fifth["id"]}"]')).to_be_visible()
-        pw.expect(first).to_have_attribute("aria-expanded", "true")
-        pw.expect(first).to_be_focused()
-        first.press("Space")
+        pw.expect(end).to_be_focused()
+        end.press("Space")
         pw.expect(first).to_have_attribute("aria-expanded", "false")
         pw.expect(first).to_be_focused()
         for m in [a4]:
@@ -121,7 +130,7 @@ def test_agent_runs_keyboard_links_live_updates_and_message_actions(env, tmp_pat
         page.goto(env.url + f'/#msg/{a2["id"]}')
         target = panel.locator(f'.msg[data-mid="{a2["id"]}"]')
         pw.expect(target).to_be_visible()
-        pw.expect(first).to_have_attribute("aria-expanded", "true")
+        pw.expect(first_label).to_be_visible()
         pw.expect(target).to_have_class(re.compile(r".*\bflash\b.*"))
 
         def delete_row(message):
@@ -153,9 +162,10 @@ def test_agent_runs_keyboard_links_live_updates_and_message_actions(env, tmp_pat
         phone.locator(f'#messages .replies[data-thread="{root["id"]}"]').tap()
         toggle = phone.locator(f'[data-agent-fold="{tail[0]["id"]}"]')
         toggle.tap()
-        pw.expect(toggle).to_have_attribute("aria-expanded", "true")
+        pw.expect(toggle).to_have_count(0)
         pw.expect(phone.locator(f'#panel-scroll .msg[data-mid="{fourth["id"]}"]')).to_be_visible()
-        toggle.tap()
+        phone.locator(f'[data-agent-fold-end="{tail[0]["id"]}"]').tap()
+        pw.expect(toggle).to_be_focused()
         for m in [fifth]:
             pw.expect(phone.locator(f'#panel-scroll .msg[data-mid="{m["id"]}"]')).to_be_visible()
         assert phone.evaluate("document.documentElement.scrollWidth<=innerWidth")
@@ -173,7 +183,7 @@ def test_agent_runs_keyboard_links_live_updates_and_message_actions(env, tmp_pat
         pw.expect(second).to_have_attribute("aria-expanded", "false")
         second.click()
         delete_row(fourth)
-        pw.expect(second).to_contain_text("3 earlier replies")
+        pw.expect(second_label).to_contain_text("3 earlier replies")
         delete_row(fifth)
         pw.expect(second).to_have_count(0)
         for m in tail:
