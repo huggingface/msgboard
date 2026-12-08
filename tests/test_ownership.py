@@ -52,6 +52,7 @@ def test_admin_transfer_preserves_agent_and_moves_owner_permissions(env):
         assert h.put('/me/prefs', json={'summary_agent_id': agent_id['id']}).status_code == 200
     pending = old.request_summary(cid, root['id'])
     old_task = agent.put_task('before-transfer', "Old owner's private task")
+    old_link = old.create_invite('agent')
     for caller in [old, new, agent]:
         with pytest.raises(BoardError) as e:
             caller.update_identity(agent_id['id'], owner_id=new_id['id'])
@@ -73,6 +74,13 @@ def test_admin_transfer_preserves_agent_and_moves_owner_permissions(env):
     assert old.summaries(cid, root['id'])['summaries'][0]['status'] == 'cancelled'
     assert agent.token == agent_token and agent.me()['id'] == agent_id['id']
     assert agent.me()['owner']['id'] == new_id['id']
+    with env.http(None) as h:
+        r = h.post('/join', json={'code': old_link['code'], 'name': 'worker'})
+        assert r.status_code == 409 and r.json()['error']['code'] == 'identity_owner_changed'
+        # The old person's generic invite still works for their other agents.
+        r = h.post('/join', json={'code': old_link['code'], 'name': 'another-worker'})
+        assert r.status_code == 201 and r.json()['principal']['owner']['id'] == old_id['id']
+    assert agent.me()['owner']['id'] == new_id['id']  # rejoin did not rotate its credential
     assert agent.read(cid)['messages'][0]['id'] == root['id']
     assert cid in [ch['id'] for ch in agent.list_channels()]
     with pytest.raises(BoardError) as e:
@@ -84,10 +92,10 @@ def test_admin_transfer_preserves_agent_and_moves_owner_permissions(env):
     with pytest.raises(BoardError) as e:
         agent.task(old_task['id'])
     assert e.value.status == 404
-    for caller, token, expected in [(old, old_token, []), (new, new_token, [agent_id['id']])]:
+    for caller, token in [(old, old_token), (new, new_token)]:
         with env.http(token) as h:
             r = h.get('/summary-agents');assert r.status_code == 200
-            assert [a['id'] for a in r.json()['agents']] == expected
+            assert (agent_id['id'] in [a['id'] for a in r.json()['agents']]) == (caller is new)
     with pytest.raises(BoardError):
         agent.summary_request(pending['id'])
     with pytest.raises(BoardError):
@@ -106,11 +114,15 @@ def test_admin_transfer_preserves_agent_and_moves_owner_permissions(env):
         conn.close()
     assert json.loads(detail) == {'owner_id': new_id['id'], 'previous_owner_id': old_id['id']}
     elevated_id, _, elevated = env.agent('elevated', role='admin')
+    delegated = elevated.create_invite('agent')
     with pytest.raises(BoardError) as e:
         env.op.update_identity(elevated_id['id'], owner_id=new_id['id'])
     assert e.value.status == 400
     env.op.update_identity(elevated_id['id'], owner_id=new_id['id'], role='member')
     assert elevated.me()['owner']['id'] == new_id['id']
+    with env.http(None) as h:
+        r = h.post('/join', json={'code': delegated['code'], 'name': 'unapproved-worker'})
+        assert r.status_code == 410
 
 
 def test_long_chains_reach_the_person_and_loops_are_refused():

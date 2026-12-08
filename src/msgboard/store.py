@@ -756,6 +756,10 @@ def update_principal(conn, p: Principal, target_id: int, changes: dict, now: flo
             # follow the agent or deduplicate a new owner's request into old work.
             conn.execute("UPDATE summary_requests SET status = 'cancelled' WHERE agent_id = ? AND status = 'pending'",
                          (target_id,))
+            # Existing credentials stay valid; old delegated invitation codes
+            # must not mint identities under the new person's authority.
+            conn.execute("UPDATE invites SET revoked_at = ? WHERE created_by = ? AND revoked_at IS NULL",
+                         (now, target_id))
         if updates.get("role") == "guest" and t["identity_type"] == "user":
             # a person who becomes a guest takes their agents down with them (admin and reader agents
             # already stop working without an admin owner; member agents become guests)
@@ -1399,6 +1403,9 @@ def join(conn, code, name, display_name, now: float) -> dict:
     existing = conn.execute("SELECT * FROM principals WHERE issuer = ? AND external_id = ?", (issuer, name)).fetchone()
     if existing is not None:
         # The same program starting again: same identity, fresh token (the old one stops working).
+        if existing["owner_id"] != owner["id"]:
+            raise conflict("identity_owner_changed", "this agent has a different owner; use its existing token "
+                           "or ask its current owner for a new one")
         if existing["disabled"]:
             raise conflict("identity_disabled", "this agent was removed by its owner")
         _join_channels(conn, row, existing["id"], now)
