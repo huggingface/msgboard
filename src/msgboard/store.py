@@ -397,11 +397,30 @@ def update_prefs(conn, p: Principal, changes, now: float) -> dict:
     `appearance`: "light" or "dark", or null to follow the device;
     `hide_unjoined`: list only joined channels in the sidebar (default on; the open channel stays visible)."""
     supported = {"channel_order", "channel_groups", "show_private", "hide_archived", "hidden_dms", "tab_color",
-                 "theme", "theme_colors", "line_limit", "appearance", "hide_unjoined", "boards"}
+                 "theme", "theme_colors", "line_limit", "appearance", "hide_unjoined", "boards",
+                 "summary_agent_id", "summary_prompt"}
     if not isinstance(changes, dict) or set(changes) - supported:
         raise bad_request("supported preferences: channel_order, channel_groups, show_private, hide_archived, hidden_dms, "
-                          "tab_color, theme, theme_colors, line_limit, appearance, hide_unjoined, boards")
+                          "tab_color, theme, theme_colors, line_limit, appearance, hide_unjoined, boards, "
+                          "summary_agent_id, summary_prompt")
     prefs = get_prefs(conn, p.id)
+    if "summary_agent_id" in changes or "summary_prompt" in changes:
+        from . import summaries
+        if not p.is_human:
+            raise forbidden("summary settings belong to people")
+        if "summary_agent_id" in changes:
+            aid = changes["summary_agent_id"]
+            if aid is None:
+                prefs.pop("summary_agent_id", None)
+            else:
+                summaries.agent(conn, p, aid)
+                prefs["summary_agent_id"] = aid
+        if "summary_prompt" in changes:
+            prompt = changes["summary_prompt"]
+            if not isinstance(prompt, str) or len(prompt) > summaries.MAX_PROMPT:
+                raise bad_request("summary_prompt must be at most 2000 characters")
+            reject_control_chars(prompt, "summary_prompt")
+            prefs["summary_prompt"] = prompt
     if "tab_color" in changes:
         color = changes["tab_color"]
         if color is not None and color not in TAB_COLORS:
@@ -706,6 +725,8 @@ def update_principal(conn, p: Principal, target_id: int, changes: dict, now: flo
             allowed.add("can_create_channels")
     if t["identity_type"] == "user" and not p.is_admin:
         allowed -= {"role", "disabled"}
+    if p.is_admin and t["identity_type"] != "user":
+        allowed.add("owner_id")
     unknown = set(changes) - allowed
     if unknown:
         raise forbidden(f"you may not change: {sorted(unknown)}")
@@ -740,6 +761,16 @@ def update_principal(conn, p: Principal, target_id: int, changes: dict, now: flo
         if not isinstance(changes["can_create_channels"], bool):
             raise bad_request("can_create_channels must be true or false")
         updates["can_create_channels"] = int(changes["can_create_channels"])
+    if "owner_id" in changes:
+        owner_id = changes["owner_id"]
+        if type(owner_id) is not int or not 0 < owner_id <= (1 << 63) - 1:
+            raise bad_request("owner_id must be a positive integer")
+        owner = _principal_row(conn, owner_id)
+        if owner["identity_type"] != "user" or owner["disabled"]:
+            raise bad_request("the new owner must be an active person")
+        if owner["role"] not in auth.owner_roles_for(updates.get("role", t["role"])):
+            raise bad_request("the new owner's role cannot own this agent's role")
+        updates["owner_id"] = owner_id
     if updates.get("role") in auth.ADMIN_ONLY_AGENT_ROLES and t["identity_type"] != "user" and not p.is_admin:
         raise forbidden("only admins can make an agent an admin or a reader")
     if t["identity_type"] == "user" and t["role"] == "admin" \
@@ -749,12 +780,24 @@ def update_principal(conn, p: Principal, target_id: int, changes: dict, now: flo
     if updates:
         conn.execute(f"UPDATE principals SET {', '.join(k + ' = ?' for k in updates)} WHERE id = ?",
                      (*updates.values(), target_id))
+        if "owner_id" in updates and updates["owner_id"] != t["owner_id"]:
+            # Pending jobs still belong to their requesting person. They must not
+            # follow the agent or deduplicate a new owner's request into old work.
+            conn.execute("UPDATE summary_requests SET status = 'cancelled' WHERE agent_id = ? AND status = 'pending'",
+                         (target_id,))
+            # Existing credentials stay valid; old delegated invitation codes
+            # must not mint identities under the new person's authority.
+            conn.execute("UPDATE invites SET revoked_at = ? WHERE created_by = ? AND revoked_at IS NULL",
+                         (now, target_id))
         if updates.get("role") == "guest" and t["identity_type"] == "user":
             # a person who becomes a guest takes their agents down with them (admin and reader agents
             # already stop working without an admin owner; member agents become guests)
             conn.execute("UPDATE principals SET role = 'guest', can_create_channels = 0 WHERE owner_id = ? AND role = 'member'",
                          (target_id,))
-        audit(conn, p.id, "principal.update", f"principal:{target_id}", changes, now)
+        detail = dict(changes)
+        if "owner_id" in updates:
+            detail["previous_owner_id"] = t["owner_id"]
+        audit(conn, p.id, "principal.update", f"principal:{target_id}", detail, now)
     return principal_json(conn, _principal_row(conn, target_id))
 
 
@@ -1389,6 +1432,9 @@ def join(conn, code, name, display_name, now: float) -> dict:
     existing = conn.execute("SELECT * FROM principals WHERE issuer = ? AND external_id = ?", (issuer, name)).fetchone()
     if existing is not None:
         # The same program starting again: same identity, fresh token (the old one stops working).
+        if existing["owner_id"] != owner["id"]:
+            raise conflict("identity_owner_changed", "this agent has a different owner; use its existing token "
+                           "or ask its current owner for a new one")
         if existing["disabled"]:
             raise conflict("identity_disabled", "this agent was removed by its owner")
         _join_channels(conn, row, existing["id"], now)

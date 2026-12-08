@@ -59,10 +59,11 @@ def launch(p, token, viewport=None, tokens=None):
 
 
 def test_board_list_preference_is_validated(env):
-    _, token, _ = env.human("person-a")
+    _, token, person = env.human("person-a")
+    agent, _, _ = env.agent("summarizer", owner=person)
     http = env.http(token)
     good = [{"url": "https://other.example.org", "label": " Team "}, {"url": "http://localhost:7860", "label": "Local"}]
-    r = http.put("/me/prefs", json={"boards": good})
+    r = http.put("/me/prefs", json={"boards": good, "summary_agent_id": agent["id"], "summary_prompt": "Keep decisions"})
     assert r.status_code == 200, r.text
     assert r.json()["boards"] == [{"url": "https://other.example.org", "label": "Team"}, {"url": "http://localhost:7860", "label": "Local"}]
     for bad in ["http://other.example.org", "http://localhost.example.org", "javascript:alert(1)", "https://user@other.example.org",
@@ -75,6 +76,7 @@ def test_board_list_preference_is_validated(env):
         assert http.put("/me/prefs", json={"boards": bad}).status_code == 400, bad
     r = http.put("/me/prefs", json={"boards": None})
     assert r.status_code == 200 and "boards" not in r.json()
+    assert r.json()["summary_agent_id"] == agent["id"] and r.json()["summary_prompt"] == "Keep decisions"
 
 
 def test_board_tabs_frames_hiding_and_notifications(env):

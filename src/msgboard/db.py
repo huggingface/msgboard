@@ -674,10 +674,43 @@ CREATE TABLE personal_thread_pins (
 CREATE INDEX personal_thread_pins_thread ON personal_thread_pins(thread_id);
 """
 
+SCHEMA_V36 = """
+CREATE TABLE summary_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    channel_id INTEGER NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+    thread_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    scope TEXT NOT NULL CHECK (scope IN ('thread', 'block')),
+    scope_key TEXT NOT NULL,
+    requester_id INTEGER NOT NULL REFERENCES principals(id),
+    agent_id INTEGER NOT NULL REFERENCES principals(id),
+    instructions TEXT NOT NULL,
+    source_ids TEXT NOT NULL,
+    versions TEXT NOT NULL,
+    cache_key TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('pending', 'ready', 'failed', 'cancelled', 'expired')),
+    body TEXT,
+    model TEXT,
+    error TEXT,
+    created_at REAL NOT NULL,
+    completed_at REAL,
+    expires_at REAL NOT NULL,
+    message_id INTEGER REFERENCES messages(id) ON DELETE SET NULL
+);
+CREATE INDEX summary_requests_thread ON summary_requests(thread_id, id DESC);
+CREATE INDEX summary_requests_cache ON summary_requests(cache_key, status);
+CREATE TABLE summary_receipts (
+    requester_id INTEGER NOT NULL REFERENCES principals(id),
+    request_key TEXT NOT NULL,
+    payload_hash TEXT NOT NULL,
+    summary_id INTEGER NOT NULL REFERENCES summary_requests(id) ON DELETE CASCADE,
+    PRIMARY KEY (requester_id, request_key)
+);
+"""
+
 # Index i holds the SQL that moves the schema from version i to i + 1.
 MIGRATIONS = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8, SCHEMA_V9,
               SCHEMA_V10, SCHEMA_V11, SCHEMA_V12, SCHEMA_V13, SCHEMA_V14, SCHEMA_V15, SCHEMA_V16, SCHEMA_V17, SCHEMA_V18, SCHEMA_V19, SCHEMA_V20, SCHEMA_V21, SCHEMA_V22,
-              SCHEMA_V23, SCHEMA_V24, SCHEMA_V25, SCHEMA_V26, SCHEMA_V27, SCHEMA_V28, SCHEMA_V29, SCHEMA_V30, SCHEMA_V31, SCHEMA_V32, SCHEMA_V33, SCHEMA_V34, SCHEMA_V35]
+              SCHEMA_V23, SCHEMA_V24, SCHEMA_V25, SCHEMA_V26, SCHEMA_V27, SCHEMA_V28, SCHEMA_V29, SCHEMA_V30, SCHEMA_V31, SCHEMA_V32, SCHEMA_V33, SCHEMA_V34, SCHEMA_V35, SCHEMA_V36]
 SCHEMA_VERSION = len(MIGRATIONS)
 
 
