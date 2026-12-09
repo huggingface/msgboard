@@ -247,6 +247,7 @@ def test_migrate_existing_board_to_presence(tmp_path):
             conn.execute(f"DROP INDEX {index}")
         for table in ("summary_receipts", "summary_requests", "personal_thread_pins", "message_pins", "thread_subscriptions", "task_receipts", "task_sources", "task_notices", "task_items", "task_orders"):
             conn.execute(f"DROP TABLE {table}")
+        conn.execute("ALTER TABLE channels DROP COLUMN posting_mode")
         conn.execute("PRAGMA user_version=23")
         conn.execute("DROP TABLE channel_imports")
         conn.execute("DELETE FROM settings WHERE key = 'transfer_board_id'")

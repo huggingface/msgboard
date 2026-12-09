@@ -83,6 +83,7 @@ def test_thread_pin_migration_keeps_existing_board(env):
         conn.execute("DROP TABLE summary_receipts")
         conn.execute("DROP TABLE summary_requests")
         conn.execute("DROP TABLE personal_thread_pins")
+        conn.execute("ALTER TABLE channels DROP COLUMN posting_mode")
         conn.execute("PRAGMA user_version=34")
         conn.commit()
     init_board(env.data_dir)

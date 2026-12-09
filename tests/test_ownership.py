@@ -171,6 +171,7 @@ def test_migration_moves_agent_owned_agents_to_their_person():
     orphan = add("orphan", "agent", orphan_top)   # ends at an agent: not re-parented to it
     for table in ("summary_receipts", "summary_requests", "personal_thread_pins", "message_pins", "thread_subscriptions", "task_receipts", "task_sources", "task_notices", "task_items", "task_orders"):
         conn.execute(f"DROP TABLE {table}")
+    conn.execute("ALTER TABLE channels DROP COLUMN posting_mode")
     conn.execute("PRAGMA user_version=25")   # replay the v26 ownership migration
     conn.execute("DROP TABLE channel_imports")
     conn.execute("DELETE FROM settings WHERE key = 'transfer_board_id'")
