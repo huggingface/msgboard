@@ -1,0 +1,17 @@
+[
+  {
+    "name": "readiness-match",
+    "exit_code": 1,
+    "caught": true
+  },
+  {
+    "name": "target-receipt",
+    "exit_code": 1,
+    "caught": true
+  },
+  {
+    "name": "typed-uncertainty",
+    "exit_code": 1,
+    "caught": true
+  }
+]

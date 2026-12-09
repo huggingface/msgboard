@@ -1,0 +1,12 @@
+{
+  "source_head": "70f92f59d7ba11d09025ba0837e16e444542ad9c",
+  "result": "passed",
+  "install": "regular wheel, Python 3.11",
+  "checks": [
+    "console init/serve with relative state directory",
+    "launcher adapter config with two harness targets",
+    "authenticated empty roster",
+    "API schema export"
+  ],
+  "live_prompts_sent": 0
+}

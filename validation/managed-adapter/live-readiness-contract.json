@@ -1,0 +1,8 @@
+{
+  "target_id_matches": true,
+  "matched_is_boolean": true,
+  "state": "working",
+  "post_performed": false,
+  "timeout_seconds": 1,
+  "settle_seconds": 15
+}
