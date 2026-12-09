@@ -1490,7 +1490,7 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 /* ---- Terminal: a log. Always dark, monospaced, no pictures; names read as prompts. */
 :root[data-theme="terminal"] { --bg: #0e1110; --panel: #151a18; --ink: #d7e0da; --ink-2: #8a9a90; --ink-3: #6b7b72; --ink-deact: #6b7b72; --hover: #151a18;
   --rule: #222a26; --rule-2: #33403a; --rule-bar: #4a5a52; --select: var(--accent); --select-ink: #0e1110; --x-hover: #1c2320;
-  --accent: var(--ac-d, #7ee0a1); --on-accent: #0e1110; color-scheme: dark; }
+  --accent: var(--ac-d, #7ee0a1); --on-accent: #0e1110; --terminal-agent-ink: #e6c36a; color-scheme: dark; }
 [data-theme="terminal"] body, [data-theme="terminal"] button, [data-theme="terminal"] input, [data-theme="terminal"] textarea, [data-theme="terminal"] select { font-family: var(--mono); }
 [data-theme="terminal"] body { font-size: 13px; }
 [data-theme="terminal"] .msg { grid-template-columns: minmax(0, 1fr); column-gap: 0; padding: 2px 22px; }
@@ -1501,7 +1501,7 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme="terminal"] .msg.first { padding-top: 14px; }
 [data-theme="terminal"] .msg .head .name { color: var(--accent); font-weight: 700; }
 [data-theme="terminal"] .msg .head .name::after { content: " ›"; color: var(--ink-3); font-weight: 400; }
-[data-theme="terminal"] .msg.k-agent .head .name, [data-theme="terminal"] .msg.k-service .head .name { color: #e6c36a; }
+[data-theme="terminal"] .msg.k-agent .head .name, [data-theme="terminal"] .msg.k-service .head .name { color: var(--terminal-agent-ink); }
 [data-theme="terminal"] .msg .head .name.inactive-name { color: var(--ink-deact); }
 [data-theme="terminal"] .msg .body { font-size: 13.5px; line-height: 1.65; }
 [data-theme="terminal"] .msg.k-person .body, [data-theme="terminal"] .body strong { color: #fff; }
@@ -3303,6 +3303,33 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme="paper"] #messages .reply-summary-widget:has(.replies.for-me) { border-color: var(--accent); box-shadow: 2px 2px 0 color-mix(in srgb, var(--accent) 24%, transparent); }
 [data-theme="cards"] #messages .msg.open-thread .reply-summary-header { background: var(--mark); color: var(--mark-ink); }
 [data-theme="grid"] #messages .msg.open-thread .reply-summary-header { background: var(--grid-open-bg); color: var(--grid-open-ink); border-color: var(--grid-hi-border); }
+
+/* Fade the avatar and primary text independently of the message controls. */
+@media (forced-colors: none) {
+  .msg.k-agent {
+    --agent-fade: 1;
+    --agent-ink: var(--ink);
+    --agent-surface: var(--bg);
+    --agent-text-fade: 36%;
+  }
+  [data-theme="terminal"] .msg.k-agent .head .name { --agent-ink: var(--terminal-agent-ink); }
+  [data-theme="messenger"] .msg.k-agent { --agent-surface: var(--bubble); }
+  /* Own Messenger bubbles use accent colours with a smaller contrast margin. */
+  [data-theme="messenger"] .msg.k-agent.mine {
+    --agent-ink: var(--on-accent);
+    --agent-surface: var(--accent);
+    --agent-text-fade: 8%;
+  }
+  .msg.k-agent:is(.touch-pressed, :focus-within) { --agent-fade: 0; }
+  @media (hover: hover) {
+    .msg.k-agent:hover { --agent-fade: 0; }
+  }
+  .msg.k-agent > .avatar { opacity: calc(100% - 32% * var(--agent-fade)); }
+  .msg.k-agent > .content > .head .name:not(.inactive-name),
+  .msg.k-agent > .content > .body {
+    color: color-mix(in srgb, var(--agent-ink), var(--agent-surface) calc(var(--agent-text-fade) * var(--agent-fade)));
+  }
+}
 </style>
 <script>
 // Appearance (a personal preference): "light" or "dark" pin the colour scheme, anything else follows the device.
@@ -7074,6 +7101,23 @@ function renderList(container, list, opts = {}) {
   }
   if (!opts.deferHydrate) hydrateMessageList(container);
 }
+
+// A touch press on plain text does not reliably match :active. Observe the gesture without consuming it.
+let touchPressedMessage = null;
+document.addEventListener("pointerdown", (e) => {
+  if (e.pointerType !== "touch" || !e.isPrimary) return;
+  touchPressedMessage?.classList.remove("touch-pressed");
+  touchPressedMessage = e.target.closest(".msg.k-agent");
+  touchPressedMessage?.classList.add("touch-pressed");
+}, { capture: true, passive: true });
+for (const event of ["pointerup", "pointercancel"]) {
+  document.addEventListener(event, (e) => {
+    if (e.pointerType !== "touch" || !e.isPrimary) return;
+    touchPressedMessage?.classList.remove("touch-pressed");
+    touchPressedMessage = null;
+  }, { capture: true, passive: true });
+}
+
 function hydrateMessageList(container) {
   container.querySelectorAll("[data-att]").forEach(fillFile);
   hydrate(container);
