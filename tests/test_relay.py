@@ -712,3 +712,136 @@ def test_listening_wake_policy_scope_changes_and_worker_rotation(env, tmp_path):
             )
 
     asyncio.run(check())
+
+
+def test_launcher_adapter_waits_attributes_and_checks_receipts(env, tmp_path):
+    from msgboard.relay.adapters import load_adapters
+
+    async def check():
+        channel = env.op.create_channel("managed-work")["id"]
+        targets = {
+            "codex": "codex/session",
+            "claude": "claude-session",
+            "not-ready": "not-ready",
+            "wrong-binding": "wrong-binding",
+            "busy": "busy",
+            "ambiguous": "ambiguous",
+            "wrong-receipt": "wrong-receipt",
+        }
+        submitted = []
+
+        async def remote(request):
+            assert request.headers["X-AM-Request"] == "1"
+            assert request.url.params["from"] == "relay/controller"
+            target = request.url.path.removeprefix("/api/agents/").rsplit("/", 1)[0]
+            if request.url.path.endswith("/wait"):
+                assert request.url.params["settle"] == "15"
+                assert request.url.params["timeout"] == "20"
+                assert request.url.params["state"] == "waiting,idle"
+                return httpx.Response(
+                    200,
+                    json={
+                        "id": "different" if target == "wrong-binding" else target,
+                        "state": "waiting",
+                        "matched": target != "not-ready",
+                    },
+                )
+            assert request.url.path.endswith("/prompt")
+            payload = json.loads(request.content)
+            assert request.headers["Idempotency-Key"] == payload["requestId"]
+            assert "worker credential" in payload["text"]
+            submitted.append(target)
+            if target == "busy":
+                return httpx.Response(
+                    409, json={"code": "codex-task-busy", "error": "working"}
+                )
+            if target == "ambiguous":
+                return httpx.Response(
+                    409, json={"code": "input-not-ready", "data": {"typed": True}}
+                )
+            if target == "codex/session":
+                assert b"codex%2Fsession" in request.url.raw_path
+            return httpx.Response(
+                200,
+                json={
+                    "ok": True,
+                    "id": "different" if target == "wrong-receipt" else target,
+                },
+            )
+
+        adapters = load_adapters(
+            {
+                "managed": {
+                    "kind": "launcher",
+                    "base_url": "http://127.0.0.1:9000",
+                    "sender_session": "relay/controller",
+                    "sessions": targets,
+                }
+            },
+            transport=httpx.MockTransport(remote),
+        )
+        async with running(env, tmp_path / "relay", adapters=adapters) as (
+            relay,
+            api,
+            admin,
+        ):
+            for index, ref in enumerate(targets):
+                _, token, _ = new_agent(env, "managed-" + str(index), channel)
+                reg, _ = await register(
+                    api,
+                    admin,
+                    env,
+                    token,
+                    name=ref,
+                    adapter_ref="managed",
+                    default_route={"session_ref": ref},
+                )
+                env.op.post(channel, "@managed-" + str(index) + " inspect")
+                await relay.poll_once(reg["id"])
+                assert await relay.dispatch_once(reg["id"])
+                item = (
+                    await api.get(
+                        "/v1/agents/" + reg["id"] + "/deliveries", headers=admin
+                    )
+                ).json()["deliveries"][0]
+                if ref in ("codex", "claude"):
+                    assert item["state"] == "accepted"
+                    await api.post(
+                        "/v1/deliveries/" + item["id"] + "/ack",
+                        headers=await worker_for(reg),
+                        json={"status": "handled"},
+                    )
+                elif ref in ("not-ready", "wrong-binding", "busy"):
+                    assert item["state"] == "queued"
+                else:
+                    assert item["state"] == "uncertain"
+                    before = len(submitted)
+                    assert not await relay.dispatch_once(reg["id"])
+                    assert len(submitted) == before
+            assert submitted == [
+                "codex/session",
+                "claude-session",
+                "busy",
+                "ambiguous",
+                "wrong-receipt",
+            ]
+        for changes in (
+            {"sender_session": ""},
+            {"sessions": {"self": "relay/controller"}},
+            {"base_url": "http://localhost.example.org"},
+            {"kind": "unknown"},
+        ):
+            with pytest.raises(ValueError):
+                load_adapters(
+                    {
+                        "bad": {
+                            "kind": "launcher",
+                            "base_url": "http://localhost:9000",
+                            "sender_session": "relay/controller",
+                            "sessions": targets,
+                            **changes,
+                        }
+                    }
+                )
+
+    asyncio.run(check())

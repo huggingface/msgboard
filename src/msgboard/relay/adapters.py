@@ -1,8 +1,11 @@
 """A preconfigured HTTP session bridge. It does not execute commands or spawn sessions."""
 
 import json
+from urllib.parse import quote, urlencode
 
 import httpx
+
+from .models import board_url
 
 
 class HTTPAdapter:
@@ -13,11 +16,13 @@ class HTTPAdapter:
         headers: dict | None = None,
         ready_states=("waiting", "idle"),
         transport: httpx.AsyncBaseTransport | None = None,
+        status_timeout: float = 10,
     ):
         self.sessions = sessions
         self.headers = headers or {}
         self.ready_states = set(ready_states)
         self.transport = transport
+        self.status_timeout = status_timeout
         for target in sessions.values():
             for key in ("status_url", "prompt_url"):
                 url = httpx.URL(target[key])
@@ -25,6 +30,19 @@ class HTTPAdapter:
                     raise ValueError(
                         "Adapter URLs must be trusted HTTP(S) URLs without userinfo."
                     )
+
+    def readiness(self, data, target):
+        if not isinstance(data, dict) or data.get("state") not in self.ready_states:
+            return "session_busy"
+        return None
+
+    def receipt(self, response, data, target):
+        if isinstance(data, dict):
+            if response.status_code == 409 and data.get("code") == "session_busy":
+                return "busy", "session_busy"
+            if response.is_success and data.get("ok") is True:
+                return "accepted", None
+        return "uncertain", "submission_not_confirmed"
 
     async def send(
         self, session_ref, delivery, *, relay_url, token_file, before_submit
@@ -37,14 +55,11 @@ class HTTPAdapter:
             transport=self.transport,
         ) as client:
             try:
-                r = await client.get(target["status_url"])
+                r = await client.get(target["status_url"], timeout=self.status_timeout)
                 r.raise_for_status()
-                data = r.json()
-                if (
-                    not isinstance(data, dict)
-                    or data.get("state") not in self.ready_states
-                ):
-                    return "busy", "session_busy"
+                error = self.readiness(r.json(), target)
+                if error:
+                    return "busy", error
             except (httpx.HTTPError, ValueError, TypeError):
                 return "busy", "session_status_unavailable"
             if not before_submit():
@@ -80,17 +95,99 @@ class HTTPAdapter:
                     json={"text": text, "requestId": delivery["id"]},
                     headers={"Idempotency-Key": delivery["id"]},
                 )
-                data = r.json()
-                if (
-                    r.status_code == 409
-                    and isinstance(data, dict)
-                    and data.get("code") == "session_busy"
-                ):
-                    return "busy", "session_busy"
-                if r.is_success and isinstance(data, dict) and data.get("ok") is True:
-                    return "accepted", None
+                return self.receipt(r, r.json(), target)
             except (httpx.HTTPError, ValueError, TypeError):
                 pass
             # A timeout/5xx/bad acknowledgement can follow a successful submit.
             # Preserve uncertainty instead of blindly running the same task twice.
             return "uncertain", "submission_not_confirmed"
+
+
+class LauncherAdapter(HTTPAdapter):
+    """Audited HTTP delivery to existing sessions in a local launcher.
+
+    The session wait endpoint is an observation, not a completion or writer lock.
+    A positive submission receipt still requires the worker's explicit ACK.
+    """
+
+    def __init__(
+        self,
+        base_url: str,
+        sender_session: str,
+        sessions: dict[str, str],
+        *,
+        headers: dict | None = None,
+        transport=None,
+    ):
+        base_url = board_url(base_url)
+        if not isinstance(sender_session, str) or not sender_session or not sessions:
+            raise ValueError("Configure a sender and existing target sessions.")
+        targets = {}
+        for ref, target_id in sessions.items():
+            if (
+                not isinstance(target_id, str)
+                or not target_id
+                or target_id == sender_session
+            ):
+                raise ValueError(
+                    "Targets must be existing sessions distinct from the sender."
+                )
+            path = base_url + "/api/agents/" + quote(target_id, safe="")
+            targets[ref] = {
+                "status_url": path
+                + "/wait?"
+                + urlencode(
+                    {
+                        "from": sender_session,
+                        "state": "waiting,idle",
+                        "timeout": 20,
+                        "settle": 15,
+                    }
+                ),
+                "prompt_url": path + "/prompt?" + urlencode({"from": sender_session}),
+                "target_id": target_id,
+            }
+        super().__init__(
+            targets,
+            headers={**(headers or {}), "X-AM-Request": "1"},
+            transport=transport,
+            status_timeout=35,
+        )
+
+    def readiness(self, data, target):
+        if not isinstance(data, dict) or data.get("id") != target["target_id"]:
+            return "session_binding_changed"
+        if data.get("matched") is not True:
+            return "session_busy"
+        return super().readiness(data, target)
+
+    def receipt(self, response, data, target):
+        if isinstance(data, dict):
+            # These refusals happen before the new prompt is submitted. Do not
+            # retry generic input-not-ready: it can also follow typed input.
+            if response.status_code == 409 and data.get("code") in (
+                "codex-task-busy",
+                "codex-send-busy",
+                "input-line-busy",
+            ):
+                return "busy", "session_busy"
+            if (
+                response.is_success
+                and data.get("ok") is True
+                and data.get("id") != target["target_id"]
+            ):
+                return "uncertain", "session_binding_changed"
+        return super().receipt(response, data, target)
+
+
+def load_adapters(registry: dict, *, transport=None):
+    """Build only operator-configured HTTP adapters; never load executable code."""
+    result = {}
+    for name, supplied in registry.items():
+        values = dict(supplied)
+        kind = values.pop("kind", "http")
+        if kind not in ("http", "launcher"):
+            raise ValueError("Adapter kind must be http or launcher.")
+        adapter = LauncherAdapter if kind == "launcher" else HTTPAdapter
+        result[name] = adapter(**values, transport=transport)
+    return result

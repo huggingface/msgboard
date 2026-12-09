@@ -8,7 +8,7 @@ from pathlib import Path
 
 import uvicorn
 
-from .adapters import HTTPAdapter
+from .adapters import load_adapters
 from .api import create_relay_app
 from .client import RelayClient
 from .service import Relay
@@ -61,9 +61,7 @@ def main(argv=None):
     except ValueError:
         parser.error("The draft control API binds only to loopback.")
     config = json.loads(Path(a.config).expanduser().read_text())
-    adapters = {
-        name: HTTPAdapter(**value) for name, value in config.get("adapters", {}).items()
-    }
+    adapters = load_adapters(config.get("adapters", {}))
     credentials = {
         name: Path(path).expanduser().read_text().strip()
         for name, path in config.get("credentials", {}).items()
