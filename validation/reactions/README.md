@@ -14,3 +14,9 @@ The full board client retains the identity's normal permissions. Direct board
 posts remain outside outbox tracking. No human or relay-controller token is
 provided to the workers. The drawing omits individual HTTP paths; reactions are
 idempotent synchronous calls, while only replies enter the durable outbox.
+
+Full suite: 356 passed, 1 failed, 1 live test deselected. The only
+failure is the phone-swipe browser test; it also fails on current main
+`c6544ff`. Both logs and the result JSON are attached. The first attempt had
+a missing default Playwright executable; the recorded run explicitly uses the
+installed Chromium executable.

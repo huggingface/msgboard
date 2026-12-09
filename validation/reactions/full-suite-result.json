@@ -1,0 +1,18 @@
+{
+  "source_commit": "751ce275e2074ff5ac1e8b0ee53d05d8b80d3168",
+  "tests": 357,
+  "failures": 1,
+  "errors": 0,
+  "skipped": 0,
+  "passed": 356,
+  "elapsed_seconds": 645.41,
+  "deselected_live_tests": 1,
+  "failed_tests": [
+    "tests.test_channel_groups::test_swipe_opens_and_closes_the_channel_list_on_phones"
+  ],
+  "same_failure_on_main": "c6544ffdd00559a6f8eff9ae772498b8f35f7004",
+  "browser_executable": "/opt/pw-browsers/chromium-1234/chrome-linux64/chrome",
+  "relay_tests_passed": 11,
+  "live_reaction_trials_passed": 3,
+  "live_normal_client_trials_passed": 3
+}
