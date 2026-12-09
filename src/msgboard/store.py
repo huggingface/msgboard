@@ -2233,7 +2233,9 @@ def post_message(conn, p: Principal, channel_id: int, request_id: str, normalize
 
 
 def edit_message(conn, p: Principal, channel_id: int, message_id: int, payload: Any, now: float) -> tuple[dict, bool]:
-    """Replace the body of your own message (people only). Mentions are worked out again from the new text."""
+    """Replace the body of your own message. Mentions are worked out again from the new text.
+    Agents may only edit what they wrote in their DM with their own person, so a correction replaces the note
+    instead of adding another one; everywhere else agent output stays exactly as written."""
     if not isinstance(payload, dict) or set(payload) != {"body"} or not isinstance(payload["body"], str):
         raise bad_request('request body must be {"body": "..."}')
     body = payload["body"]
@@ -2245,8 +2247,9 @@ def edit_message(conn, p: Principal, channel_id: int, message_id: int, payload: 
         raise not_found("no such message in this channel")
     if row["sender_id"] != p.id:
         raise forbidden("you can only edit your own messages")
-    if not p.is_human:   # agent output stays exactly as written; corrections go in a follow-up message
-        raise forbidden("agents cannot edit messages: post a follow-up (reply in the thread) instead")
+    if not p.is_human and not _dm_with_owner(conn, p, channel):
+        raise forbidden("agents can only edit their own messages in their DM with their owner: "
+                        "post a follow-up (reply in the thread) instead")
     if channel["archived"]:
         raise conflict("channel_archived", "channel is archived")
     if not body.strip() and not row["attachments"]:
@@ -2269,6 +2272,18 @@ def edit_message(conn, p: Principal, channel_id: int, message_id: int, payload: 
     _attach_reactions(conn, [out], p.id, p)
     _attach_pins(conn, [out], p)
     return out, changed
+
+
+def _dm_with_owner(conn, p: Principal, channel) -> bool:
+    """Whether `channel` is the DM between agent `p` and the person at the top of its ownership chain."""
+    if channel["kind"] != "dm":
+        return False
+    try:
+        owner = _human_owner(conn, _principal_row(conn, p.id))
+    except ApiError:
+        return False
+    members = {r[0] for r in conn.execute("SELECT principal_id FROM channel_members WHERE channel_id = ?", (channel["id"],))}
+    return members == {p.id, owner["id"]}
 
 
 def message_revisions(conn, p: Principal, channel_id: int, message_id: int) -> dict:
