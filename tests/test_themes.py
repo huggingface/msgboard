@@ -167,9 +167,23 @@ def test_themes_restyle_the_board_and_follow_the_account(env):
         pw.expect(page.locator("#messages > .msg").first).to_have_css("background-color", "rgb(255, 255, 255)")
         pw.expect(page.locator("#messages > .msg").first).to_have_css("border-radius", "5px")
         pw.expect(page.locator("#messages > .msg .head .label").first).to_be_hidden()
-        pw.expect(page.locator("#messages > .msg.open-thread .replies")).to_have_css("background-color", "rgb(228, 245, 58)")
-        pw.expect(page.locator("#messages > .msg.open-thread .reply-summary-header")).to_have_css("background-color", "rgb(228, 245, 58)")
-        assert page.locator("#messages > .msg.open-thread").evaluate("e => getComputedStyle(e, '::before').content") != "none"
+        open_card = page.locator("#messages > .msg.open-thread")
+        pw.expect(open_card).to_have_css("border-top-width", "2px")
+        pw.expect(open_card).to_have_css("border-top-color", "rgb(228, 245, 58)")
+        pw.expect(open_card.locator(".reply-summary-header")).not_to_have_css("background-color", "rgb(228, 245, 58)")
+        assert open_card.locator(".replies").evaluate("e => getComputedStyle(e, '::after').content") == "none"
+        assert open_card.evaluate("e => getComputedStyle(e, '::before').content") != "none"
+        assert open_card.locator("> .content").evaluate("e => getComputedStyle(e, '::after').content") != "none"
+        # Stack layers start cleanly below the 2px highlight border + 1px outer hairline (no cutoff).
+        before_top = open_card.evaluate("e => parseFloat(getComputedStyle(e, '::before').top)")
+        card_inner_h = open_card.evaluate("e => e.clientHeight")
+        assert before_top >= card_inner_h + 2.5
+        # Sidebar brand settings button sits flush on the right, leaving the title left-aligned.
+        brand_box = box("aside .brand")
+        title_box = box("aside .brand b")
+        settings_box = box("#settings-open")
+        assert title_box["x"] + title_box["width"] < settings_box["x"]
+        assert (brand_box["x"] + brand_box["width"]) - (settings_box["x"] + settings_box["width"]) <= 20
         assert abs((box("aside")["x"] + box("aside")["width"] - 1) - (box("aside .side-head")["x"] + box("aside .side-head")["width"])) <= 1
 
         # Messenger: bubbles, the same in a channel and a thread. Your own messages sit on the right in the primary

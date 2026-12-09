@@ -95,8 +95,8 @@ body.board-remote #app { display: none !important; }
 /* hidden: no bar at all; the same key sits with the sidebar's settings buttons (each board draws its own) */
 aside .brand .tabs-reveal { display: none; }
 body.tabs-hidden #board-tabs { display: none; }
-body.tabs-hidden aside .brand .tabs-reveal { display: grid; margin-left: auto; }
-.tabs-reveal .boards-ico { width: 13px; height: 13px; }
+body.tabs-hidden aside .brand .tabs-reveal { display: grid; }
+.tabs-reveal .boards-ico { width: 14px; height: 14px; }
 /* each theme's own tab look */
 [data-theme="swiss"] #board-tabs button { font-size: 12px; }
 [data-theme="ledger"] #board-tabs button { font: 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; }
@@ -145,9 +145,9 @@ body.tabs-hidden aside .brand .tabs-reveal { display: grid; margin-left: auto; }
 #app { --panel-w: 400px; }
 #app.with-panel { grid-template-columns: 248px minmax(0, 1fr) var(--panel-w); }
 aside { background: var(--panel); border-right: 1px solid var(--rule); display: flex; flex-direction: column; min-height: 0; }
-.brand { padding: 16px 12px 14px 16px; border-bottom: 1px solid var(--rule); display: flex; align-items: center; justify-content: space-between; }
-.brand b { font-size: 17px; letter-spacing: -.01em; font-weight: 700; }
-.brand button { background: none; border: 0; padding: 4px; color: var(--ink-3); display: grid; place-items: center; }
+.brand { padding: 16px 12px 14px 16px; border-bottom: 1px solid var(--rule); display: flex; align-items: center; gap: 2px; }
+.brand b { font-size: 17px; letter-spacing: -.01em; font-weight: 700; margin-right: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 8px; }
+.brand button { background: none; border: 0; padding: 4px; width: 26px; height: 26px; flex: none; color: var(--ink-3); display: grid; place-items: center; }
 .brand button:hover, .brand button.on { color: var(--ink); }
 .brand .gear { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.3; }
 .nav-scroll { flex: 1; overflow-y: auto; padding-bottom: 8px; }
@@ -769,7 +769,7 @@ main:has(#chat-view[style*="none"]) .unfurl-notice { bottom: 20px; }
 .summary-prefs label { display: block; margin: 10px 0 5px; }
 .summary-prefs select, .summary-prefs textarea { width: 100%; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--rule-2); padding: 8px 10px; }
 .summary-prefs textarea { min-height: 70px; resize: vertical; }
-@media (max-width: 720px) { .shared-summary { margin-left: 16px; margin-right: 16px; } #panel-summarize { font-size: 11px; padding: 4px 6px; } }
+@media (max-width: 720px) { .shared-summary { margin-left: 16px; margin-right: 16px; } }
 /* A fold is a control between messages, not another stop on Ruled's avatar spine. */
 #panel-scroll > .agent-fold::after, #panel-scroll > .shared-summary::after { display: none; }
 @media (max-width: 720px) { .agent-fold { margin-left: 16px; margin-right: 16px; } }
@@ -901,7 +901,6 @@ main:has(#chat-view:not([style*="none"])):has(#composer .fmt-bar:not(.hidden)) .
 .body .chan-link { font-weight: 600; cursor: pointer; text-decoration: underline dotted; text-decoration-thickness: 1px; text-underline-offset: 2px; }
 .body .chan-link:hover { text-decoration-style: solid; }
 .body .chan-link:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
-.msg.for-me { box-shadow: inset 2px 0 0 var(--ink); }
 .act { padding: 10px 24px; border-bottom: 1px solid var(--rule); cursor: pointer; display: grid; grid-template-columns: 36px minmax(0, 1fr); column-gap: 12px; }
 .act:hover { background: var(--hover); }
 .act .where { display: flex; gap: 8px; align-items: baseline; font: 11px var(--mono); color: var(--ink-3); margin-bottom: 2px; }
@@ -1449,7 +1448,7 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme] .body .mention { color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); text-decoration: none; padding: 0 3px; white-space: nowrap; }
 [data-theme] .body .mention.mine { background: var(--accent); color: var(--on-accent); }
 [data-theme] .body .mention.inactive { color: var(--ink-deact); background: none; }
-[data-theme] .msg.for-me, [data-theme] .msg.open-thread, [data-theme] .msg.pinned { box-shadow: inset 2px 0 0 var(--accent); }
+[data-theme] .msg.open-thread, [data-theme] .msg.pinned { box-shadow: inset 2px 0 0 var(--accent); }
 
 /* ---- Swiss: the standard look, set for reading. Larger text, a stepped grey scale, a grey sidebar. */
 @media (prefers-color-scheme: light) {
@@ -1790,12 +1789,6 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   box-shadow: inset 2px 0 0 var(--ink);
 }
 [data-theme="paper"] .msg.pinned:hover { background: var(--hover); }
-[data-theme="paper"] .msg.for-me {
-  background: color-mix(in srgb, var(--ink) 3.5%, transparent);
-  box-shadow: none;
-}
-[data-theme="paper"] .msg.for-me:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
-[data-theme="paper"] .msg.pinned.for-me { box-shadow: inset 2px 0 0 var(--ink); }
 [data-theme="paper"] .msg.open-thread {
   background: linear-gradient(to right, color-mix(in srgb, var(--accent) var(--paper-open-tint), transparent), transparent 85%);
   box-shadow: inset 2px 0 0 var(--accent);
@@ -2294,9 +2287,6 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   background: color-mix(in srgb, var(--accent) 4%, transparent);
   box-shadow: inset 3px 0 0 var(--accent);
 }
-[data-theme="grid"] #messages > .msg.for-me:not(.open-thread) {
-  box-shadow: inset 3px 0 0 var(--accent);
-}
 
 /* Message typography, hidden kind labels in message rows, code, tables, quotes, reactions */
 [data-theme="grid"] .msg .head .name { font-weight: 640; font-size: 13.5px; line-height: 20px; }
@@ -2676,7 +2666,6 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme="ruled"] .msg .body { font-size: 14.5px; line-height: 1.6; letter-spacing: -.003em; }
 [data-theme="ruled"] .msg.pinned { background: transparent; box-shadow: inset 2px 0 0 var(--rule-2); }
 [data-theme="ruled"] .pin-label { font: 500 10px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); margin: 0 0 4px; }
-[data-theme="ruled"] .msg.for-me { box-shadow: inset 2px 0 0 var(--accent); }
 
 /* sparing accent: links and mentions of others stay ink; mentions of you use accent text without a box */
 [data-theme="ruled"] .body a:not([data-board-file]) { color: var(--ink); text-decoration: underline; text-decoration-color: var(--rule-2); text-underline-offset: 2.5px; }
@@ -2721,13 +2710,6 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   border-color: var(--accent); border-width: 0 0 1.5px 1.5px; left: -30.75px; bottom: 11.25px;
 }
 [data-theme="ruled"] .msg.open-thread .replies b { color: var(--accent); text-decoration: none; }
-[data-theme="ruled"] .msg.open-thread .replies::before {
-  content: ""; order: 2; flex: 1; min-width: 14px; height: 1px; margin-left: 4px;
-  background: linear-gradient(90deg, var(--accent) 1px, transparent 1px) 0 0 / 4px 1px repeat-x;
-}
-[data-theme="ruled"] .msg.open-thread .replies::after {
-  content: "OPEN →"; order: 3; font: 600 10px/1 var(--mono); letter-spacing: .09em; color: var(--accent); white-space: nowrap;
-}
 
 /* hover actions: crisp border, flat surface */
 [data-theme="ruled"] .actions { background: var(--bg); border: 1px solid var(--rule-2); right: 28px; top: -8px; }
@@ -2863,6 +2845,9 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   height: 46px; min-height: 46px; padding: 0 12px 0 18px; gap: 10px;
   align-items: center; background: var(--card); border-bottom: 1px solid var(--hair);
 }
+[data-theme="cards"] .brand { padding: 0 10px 0 18px; gap: 2px; }
+[data-theme="cards"] .brand button:hover,
+[data-theme="cards"] .brand button.on { background: var(--well); color: var(--ink); }
 [data-theme="cards"] .brand b,
 [data-theme="cards"] .topbar h2 { font-weight: 600; font-size: 15px; letter-spacing: -.014em; }
 [data-theme="cards"] .topbar > h2,
@@ -2999,13 +2984,9 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme="cards"] .msg .pin-label {
   font: 500 10px/1.2 var(--mono); letter-spacing: .05em; text-transform: uppercase; color: var(--ink-3); margin-bottom: 4px;
 }
-/* no left-edge highlight bar anywhere: full border for mentions, quiet tint for pins */
+/* no left-edge highlight bar anywhere: quiet tint for pins; mentions highlight the @name inline */
 [data-theme="cards"] .msg.pinned { background: var(--card2); box-shadow: none; }
-[data-theme="cards"] .msg.for-me,
 [data-theme="cards"] .msg.open-thread { box-shadow: none; }
-[data-theme="cards"] :is(#panel, #search, .threads-item, #tasks-dm-messages) .msg.for-me {
-  box-shadow: inset 0 0 0 1.5px var(--mark);
-}
 [data-theme="cards"] .body code {
   font: 400 12.5px/1.3 var(--mono); background: var(--well); border: 1px solid var(--hair);
   border-radius: 3px; padding: 1px 4px;
@@ -3112,7 +3093,10 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   height: 47px; min-height: 47px; border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--sh2);
 }
 [data-theme="cards"] main > #chat-view > #scroll { padding: 10px 0 4px; }
-[data-theme="cards"] #messages { padding: 0 0 10px; }
+[data-theme="cards"] #messages { padding: 1px 2px 10px 2px; }
+@media (min-width: 721px) {
+  [data-theme="cards"] #app.with-panel #messages { padding-right: 26px; }
+}
 [data-theme="cards"] #messages > .older { margin: 2px 0 8px; padding: 0; }
 [data-theme="cards"] #messages > .day {
   display: inline-block; width: fit-content; margin: 12px 0 10px; padding: 5px 8px;
@@ -3170,26 +3154,38 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   background: var(--card2); border-color: var(--line); box-shadow: var(--sh1);
 }
 [data-theme="cards"] #messages > .msg.pinned:hover { background: var(--card2); }
-[data-theme="cards"] #messages > .msg.for-me:not(.open-thread) {
-  border-color: var(--mark-edge); box-shadow: inset 0 0 0 1.5px var(--mark), var(--sh1);
-}
-[data-theme="cards"] #messages > .msg.for-me:not(.open-thread):hover { border-color: var(--mark-edge); }
-[data-theme="cards"] #messages > .msg.for-me:not(.open-thread)::before,
-[data-theme="cards"] #messages > .msg.for-me:not(.open-thread)::after { border-color: var(--mark-edge); }
 [data-theme="cards"] #messages > .msg.open-thread {
-  border: 1px solid var(--ink); box-shadow: inset 0 0 0 .5px var(--ink), var(--sh1);
+  --pl: 15px; --pr: 17px; --pb: 12px;
+  padding-top: 12px;
+  border: 2px solid var(--mark);
+  box-shadow: 0 0 0 1px var(--mark-edge), var(--sh1);
 }
+[data-theme="cards"] #messages > .msg.open-thread:hover { border-color: var(--mark); }
 [data-theme="cards"] #messages > .msg.open-thread:not(.pinned) { background: var(--card); }
 [data-theme="cards"] #messages > .msg.open-thread::before,
-[data-theme="cards"] #messages > .msg.open-thread::after { border-color: var(--ink); }
-[data-theme="cards"] #messages > .msg.open-thread .replies {
-  background: var(--mark); border-top-color: var(--ink); color: var(--mark-ink);
-}
-[data-theme="cards"] #messages > .msg.open-thread .replies b { color: var(--mark-ink); }
-[data-theme="cards"] #messages > .msg.open-thread .replies .when { color: var(--mark-ink); opacity: .68; }
-[data-theme="cards"] #messages > .msg.open-thread .replies::after {
-  content: "OPEN \2192"; margin-left: auto; flex: none; white-space: nowrap;
-  font: 600 10px/1 var(--mono); letter-spacing: .07em; text-transform: uppercase; color: var(--mark-ink);
+[data-theme="cards"] #messages > .msg.open-thread::after { border-color: var(--mark-edge); }
+[data-theme="cards"] #messages > .msg.open-thread:has(.replies)::before { top: calc(100% + 3px); }
+[data-theme="cards"] #messages > .msg.open-thread:has(.replies)::after { top: calc(100% + 7px); }
+[data-theme="cards"] #messages > .msg.open-thread .reply-summary-widget { border-radius: 0 0 calc(var(--r) - 2px) calc(var(--r) - 2px); }
+@media (min-width: 721px) {
+  [data-theme="cards"] #app.with-panel #messages > .msg.open-thread > .content::after {
+    content: "\203A";
+    position: absolute;
+    left: calc(100% + 6px);
+    top: 50%;
+    transform: translateY(-50%);
+    width: 16px;
+    height: 26px;
+    display: grid;
+    place-items: center;
+    border-radius: 4px;
+    background: var(--mark);
+    border: 1px solid var(--mark-edge);
+    color: var(--mark-ink);
+    font: 600 15px/1 var(--sans);
+    box-shadow: var(--sh1);
+    pointer-events: none;
+  }
 }
 [data-theme="cards"] main > #chat-view > .composer {
   margin-top: 8px; padding: 10px; background: var(--card2);
@@ -3263,6 +3259,7 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   [data-theme="cards"] .topbar .close { width: 32px; height: 32px; margin-top: 0; margin-right: 0; margin-bottom: 0; font-size: 20px; }
   [data-theme="cards"] #menu { border-radius: 3px; border-color: var(--line); }
   [data-theme="cards"] #messages > .msg { --pl: 12px; --pr: 14px; --pb: 12px; --av: 28px; --gap: 10px; padding: 12px var(--pr) var(--pb) var(--pl); }
+  [data-theme="cards"] #messages > .msg.open-thread { --pl: 11px; --pr: 13px; --pb: 11px; padding-top: 11px; }
   [data-theme="cards"] #panel .msg { padding: 12px 14px; grid-template-columns: 28px minmax(0, 1fr); column-gap: 10px; }
   [data-theme="cards"] #panel .composer,
   [data-theme="cards"] main > #chat-view > .composer { padding: 8px; }
@@ -3289,7 +3286,7 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme="messenger"] .summary-meta,[data-theme="messenger"] .summary-refresh{color:inherit}
 [data-theme="paper"] .summary-toggle{font-family:var(--serif,Georgia,serif);font-size:14px}
 [data-theme="grid"] .reply-summary-widget,[data-theme="ruled"] .reply-summary-widget{border:2px solid var(--ink);border-radius:0}
-[data-theme="cards"] #messages .msg .reply-summary-widget{margin:8px calc(var(--pr)*-1) calc(var(--pb)*-1) calc((var(--pl) + var(--av) + var(--gap))*-1);width:calc(100% + var(--pl) + var(--av) + var(--gap) + var(--pr));max-width:none;border:0;border-top:1px solid var(--hair);border-radius:0 0 4px 4px;background:var(--card)}
+[data-theme="cards"] #messages .msg .reply-summary-widget{margin:8px calc(var(--pr)*-1) calc(var(--pb)*-1) calc((var(--pl) + var(--av) + var(--gap))*-1);width:calc(100% + var(--pl) + var(--av) + var(--gap) + var(--pr));max-width:none;border:0;border-top:1px solid var(--hair);border-radius:0 0 calc(var(--r) - 1px) calc(var(--r) - 1px);background:var(--card2);overflow:hidden}
 [data-theme="cards"] .summary-info{border-color:var(--line);border-radius:4px;background:var(--card)}
 @media(max-width:600px){.reply-summary-header{gap:5px;padding:0 8px}.reply-summary-header .replies .when{display:none}.summary-toggle{font-size:11px}.summary-expanded{padding:0 10px 10px}}
 
@@ -3301,7 +3298,6 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 .reply-summary-widget:has(.replies.for-me) { border-color: var(--ink); }
 [data-theme="paper"] #messages .msg.open-thread .reply-summary-widget,
 [data-theme="paper"] #messages .reply-summary-widget:has(.replies.for-me) { border-color: var(--accent); box-shadow: 2px 2px 0 color-mix(in srgb, var(--accent) 24%, transparent); }
-[data-theme="cards"] #messages .msg.open-thread .reply-summary-header { background: var(--mark); color: var(--mark-ink); }
 [data-theme="grid"] #messages .msg.open-thread .reply-summary-header { background: var(--grid-open-bg); color: var(--grid-open-ink); border-color: var(--grid-hi-border); }
 </style>
 <script>
@@ -3405,7 +3401,7 @@ try { applyScheme(localStorage.getItem("msgboard:scheme")); } catch {}
   </main>
   <section id="panel" class="hidden">
     <div class="resizer" id="panel-resize" role="separator" aria-orientation="vertical" aria-label="Resize side panel" tabindex="0" title="Drag to resize · double-click to reset"></div>
-    <div class="topbar"><h2 id="panel-title"></h2><span class="desc" id="panel-sub"></span><button id="panel-summarize" class="btn ghost small summary-action hidden" type="button">Summarize thread</button><button id="panel-pin-thread" class="btn ghost small thread-pin-toggle hidden" type="button" aria-label="Pin thread"></button><button id="panel-subscribe" class="btn ghost small subscription-toggle hidden" type="button"></button><button class="close" id="panel-close" aria-label="Close">×</button></div>
+    <div class="topbar"><h2 id="panel-title"></h2><span class="desc" id="panel-sub"></span><button id="panel-pin-thread" class="btn ghost small thread-pin-toggle hidden" type="button" aria-label="Pin thread"></button><button id="panel-subscribe" class="btn ghost small subscription-toggle hidden" type="button"></button><button class="close" id="panel-close" aria-label="Close">×</button></div>
     <div class="scroll" id="panel-scroll"></div>
     <div class="composer hidden" id="panel-composer"></div>
   </section>
@@ -9610,7 +9606,6 @@ function openPanel(kind, title, sub) {
   $("panel-composer").classList.toggle("hidden", kind !== "thread");
   $("panel-subscribe").classList.toggle("hidden", kind !== "thread");
   $("panel-pin-thread").classList.toggle("hidden", kind !== "thread");
-  $("panel-summarize").classList.toggle("hidden", kind !== "thread" || state.me.identity_type !== "user" || !can("post"));
   if (kind !== "thread") clearTimeout(summaryTimer);
   paintThreadPin();
   paintSubscriptionButtons();
@@ -9733,7 +9728,6 @@ function renderThread(stickToBottom, force = false) {
   const restore = stickToBottom ? null : keepThreadPosition(box);
   if (stickToBottom) clearJumpAnchor(box);
   box.innerHTML = "";
-  box.insertAdjacentHTML("beforeend", sharedSummaryHTML("thread"));
   renderList(box, [root], { inThread: true, noDays: true, rootId: root.id, deferHydrate: true });
   const n = state.thread.length;
   box.insertAdjacentHTML("beforeend", `<div class="thread-count label">${n ? n + (n === 1 ? " reply" : " replies") : "No replies yet"}</div>`);
@@ -10049,9 +10043,7 @@ async function requestThreadSummary(key) {
   }
 }
 function bindSummaryControls() {
-  const panel = state.panel, box = $("panel-scroll"), pending = summaryPending("thread");
-  $("panel-summarize").textContent = pending ? "Waiting…" : summaryItems("thread").some((s) => s.status === "ready") ? "Refresh thread" : "Summarize thread";
-  $("panel-summarize").disabled = !!pending || !!panel.summaryBusy;
+  const panel = state.panel, box = $("panel-scroll");
   box.querySelectorAll("[data-summary-action]").forEach((b) => b.onclick = () => requestThreadSummary(b.dataset.summaryAction));
   box.querySelectorAll("[data-block-summary-toggle]").forEach((b) => b.onclick = () => {
     panel.blockSummaryOpen ||= new Set();
@@ -10079,7 +10071,6 @@ function bindSummaryControls() {
     if (state.panel === panel) refreshThreadSummaries(panel);
   });
 }
-$("panel-summarize").onclick = () => requestThreadSummary("thread");
 document.addEventListener("visibilitychange", () => {
   clearTimeout(summaryTimer);
   if (!document.hidden && state.panel?.type === "thread") refreshThreadSummaries(state.panel);

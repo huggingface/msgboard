@@ -41,9 +41,13 @@ def test_summary_settings_thread_block_sharing_and_phone(env, tmp_path):
         page.locator('#summary-preferences').screenshot(path=str(tmp_path / 'summary-settings.png'))
         page.goto(env.url + '/#summary-work')
         page.locator(f'#messages .replies[data-thread="{root["id"]}"]').click()
-        page.locator('#panel-summarize').click()
-        card = page.locator('[data-summary-card="thread"]')
-        pw.expect(card).to_contain_text('Waiting for Summarizer')
+        pw.expect(page.locator('#panel-summarize')).to_have_count(0)
+        pw.expect(page.locator('[data-summary-card="thread"]')).to_have_count(0)
+        inline = page.locator(f'[data-inline-summary="{root["id"]}"]')
+        inline.locator('[data-summary-toggle]').click()
+        inline_content = inline.locator('.summary-expanded')
+        inline_content.get_by_role('button', name='Summarize', exact=True).click()
+        pw.expect(inline_content).to_contain_text('Waiting for Summarizer')
         jobs = sam.summaries(cid, root['id'])['summaries']
         job = jobs[0]
         source = agent.summary_request(job['id'])
@@ -51,23 +55,25 @@ def test_summary_settings_thread_block_sharing_and_phone(env, tmp_path):
         assert len(source['messages']) == 5
         body = f'- Keep exports **private**.\n- Compatibility checks pass. [source](#msg/{replies[1]["id"]})\n- Human decision: choose the default destination.'
         agent.complete_summary(job['id'], body, model='test-model')
-        pw.expect(card).to_contain_text('Human decision: choose the default destination.')
-        pw.expect(card.locator('strong')).to_have_text('private')
-        pw.expect(page.locator('#panel-summarize')).to_have_text('Refresh thread')
+        pw.expect(inline_content).to_contain_text('Human decision: choose the default destination.', timeout=15000)
+        pw.expect(inline_content.locator('strong')).to_have_text('private')
+        pw.expect(inline_content.get_by_role('button', name='Refresh summary', exact=True)).to_be_visible()
+        pw.expect(page.locator('[data-summary-card="thread"]')).to_have_count(0)
         page.locator('#panel').screenshot(path=str(tmp_path / 'summary-thread.png'))
         page.emulate_media(color_scheme='dark')
         page.locator('#panel').screenshot(path=str(tmp_path / 'summary-dark.png'))
         page.emulate_media(color_scheme='light')
-        # Another person reads the same saved result without selecting an agent or causing a DM.
+        # Another person reads the same saved result from the channel widget without selecting an agent or causing a DM.
         reader_ctx, reader = open_page(thom_token)
         reader.goto(env.url + '/#summary-work')
-        reader.locator(f'#messages .replies[data-thread="{root["id"]}"]').click()
-        pw.expect(reader.locator('[data-summary-card="thread"]')).to_contain_text('requested by Sam')
+        reader_inline = reader.locator(f'[data-inline-summary="{root["id"]}"]')
+        reader_inline.locator('[data-summary-toggle]').click()
+        pw.expect(reader_inline.locator('.summary-expanded')).to_contain_text('Human decision: choose the default destination.')
         assert thom.me().get('prefs', {}).get('summary_agent_id') is None
         dms = [m for m in agent.activity_page(0)['messages'] if m['reason'] == 'dm']
         assert len(dms) == 1
         # A summary's source link reveals a middle reply using the existing thread navigation.
-        reader.locator('[data-summary-card="thread"] a').click()
+        reader_inline.locator('.summary-expanded a').click()
         pw.expect(reader.locator(f'#panel-scroll .msg[data-mid="{replies[1]["id"]}"]')).to_be_visible()
         block_key = f'block:{replies[0]["id"]}'
         page.locator(f'[data-summary-action="{block_key}"]').click()
@@ -88,22 +94,24 @@ def test_summary_settings_thread_block_sharing_and_phone(env, tmp_path):
         phone_ctx, phone = open_page(token, width=390)
         phone.goto(env.url + '/#summary-work')
         phone.locator(f'#messages .replies[data-thread="{root["id"]}"]').click()
-        pw.expect(phone.locator('#panel-summarize')).to_be_visible()
-        pw.expect(phone.locator('[data-summary-card="thread"]')).to_contain_text('Human decision:')
+        pw.expect(phone.locator('#panel-summarize')).to_have_count(0)
+        pw.expect(phone.locator('[data-summary-card="thread"]')).to_have_count(0)
         assert phone.evaluate('document.documentElement.scrollWidth <= innerWidth')
         phone.locator('#panel').screenshot(path=str(tmp_path / 'summary-phone.png'))
-        # The summary is a panel, not another message on Ruled's avatar spine.
+        # A block summary is a panel, not another message on Ruled's avatar spine.
         with env.http(token) as h:
             assert h.put('/me/prefs', json={'theme': 'ruled'}).status_code == 200
         phone.reload()
         phone.locator(f'#messages .replies[data-thread="{root["id"]}"]').click()
-        phone_card = phone.locator('[data-summary-card="thread"]')
-        pw.expect(phone_card).to_contain_text('Human decision:')
-        assert phone_card.evaluate("e => getComputedStyle(e, '::after').display") == 'none'
+        phone.locator(f'[data-block-summary-toggle="{block_key}"]').click()
+        phone_card = phone.locator(f'[data-summary-card="{block_key}"]')
+        pw.expect(phone_card).to_contain_text('privacy is preserved')
+        assert phone.locator('.agent-fold').evaluate("e => getComputedStyle(e, '::after').display") == 'none'
+        assert phone_card.evaluate("e => getComputedStyle(e, '::after').content") == 'none'
         assert phone.evaluate('document.documentElement.scrollWidth <= innerWidth')
         sam.edit(cid, root['id'], 'Changed constraint: do not export yet.')
-        pw.expect(card).to_contain_text('Source changed', timeout=15000)
-        pw.expect(card).not_to_contain_text('Keep exports')
+        pw.expect(inline_content).to_contain_text('Source changed', timeout=15000)
+        pw.expect(inline_content).not_to_contain_text('Keep exports')
         assert not errors, errors
         phone_ctx.close()
         reader_ctx.close()
@@ -210,21 +218,19 @@ def test_summarize_before_initial_read_reuses_cache_but_refresh_does_not(env):
 
         page.route('**' + path, hold_first_read)
         page.goto(env.url + '/#summary-cache')
+        widget = page.locator(f'[data-inline-summary="{root["id"]}"]')
         with page.expect_request(lambda r: r.method == 'GET' and r.url.endswith(path)):
-            page.locator(f'#messages .replies[data-thread="{root["id"]}"]').click()
-        pw.expect(page.locator('#panel-summarize')).to_have_text('Summarize thread')
-        with page.expect_response(lambda r: r.request.method == 'POST' and r.url.endswith(path)) as saved:
-            page.locator('#panel-summarize').click()
-        assert saved.value.request.post_data_json['refresh'] is False
-        assert saved.value.json()['id'] == job['id']
-        pw.expect(page.locator('[data-summary-card="thread"]')).to_contain_text('The shared cached result')
-        assert len([m for m in agent.activity_page(0)['messages'] if m['reason'] == 'dm']) == 1
+            widget.locator('[data-summary-toggle]').click()
+        pw.expect(widget.locator('.summary-expanded')).to_contain_text('Loading summary')
+        pw.expect(widget.locator('[data-inline-request]')).to_have_count(0)
         held[0][0].fulfill(response=held[0][1])
+        pw.expect(widget.locator('.summary-expanded')).to_contain_text('The shared cached result')
+        assert len([m for m in agent.activity_page(0)['messages'] if m['reason'] == 'dm']) == 1
         with page.expect_response(lambda r: r.request.method == 'POST' and r.url.endswith(path)) as refreshed:
-            page.locator('#panel-summarize').click()
+            widget.get_by_role('button', name='Refresh summary', exact=True).click()
         assert refreshed.value.request.post_data_json['refresh'] is True
         assert refreshed.value.json()['id'] != job['id']
-        pw.expect(page.locator('[data-summary-card="thread"]')).to_contain_text('Waiting for')
+        pw.expect(widget.locator('.summary-expanded')).to_contain_text('Waiting for')
         assert len([m for m in agent.activity_page(0)['messages'] if m['reason'] == 'dm']) == 2
         browser.close()
 

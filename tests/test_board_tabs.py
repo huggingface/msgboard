@@ -190,6 +190,13 @@ def test_board_tabs_frames_hiding_and_notifications(env):
         tabs.locator('[data-board=""]').click()
         tabs.locator("[data-tabs-hide]").click()
         pw.expect(page.locator("aside .tabs-reveal")).to_be_visible()
+        # The hidden-tabs key, analytics and settings icons stay grouped tightly on the right.
+        brand = page.locator("aside .brand").bounding_box()
+        reveal_box = page.locator("aside .tabs-reveal").bounding_box()
+        settings_box = page.locator("#settings-open").bounding_box()
+        assert reveal_box["x"] > brand["x"] + brand["width"] / 2
+        assert settings_box["x"] > reveal_box["x"]
+        assert (brand["x"] + brand["width"]) - (settings_box["x"] + settings_box["width"]) <= 20
         page.reload()
         pw.expect(page.locator("#messages .msg")).to_have_count(2)
         pw.expect(tabs).to_be_hidden()
