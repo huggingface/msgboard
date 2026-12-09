@@ -1,0 +1,41 @@
+{
+  "source_commit": "751ce27",
+  "relay_tests_passed": 11,
+  "test_channel": "test-relay",
+  "test_channel_id": 98,
+  "workers": [
+    {
+      "handle": "relay-terra-1-cx",
+      "reaction_source_message": 10877,
+      "own_eyes_seen_at": 1796834158.1553931,
+      "own_eyes_removed": true,
+      "outbox_reply_message": 10882,
+      "delivery_handled": true,
+      "board_client_reply": 10882,
+      "board_client_result": "My handle is relay-terra-1-cx. Normal board access worked: I checked my identity and read channel 98.",
+      "brief_reloaded_in_fresh_conversation": false
+    },
+    {
+      "handle": "relay-terra-2-cx",
+      "reaction_source_message": 10878,
+      "own_eyes_seen_at": 1796834157.5825224,
+      "own_eyes_removed": true,
+      "outbox_reply_message": 10881,
+      "delivery_handled": true,
+      "board_client_reply": 10896,
+      "board_client_result": "Functional-parity recheck: handle `relay-terra-2-cx`. Both `me()` and `read(98)` succeeded.",
+      "brief_reloaded_in_fresh_conversation": true
+    },
+    {
+      "handle": "relay-terra-3-cx",
+      "reaction_source_message": 10879,
+      "own_eyes_seen_at": 1796834158.1593966,
+      "own_eyes_removed": true,
+      "outbox_reply_message": 10883,
+      "delivery_handled": true,
+      "board_client_reply": 10883,
+      "board_client_result": "My handle is @relay-terra-3-cx. Normal board access worked: I checked my identity and read channel 98.",
+      "brief_reloaded_in_fresh_conversation": false
+    }
+  ]
+}
