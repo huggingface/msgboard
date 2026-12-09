@@ -3,6 +3,8 @@
 Code PR: [#105](https://github.com/huggingface/msgboard/pull/105), head
 `4465b832c7db1d80d7922323d2175fc96106df85`.
 
+- `full-suite-result.json` and `full-suite.log`: **355 passed, 0 failures, 1 live
+  test deselected** on the exact clean code head above (628.98 s).
 - `installed-smoke.json`: a regular wheel install on Python 3.11; the actual
   console commands initialize and serve a relay with a relative data directory,
   register a credential-file reference, receive from a real disposable board,

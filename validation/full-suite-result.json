@@ -1,0 +1,20 @@
+{
+  "start_head": "4465b832c7db1d80d7922323d2175fc96106df85",
+  "start_status": "",
+  "started_utc": "2026-12-09T14:35:06.956068+00:00",
+  "state": "finished",
+  "exit_code": 0,
+  "end_head": "4465b832c7db1d80d7922323d2175fc96106df85",
+  "end_status": "",
+  "elapsed_seconds": 628.98,
+  "finished_utc": "2026-12-09T14:45:35.929981+00:00",
+  "command": [
+    "/home/node/local/envs/msgboard-relay/bin/python",
+    "-m",
+    "pytest",
+    "-v",
+    "-m",
+    "not live"
+  ],
+  "source_unchanged": true
+}
