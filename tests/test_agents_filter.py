@@ -147,12 +147,18 @@ def test_admin_agents_filter_bar_interactions_mutations_and_edge_cases(env):
         pw.expect(rows).to_have_count(1)
 
         eval_row.locator(f'[data-atoggle="{lew_eval["id"]}"]').click()
-        pw.expect(eval_row).to_contain_text("deactivated")
-        pw.expect(eval_row.locator(f'[data-atoggle="{lew_eval["id"]}"]')).to_have_text("reactivate")
+        inactive_eval = page.locator("#agents-deactivated-tbody tr", has_text="Eval Runner")
+        reactivate = inactive_eval.get_by_role("button", name="reactivate", exact=True)
+        pw.expect(inactive_eval).to_contain_text("deactivated")
+        pw.expect(reactivate).to_be_visible()
         pw.expect(mine_btn).to_have_attribute("aria-pressed", "true")
-        pw.expect(rows).to_have_count(1)
+        pw.expect(meta).to_contain_text("Showing 1 of 5")
+        pw.expect(rows).not_to_contain_text("Eval Runner")
+        search_inp.fill("triage")
+        pw.expect(inactive_eval).to_have_count(0)
+        search_inp.fill("eval")
 
-        eval_row.locator(f'[data-atoggle="{lew_eval["id"]}"]').click()
+        reactivate.click()
         pw.expect(eval_row.locator(f'[data-atoggle="{lew_eval["id"]}"]')).to_have_text("deactivate")
         pw.expect(rows).to_have_count(1)
 
@@ -260,16 +266,24 @@ def test_admin_agents_filter_bar_interactions_mutations_and_edge_cases(env):
     assert not errors
 
 
-def test_non_admin_my_agents_tab_unaffected(env):
+def test_non_admin_my_agents_can_reactivate_only_their_agents(env):
     _, _, lewis_c = env.human("lewis", role="admin", display_name="Lewis")
     _, carlos_token, carlos_c = env.human("carlos", role="member", display_name="Carlos")
-    env.agent("lew-bot", owner=lewis_c, display_name="Lewis Bot")
-    env.agent("car-bot", owner=carlos_c, display_name="Carlos Bot")
+    lewis_bot, _, _ = env.agent("lew-bot", owner=lewis_c, display_name="Lewis Bot")
+    carlos_bot, _, _ = env.agent("car-bot", owner=carlos_c, display_name="Carlos Bot")
+    env.agent("car-active", owner=carlos_c, display_name="Carlos Active")
+    lewis_c.update_identity(lewis_bot["id"], disabled=True)
+    carlos_c.update_identity(carlos_bot["id"], disabled=True)
+    with env.http(carlos_token) as http:
+        assert http.patch(f'/principals/{lewis_bot["id"]}', json={"disabled": False}).status_code == 403
 
     errors = []
     with pw.sync_playwright() as p:
         browser = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
-        ctx = _new_context(browser, carlos_token, viewport={"width": 1200, "height": 860})
+        ctx = _new_context(
+            browser, carlos_token, viewport={"width": 390, "height": 844},
+            color_scheme="dark", is_mobile=True, has_touch=True,
+        )
         page = ctx.new_page()
         page.on("pageerror", lambda err: errors.append(str(err)))
 
@@ -284,8 +298,17 @@ def test_non_admin_my_agents_tab_unaffected(env):
         assert "owner" not in headers
         rows = page.locator("#agents-tbody tr")
         pw.expect(rows).to_have_count(1)
-        pw.expect(rows.first).to_contain_text("Carlos Bot")
-        assert "Lewis Bot" not in page.locator("#agents-tbody").inner_text()
+        pw.expect(rows.first).to_contain_text("Carlos Active")
+        deactivated = page.get_by_role("table", name="Deactivated agents")
+        pw.expect(deactivated).to_contain_text("Carlos Bot")
+        pw.expect(page.locator("#sbody")).not_to_contain_text("Lewis Bot")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        reactivate = deactivated.get_by_role("button", name="reactivate", exact=True)
+        reactivate.scroll_into_view_if_needed()
+        reactivate.tap()
+        pw.expect(rows).to_have_count(2)
+        pw.expect(rows.filter(has_text="Carlos Bot")).to_contain_text("deactivate")
+        pw.expect(deactivated).to_be_hidden()
 
         ctx.close()
         browser.close()
