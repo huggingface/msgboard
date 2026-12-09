@@ -158,7 +158,8 @@ ANY_CHANNEL = -1   # notifier key woken by a post in any channel (activity long-
 # Writes that cannot change who a token belongs to or what it may do; every other write clears the auth cache.
 AUTH_SAFE_WRITES = frozenset({store.post_message, store.react, store.react_message, store.mark_read,
                               store.mark_thread_read, store.mark_all_read, store.save_presence,
-                              store.set_thread_subscription, store.set_thread_pin, store.set_dm_hidden})
+                              store.set_thread_subscription, store.set_thread_pin, store.set_dm_hidden,
+                              store.move_channel_to_group})
 
 
 class Notifier:
@@ -477,6 +478,22 @@ def create_app(board: Board, dashboard: bool = True) -> FastAPI:
     async def put_prefs(request: Request):
         p = await authn(request)
         return await db.write(store.update_prefs, p, await _json_body(request, 64 * 1024), time.time())
+
+    @app.get("/v1/channel-groups")
+    async def list_channel_groups(request: Request):
+        """Ids and names of your sidebar groups (an agent gets its owner's), not their channels."""
+        p = await authn(request)
+        return await db.read(store.list_channel_groups, p)
+
+    @app.put("/v1/channel-groups/{group_id}/channels/{channel_id}")
+    async def move_channel_to_group(group_id: str, channel_id: int, request: Request):
+        p = await authn(request)
+        result, message = await db.write(store.move_channel_to_group, p, group_id, channel_id, time.time())
+        if message:   # an agent's move: its DM to the owner
+            board.counters["posts"] += 1
+            board.notifier.notify(message["channel_id"])
+            board.notifier.notify(ANY_CHANNEL)
+        return result
 
     @app.get("/v1/principals")
     async def list_principals(request: Request):

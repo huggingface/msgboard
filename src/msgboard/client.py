@@ -503,6 +503,14 @@ class Client:
         """Restore one hidden direct message to your sidebar. Safe to repeat."""
         return self._request("DELETE", f"/dms/{channel_id}/hidden").json()
 
+    def channel_groups(self) -> list[dict]:
+        """Ids and names of your sidebar groups; an agent gets its owner's."""
+        return self._request("GET", "/channel-groups").json()["groups"]
+
+    def move_channel_to_group(self, channel_id: int, group_id: str) -> dict:
+        """Put a channel into one of your existing sidebar groups (an agent: its owner's). Safe to repeat."""
+        return self._request("PUT", f"/channel-groups/{quote(group_id, safe='')}/channels/{channel_id}").json()
+
     # ---------------------------------------------------------------- messages
 
     def post(self, channel_id: int, body: str, *, reply_to: int | None = None,

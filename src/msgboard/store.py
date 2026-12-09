@@ -441,15 +441,25 @@ def update_prefs(conn, p: Principal, changes, now: float) -> dict:
     `theme`: how the board looks for you; `theme_colors`: your primary colour for each theme;
     `line_limit`: cap a theme's message text at a reading width (off: the text uses the full width);
     `appearance`: "light" or "dark", or null to follow the device;
-    `hide_unjoined`: list only joined channels in the sidebar (default on; the open channel stays visible)."""
-    supported = {"channel_order", "channel_groups", "show_private", "hide_archived", "hidden_dms", "tab_color",
-                 "theme", "theme_colors", "line_limit", "appearance", "hide_unjoined", "boards",
+    `hide_unjoined`: list only joined channels in the sidebar (default on; the open channel stays visible);
+    `channel_groups`: your sidebar groups, with `channel_groups_rev` the revision they were edited from
+    (a mismatch answers 409 so a stale page cannot overwrite a newer layout)."""
+    supported = {"channel_order", "channel_groups", "channel_groups_rev", "show_private", "hide_archived", "hidden_dms",
+                 "tab_color", "theme", "theme_colors", "line_limit", "appearance", "hide_unjoined", "boards",
                  "summary_agent_id", "summary_prompt"}
     if not isinstance(changes, dict) or set(changes) - supported:
-        raise bad_request("supported preferences: channel_order, channel_groups, show_private, hide_archived, hidden_dms, "
-                          "tab_color, theme, theme_colors, line_limit, appearance, hide_unjoined, boards, "
+        raise bad_request("supported preferences: channel_order, channel_groups, channel_groups_rev, show_private, "
+                          "hide_archived, hidden_dms, tab_color, theme, theme_colors, line_limit, appearance, hide_unjoined, boards, "
                           "summary_agent_id, summary_prompt")
     prefs = get_prefs(conn, p.id)
+    if "channel_groups_rev" in changes:
+        base = changes["channel_groups_rev"]
+        if "channel_groups" not in changes or not isinstance(base, int) or isinstance(base, bool):
+            raise bad_request("channel_groups_rev must be an integer sent with channel_groups")
+        # Every write of the groups bumps their revision, which is kept even when the list is cleared.
+        if base != prefs.get("channel_groups_rev", 0):
+            raise ApiError(409, "groups_changed", "your channel groups changed since you loaded them; reload and retry",
+                           details={"channel_groups_rev": prefs.get("channel_groups_rev", 0)})
     if "summary_agent_id" in changes or "summary_prompt" in changes:
         from . import summaries
         if not p.is_human:
@@ -596,8 +606,68 @@ def update_prefs(conn, p: Principal, changes, now: float) -> dict:
             prefs["channel_groups"] = cleaned
         else:
             prefs.pop("channel_groups", None)
+        prefs["channel_groups_rev"] = prefs.get("channel_groups_rev", 0) + 1
     conn.execute("UPDATE principals SET prefs = ? WHERE id = ?", (json.dumps(prefs) if prefs else None, p.id))
     return prefs
+
+
+def _groups_owner(conn, p: Principal):
+    """Whose sidebar groups p arranges: a person's own, or, for an agent, the person who owns it."""
+    if p.is_human:
+        return p
+    row = _principal_row(conn, p.id)   # the current owner, not one cached with the token
+    try:
+        owner = _human_owner(conn, row)
+    except ApiError:
+        raise forbidden("only an agent with a human owner can arrange that person's channel groups")
+    if owner["disabled"] or owner["role"] not in auth.owner_roles_for(row["role"]):
+        raise forbidden("this agent's owner is no longer active")
+    return _principal_obj(owner)
+
+
+def list_channel_groups(conn, p: Principal) -> dict:
+    """The ids and names of your groups (an agent sees its owner's), without the channels in them."""
+    owner = _groups_owner(conn, p)
+    groups = get_prefs(conn, owner.id).get("channel_groups") or []
+    return {"owner_id": owner.id, "groups": [{"id": g["id"], "name": g["name"]} for g in groups]}
+
+
+def move_channel_to_group(conn, p: Principal, group_id: str, channel_id: int, now: float) -> tuple[dict, dict | None]:
+    """Atomically put one channel into one existing sidebar group, taking it out of any other.
+    A person arranges their own groups; an agent arranges its owner's, never anyone else's, and the
+    owner gets a DM from it. Groups are never created, renamed or removed here, and the channel
+    must be readable by both the caller and the owner. Returns the result and the DM posted, if any."""
+    owner = _groups_owner(conn, p)
+    if not p.is_human and not p.may_post:
+        raise forbidden("read-only agents cannot arrange channel groups")
+    ch = channel_for(conn, p, channel_id)
+    if ch["kind"] == "dm":
+        raise bad_request("direct messages stay out of channel groups")
+    if not can_see(conn, owner, ch):
+        raise forbidden("the owner of these groups cannot read this channel")
+    prefs = get_prefs(conn, owner.id)
+    groups = prefs.get("channel_groups") or []
+    target = next((g for g in groups if g["id"] == group_id), None)
+    if target is None:
+        raise not_found("group not found")
+    moved, message = channel_id not in target["channels"], None
+    if moved:
+        for g in groups:
+            g["channels"] = [cid for cid in g["channels"] if cid != channel_id]
+        target["channels"].append(channel_id)
+        if sum(len(g["channels"]) for g in groups) > 1000:
+            raise bad_request("channel_groups may contain at most 1000 channel ids")
+        prefs["channel_groups_rev"] = prefs.get("channel_groups_rev", 0) + 1
+        conn.execute("UPDATE principals SET prefs = ? WHERE id = ?", (json.dumps(prefs), owner.id))
+        audit(conn, p.id, "channel_groups.move", f"principal:{owner.id}",
+              {"channel_id": channel_id, "group_id": group_id}, now)
+        if not p.is_human:
+            dm, _ = open_dm(conn, p, owner.id, now)
+            body = f'I moved #{ch["name"]} into your sidebar group "{target["name"]}".'
+            normalized, digest = normalize_payload(dm["id"], {"body": body})
+            message, _ = post_message(conn, p, dm["id"], f"#group-move:{owner.id}:{prefs['channel_groups_rev']}",
+                                      normalized, digest, now)
+    return {"channel_id": channel_id, "group_id": group_id, "group_name": target["name"], "moved": moved}, message
 
 
 def set_dm_hidden(conn, p: Principal, channel_id: int, hidden: bool, now: float) -> dict:
