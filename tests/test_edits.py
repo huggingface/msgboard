@@ -83,3 +83,24 @@ def test_agents_cannot_edit(env):
         bot.edit(gen["id"], msg["id"], "a better result")
     assert e.value.status == 403 and "follow-up" in str(e.value)
     assert bot.revisions(gen["id"], msg["id"])[-1]["body"] == "a result"
+
+
+def test_agent_edits_own_messages_only_in_dm_with_owner(env):
+    _, ana_id, ana = env.human("ana")
+    _, _, bob = env.human("bob")
+    _, _, bot = env.agent("bot", owner=ana)
+    dm = ana.open_dm(bot.identity["id"])
+    note = bot.post(dm["id"], "Decision: pay 364 euros?")
+    edited = bot.edit(dm["id"], note["id"], "Corrected: pay 364.50 euros?")
+    assert edited["body"] == "Corrected: pay 364.50 euros?" and edited["edited_at"] is not None
+    assert [v["body"] for v in ana.revisions(dm["id"], note["id"])] == ["Decision: pay 364 euros?", "Corrected: pay 364.50 euros?"]
+    # still never someone else's message, nor a DM with another person
+    mine = ana.post(dm["id"], "ok")
+    with pytest.raises(BoardError) as e:
+        bot.edit(dm["id"], mine["id"], "changed")
+    assert e.value.status == 403
+    other = bot.open_dm(bob.identity["id"])
+    hello = bot.post(other["id"], "hello bob")
+    with pytest.raises(BoardError) as e:
+        bot.edit(other["id"], hello["id"], "hi bob")
+    assert e.value.status == 403 and "follow-up" in str(e.value)
