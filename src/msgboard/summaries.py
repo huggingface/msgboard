@@ -71,6 +71,16 @@ def agents(conn, p, now, channel_id=None):
     return {"agents": out}
 
 
+def _touch_thread_root(conn, channel_id: int, thread_id: int) -> None:
+    """Bump the root message's edit_rev so open channel feeds learn about thread summary availability."""
+    row = conn.execute("SELECT edit_rev FROM channels WHERE id = ?", (channel_id,)).fetchone()
+    if row is None:
+        return
+    rev = row["edit_rev"] + 1
+    conn.execute("UPDATE channels SET edit_rev = ? WHERE id = ?", (rev, channel_id))
+    conn.execute("UPDATE messages SET edit_rev = ? WHERE id = ?", (rev, thread_id))
+
+
 def _thread(conn, p, cid, tid):
     _id(cid, "channel_id")
     _id(tid, "thread_id")
@@ -230,6 +240,8 @@ def request(conn, p, cid, tid, payload, request_key, now):
         normalized, digest = store.normalize_payload(dm_id, {"body": body})
         msg, _ = store.post_message(conn, p, dm_id, f"summary-{jid}", normalized, digest, now)
         conn.execute("UPDATE summary_requests SET message_id = ? WHERE id = ?", (msg["id"], jid))
+        if scope == "thread":
+            _touch_thread_root(conn, cid, tid)
         job = conn.execute("SELECT * FROM summary_requests WHERE id = ?", (jid,)).fetchone()
     conn.execute("INSERT INTO summary_receipts VALUES (?, ?, ?, ?)", (p.id, request_key, payload_hash, job["id"]))
     return _view(conn, job, source_rows, now), dm_id
@@ -272,13 +284,17 @@ def result(conn, p, jid, payload, now):
     item = _view(conn, row, rows, now)
     if item["status"] in ("ready", "failed"):
         if (row["body"], row["model"], row["error"]) == (body, model, error):
-            return item
+            return item, None
         raise conflict("summary_finished", "this request already has a result")
     if item["status"] != "pending":
         raise conflict("summary_obsolete", "request expired, was cancelled, or its source changed; stop")
     conn.execute("UPDATE summary_requests SET status = ?, body = ?, model = ?, error = ?, completed_at = ? WHERE id = ?",
                  ("failed" if error else "ready", body, model, error, now, jid))
-    return _view(conn, conn.execute("SELECT * FROM summary_requests WHERE id = ?", (jid,)).fetchone(), rows, now)
+    notify_cid = None
+    if row["scope"] == "thread":
+        _touch_thread_root(conn, row["channel_id"], row["thread_id"])
+        notify_cid = row["channel_id"]
+    return _view(conn, conn.execute("SELECT * FROM summary_requests WHERE id = ?", (jid,)).fetchone(), rows, now), notify_cid
 
 
 def cancel(conn, p, jid, now):
@@ -288,5 +304,9 @@ def cancel(conn, p, jid, now):
     if row is None or not p.is_human or row["requester_id"] != p.id:
         raise not_found("summary request not found")
     _thread(conn, p, row["channel_id"], row["thread_id"])
-    conn.execute("UPDATE summary_requests SET status = 'cancelled' WHERE id = ? AND status = 'pending'", (jid,))
-    return {"cancelled": True}
+    cur = conn.execute("UPDATE summary_requests SET status = 'cancelled' WHERE id = ? AND status = 'pending'", (jid,))
+    notify_cid = None
+    if cur.rowcount > 0 and row["scope"] == "thread":
+        _touch_thread_root(conn, row["channel_id"], row["thread_id"])
+        notify_cid = row["channel_id"]
+    return {"cancelled": True}, notify_cid

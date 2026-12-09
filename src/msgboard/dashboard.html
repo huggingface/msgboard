@@ -5704,7 +5704,7 @@ async function pollLoop(c) {
       const page = await api("GET", `/channels/${c.id}/messages?after=${state.cursor}&limit=200&wait=25&edits_after=${state.editCursor}`, { signal: ctrl.signal });
       if (state.current !== c || navigation !== channelNavigation) return;
       if (page.edit_cursor != null) state.editCursor = Math.max(state.editCursor, page.edit_cursor);
-      if (page.edits && page.edits.length && page.edits.map(applyEdit).some(Boolean) && !page.messages.length) rerenderAfterEdit();
+      if (page.edits && page.edits.length && page.edits.map((e) => applyEdit(e, true)).some(Boolean) && !page.messages.length) rerenderAfterEdit();
       if (page.messages.length) {
         await refreshSubscriptions([...new Set(page.messages.map((m) => m.thread_id).filter(Boolean))]);
         if (state.current !== c || navigation !== channelNavigation || ctrl.signal.aborted) return;
@@ -5739,6 +5739,7 @@ const ICONS = {
   trash: `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3.5 5h11M7 5V3.5h4V5M5 5l.7 9.5h6.6L13 5"/><path d="M7.6 7.5v5M10.4 7.5v5"/></svg>`,
   check: `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3.8 9.4l3.2 3.2 7.2-7.4"/></svg>`,
   wrap: `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 4.5h12M3 8.5h9.2a2.6 2.6 0 0 1 0 5.2H8.5"/><path d="M10.2 12 8.5 13.7l1.7 1.7"/><path d="M3 13.7h3"/></svg>`,
+  summary: `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3.5 5h11M3.5 9h8.5M3.5 13h6"/></svg>`,
 };
 const QUICK_REACTIONS = ["👍", "👎", "✅", "👀", "🎉", "❤️", "😂", "🙏"];
 function reactionsHTML(m) {
@@ -5916,12 +5917,17 @@ window.addEventListener("resize", reactResized);
 if (window.visualViewport) window.visualViewport.addEventListener("resize", reactResized);
 
 // ------------------------------------------------------------------ editing your own messages
-function applyEdit(m) {
+function applyEdit(m, fromPoll = false) {
   if (state.view === "threads") pinnedState.version++;
   // the same message can be held in several places (feed, thread panel, thread root); update every copy
   const copies = new Set([state.byId.get(m.id), state.panel && state.panel.root, ...state.roots, ...state.thread].filter((x) => x && x.id === m.id));
-  copies.forEach((x) => Object.assign(x, { body: m.body, edited_at: m.edited_at, mentions: m.mentions }, m.reactions ? { reactions: m.reactions } : {},
-    "pinned" in m ? { pinned: m.pinned } : {}));
+  copies.forEach((x) => {
+    Object.assign(x, { body: m.body, edited_at: m.edited_at, mentions: m.mentions }, m.reactions ? { reactions: m.reactions } : {},
+      "pinned" in m ? { pinned: m.pinned } : {});
+    if (fromPoll || "has_thread_summary" in m) x.has_thread_summary = !!m.has_thread_summary;
+  });
+  const openView = fromPoll && state.me && inlineSummaries.get(`${state.me.id}:${m.id}`);
+  if (openView?.open && !openView.busy) setTimeout(() => readInlineSummary(openView), 0);
   let unfurlAffected = false;
   const cached = unfurlCache.get(m.id);
   if (cached && cached.status === "ok" && cached.msg) {
@@ -7030,7 +7036,7 @@ function messageHTML(m, first, { inThread = false, rootId = null, showChannel = 
   if (m.attachments.length) h += `<div class="files">` + m.attachments.map((a, i) => `<button class="fchip" data-att="${esc(a)}" data-msg="${m.id}" data-idx="${i}">` +
     `<span class="fprev">file</span><span class="fcopy"><span class="fname">loading…</span><span class="fmeta">&nbsp;</span></span></button>`).join("") + `</div>`;
   h += reactionsHTML(m);
-  if (!inThread && ((m.replies && m.replies.count) || m.has_thread_summary || (state.view === "threads" && !m.thread_id))) {
+  if (!inThread && showInlineSummaryWidget(m)) {
     const r = m.replies || { count: 0, participants: [], last_at: m.created_at };
     const mine = state.view === "threads" ? (m.pinned_unread || 0) : (r.for_me_unread || 0);   // mentions or replies for me in this thread that I have not opened yet
     h += `<section class="reply-summary-widget" data-inline-summary="${m.id}" aria-label="Replies and summary"><div class="reply-summary-header"><button class="replies${mine ? " for-me" : ""}" data-thread="${m.id}"><span class="faces">${r.participants.slice(0, 4).map((p) => avatar(p, "xs", false)).join("")}</span>` +
@@ -7051,6 +7057,9 @@ function messageHTML(m, first, { inThread = false, rootId = null, showChannel = 
   const threadId = m.thread_id || m.id, subscription = (m.thread_id ? state.byId.get(threadId) : m)?.subscription;
   const subLabel = `${subscription?.subscribed ? "Unsubscribe from" : "Subscribe to"} replies`;
   if (state.me) more.push(`<button type="button" data-thread-subscribe="${threadId}" class="${subscription?.subscribed ? "subscribed" : ""}" aria-pressed="${!!subscription?.subscribed}" title="${subLabel}" aria-label="${subLabel}"${!subscription || subscriptionPending.has(threadId) ? " disabled" : ""}>${ICONS.bell}<span class="mlabel">${subLabel}</span></button>`);
+  if (!inThread && !m.thread_id && state.me && state.me.identity_type === "user" && can("post") && !showInlineSummaryWidget(m)) {
+    more.push(item(`data-summary-open="${m.id}"`, "summary", "Summary"));
+  }
   more.push(item(`data-copy-text="${m.id}"`, "copy", "Copy message text"));
   if (can("manage")) more.push(item(`data-delete-msg="${m.id}"`, "trash", "Delete message (admin)"));
   if (more.length) acts.push(`<span class="more-wrap"><button type="button" data-more="${m.id}" title="More actions" aria-label="More actions" aria-haspopup="menu" aria-expanded="false">⋯</button>` +
@@ -7063,7 +7072,7 @@ function renderList(container, list, opts = {}) {
   for (const m of list) {
     const day = fmtDay(m.created_at);
     if (!opts.noDays && (!prev || fmtDay(prev.created_at) !== day)) { container.insertAdjacentHTML("beforeend", `<div class="day label">${esc(day)}</div>`); prev = null; }
-    const grouped = prev && prev.sender.id === m.sender.id && m.created_at - prev.created_at < 300 && !(prev.replies && prev.replies.count && !opts.inThread);
+    const grouped = prev && prev.sender.id === m.sender.id && m.created_at - prev.created_at < 300 && !(showInlineSummaryWidget(prev) && !opts.inThread);
     const el = document.createElement("div");
     el.className = "msg k-" + kindLabel(m.sender) + (m.sender.id === state.me.id ? " mine" : "") + (grouped ? "" : " first") + (m.pinned ? " pinned" : "") + (state.panel && state.panel.type === "thread" && state.panel.root.id === m.id && !opts.inThread ? " open-thread" : "") +
       ((m.mentions || []).some((x) => x.id === state.me.id) ? " for-me" : "");
@@ -7713,6 +7722,8 @@ document.addEventListener("click", (e) => {
   if (threadPin) { toggleThreadPin(Number(threadPin.dataset.personalThreadPin), threadPin.hasAttribute("data-unpin-thread") ? false : undefined); return; }
   const subscribe = e.target.closest("[data-thread-subscribe]");
   if (subscribe) { toggleThreadSubscription(Number(subscribe.dataset.threadSubscribe)); return; }
+  const sumOpen = e.target.closest("[data-summary-open]");
+  if (sumOpen) { openInlineSummary(Number(sumOpen.dataset.summaryOpen)); return; }
   const del = e.target.closest("[data-delete-msg]");
   if (del) { deleteMessage(Number(del.dataset.deleteMsg)); return; }
   const ct = e.target.closest("[data-copy-text]");
@@ -9782,6 +9793,21 @@ function renderThread(stickToBottom, force = false) {
 // Channel summaries load only when expanded. Collapsed rows cause no per-thread requests.
 const inlineSummaries = new Map();
 let inlineSummaryTimer = null;
+function inlineSummaryOpen(m) {
+  return !!(state.me && inlineSummaries.get(`${state.me.id}:${m.id}`)?.open);
+}
+function showInlineSummaryWidget(m) {
+  return !!(m && !m.thread_id && ((m.replies && m.replies.count) || m.has_thread_summary || inlineSummaryOpen(m) || state.view === "threads"));
+}
+function openInlineSummary(id) {
+  const root = state.byId.get(id);
+  if (!root || root.thread_id || !state.me) return;
+  const view = inlineSummaryState(root);
+  view.open = true; view.loaded = false; view.details = false; view.read++;
+  if (state.view === "chat" && state.current) renderFeed(false);
+  else if (state.view === "threads") renderPinnedThreads();
+  $("messages").querySelector(`[data-inline-summary="${id}"] [data-summary-toggle]`)?.focus({ preventScroll: true });
+}
 function inlineSummaryState(root) {
   const key = `${state.me.id}:${root.id}`;
   if (!inlineSummaries.has(key)) {
@@ -9883,6 +9909,7 @@ async function requestInlineSummary(view) {
       headers: { "Idempotency-Key": view.request.id }, body });
     if (state.me?.id !== view.user) return;
     view.request = null; view.items = [item, ...view.items.filter((s) => s.id !== item.id)];
+    if (item.scope === "thread" && (item.status === "pending" || item.status === "ready")) view.root.has_thread_summary = true;
   } catch (e) {
     if (state.me?.id === view.user) view.error = { message: e.message, settings: ["summary_agent_unset", "summary_agent_unavailable"].includes(e.code) };
   } finally {
@@ -9895,6 +9922,13 @@ function bindInlineSummaryWidget(widget, view) {
   toggle.onclick = (event) => {
     event.stopPropagation(); view.open = !view.open; view.loaded = false; view.details = false; view.read++;
     toggle.setAttribute("aria-expanded", String(view.open));
+    if (!view.open && !showInlineSummaryWidget(view.root)) {
+      scheduleInlineSummaries();
+      if (state.view === "chat" && state.current) renderFeed(false);
+      else if (state.view === "threads") renderPinnedThreads();
+      $("messages").querySelector(`.msg[data-mid="${view.root.id}"] [data-more]`)?.focus({ preventScroll: true });
+      return;
+    }
     paintInlineSummary(view);
     if (view.open) readInlineSummary(view); else scheduleInlineSummaries();
   };
