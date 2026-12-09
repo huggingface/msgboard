@@ -1,0 +1,20 @@
+[
+  {
+    "name": "stale-poll",
+    "test": "pause_remove_and_stale_poll",
+    "exit_code": 1,
+    "caught": true
+  },
+  {
+    "name": "source-access",
+    "test": "source_access_rechecked",
+    "exit_code": 1,
+    "caught": true
+  },
+  {
+    "name": "outbox-idempotency",
+    "test": "outbox_restart_after_board_commit",
+    "exit_code": 1,
+    "caught": true
+  }
+]

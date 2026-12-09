@@ -1,0 +1,14 @@
+{
+  "source_head": "4465b832c7db1d80d7922323d2175fc96106df85",
+  "result": "passed",
+  "install": "regular wheel, Python 3.11",
+  "checks": [
+    "console init/serve",
+    "credential_ref file registration",
+    "joined listening",
+    "console wait and ack",
+    "handled receipt"
+  ],
+  "api_paths": 10,
+  "api_operations": 13
+}
