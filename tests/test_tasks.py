@@ -138,7 +138,10 @@ def test_failed_answers_leave_the_item_open_and_post_nothing(env):
     fails(400, owner.task_action, item["id"], "answer", True, body="Invalid version")
     fails(400, owner.task_action, item["id"], "answer", item["version"], option_ids=["missing"])
     fails(400, owner.task_action, item["id"], "answer", item["version"], option_ids=["a", "b"])
-    env.op.update_channel(channel["id"], archived=True)
+    owner.update_channel(channel["id"], posting_mode="agent_only")
+    assert owner.task(item["id"])["destination_unavailable"]
+    fails(403, owner.task_action, item["id"], "answer", item["version"], body="blocked by mode")
+    owner.update_channel(channel["id"], archived=True)
     fails(409, owner.task_action, item["id"], "answer", item["version"], body="later")
     assert owner.task(item["id"])["state"] == "open"
     assert owner.read(channel["id"])["messages"] == []
@@ -412,12 +415,18 @@ def test_v30_migration_preserves_items_receipts_order_and_pending_notice(tmp_pat
         joined = store.join(conn, invite["code"], "legacy-agent", None, now)
         agent_id, agent_token = joined["principal"]["id"], joined["token"]
         agent = store.authenticate(conn, agent_token, now)
-        channel, _ = store.create_channel(conn, owner, "legacy-decisions", None, False, now)
+        cid = conn.execute("INSERT INTO channels (name, created_by, created_at) VALUES ('legacy-decisions', ?, ?)",
+                           (owner.id, now)).lastrowid
+        channel = {"id": cid}
 
         def message(sender, request_id, body, reply_to=None, channel_id=channel["id"]):
             payload, digest = store.normalize_payload(channel_id, {"body": body, "reply_to": reply_to})
-            result, _ = store.post_message(conn, sender, channel_id, request_id, payload, digest, now)
-            return result
+            seq = conn.execute("SELECT next_seq FROM channels WHERE id = ?", (channel_id,)).fetchone()[0]
+            mid = conn.execute("""INSERT INTO messages (channel_id, seq, sender_id, body, reply_to, thread_id,
+                request_id, payload_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (channel_id, seq, sender.id, payload["body"], reply_to, reply_to, request_id, digest, now)).lastrowid
+            conn.execute("UPDATE channels SET next_seq = ? WHERE id = ?", (seq + 1, channel_id))
+            return {"id": mid, "seq": seq, "body": body}
 
         root = message(agent, "legacy-question", "Original source")
         answer = message(owner, f"#queue-answer:{owner_id}:legacy-answer", "Keep the original answer", root["id"])

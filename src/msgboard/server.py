@@ -600,7 +600,7 @@ def create_app(board: Board, dashboard: bool = True) -> FastAPI:
         p = await authn(request)
         body = body_dict(await _json_body(request))
         channel, created = await db.write(store.create_channel, p, body.get("name"), body.get("description"),
-                                          body.get("private", False), time.time())
+                                          body.get("private", False), time.time(), body.get("posting_mode", "normal"))
         return JSONResponse(channel, status_code=201 if created else 200)
 
     @app.get("/v1/messages/{message_id}")

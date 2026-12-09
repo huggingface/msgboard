@@ -133,7 +133,7 @@ def _item(conn, p, row):
                      "unavailable": message is None})
     channel = None
     if row["channel_id"] is not None:
-        ch = conn.execute("SELECT id, name, kind, archived FROM channels WHERE id = ?",
+        ch = conn.execute("SELECT id, name, kind, archived, posting_mode FROM channels WHERE id = ?",
                           (row["channel_id"],)).fetchone()
         if ch is not None:
             channel = dict(ch)

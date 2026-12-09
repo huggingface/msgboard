@@ -21,8 +21,13 @@ def test_message_id_migration_preserves_history_and_deleted_ids(legacy_db, empty
     conn, path = legacy_db
     _, token = store.create_operator(conn, 0)
     p = store.authenticate(conn, token, 1)
-    keep, _ = store.create_channel(conn, p, "keep", None, False, 1)
-    discard, _ = store.create_channel(conn, p, "discard", None, False, 1)
+    def add_legacy_channel(name):
+        cid = conn.execute("INSERT INTO channels (name, created_by, created_at) VALUES (?, ?, 1)",
+                           (name, p.id)).lastrowid
+        return {"id": cid}
+
+    keep = add_legacy_channel("keep")
+    discard = add_legacy_channel("discard")
 
     def post(channel, body, reply_to=None):
         # Seed legacy rows using the legacy schema, independent of fields the

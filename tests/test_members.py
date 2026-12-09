@@ -33,6 +33,7 @@ def test_migration_from_v1_keeps_data(tmp_path):
     assert dbmod.migrate(conn, path) == dbmod.SCHEMA_VERSION
     assert list(tmp_path.glob(f"board.db.pre-v{dbmod.SCHEMA_VERSION}-*.bak"))  # backed up first
     assert conn.execute("SELECT body FROM messages").fetchone()[0] == "kept"
+    assert conn.execute("SELECT posting_mode FROM channels").fetchone()[0] == "normal"
     assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
     assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
 

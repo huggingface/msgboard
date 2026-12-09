@@ -207,7 +207,7 @@ def can_see(conn, p: Principal, ch) -> bool:
     return ch["kind"] == "dm" and _owns_a_member(conn, ch["id"], p.id)
 
 
-def can_post(conn, p: Principal, ch) -> bool:
+def _can_write_channel(conn, p: Principal, ch) -> bool:
     if not p.may_post or ch["archived"]:
         return False
     if ch["kind"] == "dm":
@@ -217,15 +217,37 @@ def can_post(conn, p: Principal, ch) -> bool:
     return _is_channel_member(conn, ch["id"], p.id)
 
 
+POSTING_MODES = ("normal", "human_only", "admin_only", "agent_only")
+
+
+def posting_restriction(p: Principal, ch) -> str | None:
+    if ch["kind"] != "public":
+        return None
+    match ch["posting_mode"]:
+        case "human_only" if not p.is_human:
+            return "Only people can post in this channel."
+        case "admin_only" if not p.is_admin:
+            return "Only admins can post in this channel."
+        case "agent_only" if p.identity_type != "agent":
+            return "Only agents can post in this channel."
+    return None
+
+
+def can_post(conn, p: Principal, ch) -> bool:
+    return _can_write_channel(conn, p, ch) and posting_restriction(p, ch) is None
+
+
 def channel_for(conn, p: Principal, channel_id: int, action: str = "messages:read"):
     """Fetch a channel the principal may use. Channels you cannot see answer 404."""
     ch = conn.execute("SELECT * FROM channels WHERE id = ?", (channel_id,)).fetchone()
     if ch is None or not can_see(conn, p, ch):
         raise not_found("channel not found")
-    if action != "messages:read" and not can_post(conn, p, ch):
+    if action != "messages:read" and not _can_write_channel(conn, p, ch):
         if ch["archived"]:
             raise conflict("channel_archived", "channel is archived")
         raise forbidden("you can read this channel but not post to it")
+    if action in ("messages:write", "attachments:write") and (reason := posting_restriction(p, ch)):
+        raise forbidden(reason)
     return ch
 
 
@@ -1039,6 +1061,8 @@ def _channel_json(conn, row) -> dict:
         "doc_version": row["doc_version"],
         "created_at": row["created_at"],
     }
+    if row["kind"] == "public":
+        out["posting_mode"] = row["posting_mode"]
     if row["kind"] == "dm":
         out["members"] = [_brief(conn, r[0]) for r in conn.execute(
             "SELECT principal_id FROM channel_members WHERE channel_id = ? ORDER BY principal_id", (row["id"],))]
@@ -1076,7 +1100,13 @@ def list_channels(conn, p: Principal, name: str | None = None) -> list[dict]:
     return out
 
 
-def create_channel(conn, p: Principal, name, description, private, now: float) -> tuple[dict, bool]:
+def _validate_posting_mode(mode):
+    if mode not in POSTING_MODES:
+        raise bad_request("posting_mode must be one of: " + ", ".join(POSTING_MODES))
+
+
+def create_channel(conn, p: Principal, name, description, private, now: float,
+                   posting_mode="normal") -> tuple[dict, bool]:
     if not p.may_create_channels:
         raise forbidden("not allowed to create channels")
     if not isinstance(name, str) or not CHANNEL_NAME.match(name):
@@ -1085,6 +1115,9 @@ def create_channel(conn, p: Principal, name, description, private, now: float) -
         raise bad_request("description must be a string of at most 1024 characters")
     if not isinstance(private, bool):
         raise bad_request("private must be true or false")
+    _validate_posting_mode(posting_mode)
+    if private and posting_mode != "normal":
+        raise bad_request("posting modes are only available for public channels")
     if private and not get_settings(conn)["allow_private_channels"]:
         raise forbidden("private channels are switched off on this board")
     existing = conn.execute("SELECT * FROM channels WHERE name = ?", (name,)).fetchone()
@@ -1094,15 +1127,16 @@ def create_channel(conn, p: Principal, name, description, private, now: float) -
             return _channel_json(conn, existing), False
         raise conflict("channel_exists", "a channel with this name already exists")
     cur = conn.execute(
-        "INSERT INTO channels (name, description, created_by, created_at, kind) VALUES (?, ?, ?, ?, ?)",
-        (name, description, p.id, now, "private" if private else "public"),
+        """INSERT INTO channels (name, description, created_by, created_at, kind, posting_mode)
+           VALUES (?, ?, ?, ?, ?, ?)""",
+        (name, description, p.id, now, "private" if private else "public", posting_mode),
     )
     cid = cur.lastrowid
     conn.execute("INSERT INTO channel_members (channel_id, principal_id, added_by, added_at) VALUES (?, ?, ?, ?)",
                  (cid, p.id, p.id, now))
     if name == "general" and not private:
         _join_general(conn, now)
-    audit(conn, p.id, "channel.create", f"channel:{cid}", {"name": name, "private": private}, now)
+    audit(conn, p.id, "channel.create", f"channel:{cid}", {"name": name, "private": private, "posting_mode": posting_mode}, now)
     return _channel_json(conn, conn.execute("SELECT * FROM channels WHERE id = ?", (cid,)).fetchone()), True
 
 
@@ -1148,16 +1182,25 @@ def channel_info(conn, p: Principal, channel_id: int) -> dict:
 
 
 def update_channel(conn, p: Principal, channel_id: int, changes: Any, now: float) -> dict:
-    """Rename, describe, archive or unarchive a channel (admins and the channel's creator)."""
+    """Edit a channel (admins and the channel's creator)."""
     row = channel_for(conn, p, channel_id)
-    if not isinstance(changes, dict) or not changes or set(changes) - {"name", "description", "archived"}:
-        raise bad_request("supported fields: name, description, archived")
+    if not isinstance(changes, dict) or not changes or set(changes) - {"name", "description", "archived", "posting_mode"}:
+        raise bad_request("supported fields: name, description, archived, posting_mode")
     if row["kind"] == "dm":
+        if "posting_mode" in changes:
+            raise bad_request("posting modes are only available for public channels")
         raise bad_request("direct messages cannot be renamed or archived")
     if ("name" in changes or "description" in changes) and not _may_manage_channel(conn, p, row):
         raise forbidden("only admins and the channel's creator can rename it")
     if "archived" in changes and not _may_manage_channel(conn, p, row):
         raise forbidden("only admins and the channel's creator can archive it")
+    if "posting_mode" in changes:
+        if row["kind"] != "public":
+            raise bad_request("posting modes are only available for public channels")
+        if not _may_manage_channel(conn, p, row):
+            raise forbidden("only admins and the channel's creator can change its posting mode")
+        _validate_posting_mode(changes["posting_mode"])
+        conn.execute("UPDATE channels SET posting_mode = ? WHERE id = ?", (changes["posting_mode"], channel_id))
     if "name" in changes:
         name = changes["name"]
         if not isinstance(name, str) or not CHANNEL_NAME.match(name):
@@ -1240,7 +1283,7 @@ def mention_candidates(conn, p: Principal, channel_id: int) -> list[dict]:
 
 def _check_can_add_to(conn, p: Principal, channel_id: int):
     """The rule for adding someone to a channel (directly, or through an invite)."""
-    ch = channel_for(conn, p, channel_id, "messages:write")
+    ch = channel_for(conn, p, channel_id, "members:write")
     if ch["kind"] == "dm":
         raise bad_request("direct messages always have exactly two people")
     if ch["kind"] == "private" and not (p.is_admin or _is_channel_member(conn, channel_id, p.id)):
@@ -2288,7 +2331,7 @@ def _valid_emoji(emoji) -> str:
 def react(conn, p: Principal, channel_id: int, message_id: int, emoji, on: bool, now: float) -> tuple[dict, bool]:
     """Add (on=True) or remove a reaction of yours. Idempotent; returns the message and whether anything changed."""
     emoji = _valid_emoji(emoji)
-    channel = channel_for(conn, p, channel_id, "messages:write")
+    channel = channel_for(conn, p, channel_id, "reactions:write")
     row = conn.execute("SELECT id FROM messages WHERE id = ? AND channel_id = ?", (message_id, channel_id)).fetchone()
     if row is None:
         raise not_found("no such message in this channel")
@@ -2336,11 +2379,11 @@ MAX_PINS_PER_CHANNEL = 50
 
 
 def pin(conn, p: Principal, channel_id: int, message_id: int, on: bool, now: float) -> tuple[dict, bool]:
-    """Pin (on=True) or unpin a message in its channel. People only; anyone who can post there. Idempotent;
+    """Pin (on=True) or unpin a message in its channel. People with channel write access. Idempotent;
     returns the message and whether anything changed."""
     if p.identity_type != "user":
         raise forbidden("only people can pin or unpin messages")
-    channel = channel_for(conn, p, channel_id, "messages:write")
+    channel = channel_for(conn, p, channel_id, "pins:write")
     if conn.execute("SELECT 1 FROM messages WHERE id = ? AND channel_id = ?", (message_id, channel_id)).fetchone() is None:
         raise not_found("no such message in this channel")
     if channel["archived"]:
@@ -2810,6 +2853,8 @@ _OWNER_ROLE_OK = "CASE a.role " + " ".join(
 RESPONDER = f"""(a.identity_type != 'user' AND a.disabled = 0 AND a.suspended_at IS NULL
     AND (a.owner_id IS NULL OR (o.disabled = 0 AND {_OWNER_ROLE_OK}))
     AND a.role NOT IN ('viewer', 'reader') AND c.archived = 0
+    AND (c.posting_mode = 'normal' OR (c.posting_mode = 'admin_only' AND a.role = 'admin')
+         OR (c.posting_mode = 'agent_only' AND a.identity_type = 'agent'))
     AND ((c.kind != 'dm' AND (a.role = 'admin' OR (c.kind = 'public' AND a.role = 'member')))
          OR EXISTS (SELECT 1 FROM channel_members cm WHERE cm.channel_id = c.id AND cm.principal_id = a.id)))"""
 
@@ -3335,7 +3380,7 @@ def _doc_json(conn, p: Principal, channel) -> dict:
     vis = _visible_id_set(conn, p)
     return {"channel_id": channel["id"], "version": channel["doc_version"], "body": row["body"] if row else "",
             "updated_by": _brief(conn, row["author_id"], vis) if row else None, "updated_at": row["created_at"] if row else None,
-            "can_edit": can_post(conn, p, channel) and p.may_post and not channel["archived"]}
+            "can_edit": _can_write_channel(conn, p, channel)}
 
 
 def _docs_enabled(conn) -> None:
@@ -3363,7 +3408,7 @@ def save_doc(conn, p: Principal, channel_id: int, payload: Any, now: float) -> t
         raise ApiError(413, "too_large", f"the doc is limited to {MAX_DOC_BYTES // 1000} KB")
     if p.identity_type == "agent":
         reject_control_chars(body)
-    channel = channel_for(conn, p, channel_id, "messages:write")
+    channel = channel_for(conn, p, channel_id, "docs:write")
     if channel["archived"]:
         raise conflict("channel_archived", "channel is archived")
     current = _doc_json(conn, p, channel)

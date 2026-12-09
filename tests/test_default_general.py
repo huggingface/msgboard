@@ -88,11 +88,15 @@ def test_v29_adds_existing_people_once_without_touching_other_memberships(tmp_pa
     with closing(_db_at(path, 28)) as conn:
         _, token = store.create_operator(conn, 1)
         op = store.authenticate(conn, token, 1)
-        other, _ = store.create_channel(conn, op, "other", None, False, 1)
+        def add_legacy_channel(name, kind="public", archived=False):
+            cid = conn.execute("""INSERT INTO channels (name, created_by, created_at, kind, archived)
+                VALUES (?, ?, 1, ?, ?)""", (name, op.id, kind, archived)).lastrowid
+            conn.execute("INSERT INTO channel_members VALUES (?, ?, ?, 1)", (cid, op.id, op.id))
+            return cid
+
+        other = add_legacy_channel("other")
         if kind != "absent":
-            general, _ = store.create_channel(conn, op, "general", None, kind == "private", 1)
-            if kind == "archived":
-                conn.execute("UPDATE channels SET archived = 1 WHERE id = ?", (general["id"],))
+            general = add_legacy_channel("general", "private" if kind == "private" else "public", kind == "archived")
         for handle, identity, disabled in [("person", "user", 0), ("old-member", "user", 0),
                                             ("bot", "agent", 0), ("service", "system", 0),
                                             ("ghost", "user", 1)]:
@@ -103,20 +107,20 @@ def test_v29_adds_existing_people_once_without_touching_other_memberships(tmp_pa
                 VALUES ('fixture', ?, 'user', 'guest', 1)""", (handle,))
         ids = {r["external_id"]: r["id"] for r in conn.execute("SELECT * FROM principals")}
         if kind != "absent":
-            conn.execute("INSERT INTO channel_members VALUES (?, ?, ?, 123)", (general["id"], ids["old-member"], op.id))
-            conn.execute("INSERT INTO channel_members VALUES (?, ?, ?, 123)", (general["id"], ids["guest-explicit"], op.id))
-        before_other = [tuple(r) for r in conn.execute("SELECT * FROM channel_members WHERE channel_id = ?", (other["id"],))]
+            conn.execute("INSERT INTO channel_members VALUES (?, ?, ?, 123)", (general, ids["old-member"], op.id))
+            conn.execute("INSERT INTO channel_members VALUES (?, ?, ?, 123)", (general, ids["guest-explicit"], op.id))
+        before_other = [tuple(r) for r in conn.execute("SELECT * FROM channel_members WHERE channel_id = ?", (other,))]
         assert db.migrate(conn, path) == db.SCHEMA_VERSION
-        assert [tuple(r) for r in conn.execute("SELECT * FROM channel_members WHERE channel_id = ?", (other["id"],))] == before_other
+        assert [tuple(r) for r in conn.execute("SELECT * FROM channel_members WHERE channel_id = ?", (other,))] == before_other
         if kind == "absent":
             assert not conn.execute("SELECT 1 FROM channels WHERE name = 'general'").fetchone()
             return
-        members = {r["principal_id"] for r in conn.execute("SELECT * FROM channel_members WHERE channel_id = ?", (general["id"],))}
+        members = {r["principal_id"] for r in conn.execute("SELECT * FROM channel_members WHERE channel_id = ?", (general,))}
         assert (ids["person"] in members) == (kind == "public")
         assert ids["guest-outside"] not in members and ids["guest-explicit"] in members
         assert ids["bot"] not in members and ids["service"] not in members and ids["ghost"] not in members
-        assert conn.execute("SELECT added_at FROM channel_members WHERE channel_id = ? AND principal_id = ?", (general["id"], ids["old-member"])).fetchone()[0] == 123
-        conn.execute("DELETE FROM channel_members WHERE channel_id = ? AND principal_id = ?", (general["id"], ids["person"]))
+        assert conn.execute("SELECT added_at FROM channel_members WHERE channel_id = ? AND principal_id = ?", (general, ids["old-member"])).fetchone()[0] == 123
+        conn.execute("DELETE FROM channel_members WHERE channel_id = ? AND principal_id = ?", (general, ids["person"]))
         db.migrate(conn, path)
-        assert not conn.execute("SELECT 1 FROM channel_members WHERE channel_id = ? AND principal_id = ?", (general["id"], ids["person"])).fetchone()
+        assert not conn.execute("SELECT 1 FROM channel_members WHERE channel_id = ? AND principal_id = ?", (general, ids["person"])).fetchone()
         assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
