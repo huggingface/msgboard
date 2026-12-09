@@ -74,7 +74,7 @@ def digest(value) -> str:
 
 class Store:
     def __init__(self, folder: str | Path):
-        self.folder = Path(folder).expanduser()
+        self.folder = Path(folder).expanduser().absolute()
         self.folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         if self.folder.is_symlink():
             raise ValueError("Use a real local directory for relay state.")

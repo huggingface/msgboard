@@ -548,7 +548,8 @@ def test_relay_cli_and_background_workers(env, tmp_path):
     config.write_text(json.dumps({"allowed_boards": [env.url]}))
     command = [sys.executable, "-c", "from msgboard.relay.cli import main; main()"]
     result = subprocess.run(
-        [*command, "init", "--data-dir", str(folder)],
+        [*command, "init", "--data-dir", "relay"],
+        cwd=tmp_path,
         check=False,
         capture_output=True,
         text=True,
@@ -560,12 +561,13 @@ def test_relay_cli_and_background_workers(env, tmp_path):
             *command,
             "serve",
             "--data-dir",
-            str(folder),
+            "relay",
             "--config",
             str(config),
             "--host",
             "0.0.0.0",
         ],
+        cwd=tmp_path,
         check=False,
         capture_output=True,
         text=True,
@@ -578,12 +580,13 @@ def test_relay_cli_and_background_workers(env, tmp_path):
                 *command,
                 "serve",
                 "--data-dir",
-                str(folder),
+                "relay",
                 "--config",
                 str(config),
                 "--port",
                 str(port),
             ],
+            cwd=tmp_path,
             stdout=log,
             stderr=log,
         )
@@ -611,6 +614,7 @@ def test_relay_cli_and_background_workers(env, tmp_path):
                         "default_route": {"session_ref": "cli"},
                     },
                 )
+                assert Path(registration["worker_token_file"]).is_absolute()
                 aid = registration["id"]
                 source = env.op.post(channel, "@cli-worker inspect")
                 worker_token = (
