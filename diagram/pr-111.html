@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>MSGBOARD - PR #111 - BUG FIX</title>
+<style>
+  @font-face { font-family: "Routed Gothic"; src: url("fonts/routed-gothic.ttf"); unicode-range: U+0000-0030, U+0032-FFFF; }
+  @font-face { font-family: "Routed Gothic Narrow"; src: url("fonts/routed-gothic-narrow.ttf"); unicode-range: U+0000-0030, U+0032-FFFF; }
+  @font-face { font-family: "Routed Gothic"; src: local("Helvetica Neue"), local("HelveticaNeue"), local("Arial"); unicode-range: U+0031; }
+  @font-face { font-family: "Routed Gothic Narrow"; src: local("Helvetica Neue"), local("HelveticaNeue"), local("Arial"); unicode-range: U+0031; }
+  @font-face { font-family: "Letter Gothic"; src: url("fonts/LetterGothicCode-R.ttf"); font-weight: 400; }
+  @font-face { font-family: "Letter Gothic"; src: url("fonts/LetterGothicCode-B.ttf"); font-weight: 700; }
+
+  @page { size: A4; margin: 0; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #ffffff; }
+  body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  @media print { html, body { background: none; } }
+
+  :root {
+    --ink: #000000;
+    --paper: #ffffff;
+    --type: "Iowan Old Style", "Iowan", Georgia, serif;
+    --leroy: "Routed Gothic Narrow", "Routed Gothic", sans-serif;
+    --selectric: "Letter Gothic", "Courier", monospace;
+  }
+  @media print { :root { --paper: #ffffff; } }
+
+  .page {
+    position: relative;
+    width: 210mm;
+    height: 297mm;
+    margin: 0 auto;
+    padding: 9mm 15mm 0 16mm;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--type);
+    font-size: 8pt;
+    line-height: 1.35;
+    letter-spacing: 0.055em;
+    overflow: hidden;
+  }
+
+  .head { text-align: center; line-height: 1.3; }
+  .head .doc { font-weight: 700; font-size: 8.6pt; letter-spacing: 0.06em; }
+  .head .title { font-weight: 700; font-size: 8.8pt; letter-spacing: 0.08em; margin-top: 1.2mm; }
+  .head .tag { display: inline-block; background: var(--ink); color: var(--paper); padding: 0.2mm 1.8mm; font-size: 7.4pt; letter-spacing: 0.1em; vertical-align: 0.2mm; }
+  .rule { height: 0; border-top: 1.5pt solid var(--ink); margin: 2.2mm -2mm 0; }
+
+  .foot { position: absolute; left: 16mm; right: 15mm; bottom: 8mm; }
+  .foot .rule { margin: 0 -2mm 1.8mm; }
+  .foot .line { text-align: center; font-size: 7.8pt; letter-spacing: 0.04em; }
+
+  .para { display: grid; grid-template-columns: 11mm 1fr; position: relative; margin-top: 2.8mm; }
+  .para .num { letter-spacing: 0.08em; }
+  .para h2, .para h3 { margin: 0 0 0.8mm; font: inherit; font-weight: 400; letter-spacing: 0.08em; }
+  .para h3 { text-decoration: underline; text-underline-offset: 1.6pt; text-decoration-thickness: 0.5pt; letter-spacing: 0.06em; }
+  .para p { margin: 0 0 1mm; text-indent: 8mm; text-align: left; }
+  .para p.flush { text-indent: 0; }
+  .changebar { position: absolute; left: -8mm; width: 1.3mm; background: var(--ink); }
+  .nowrap { white-space: nowrap; }
+
+  figure { margin: 2.2mm 0 0; }
+  figure svg { display: block; width: 100%; height: auto; }
+  figcaption { text-align: center; margin-top: 1mm; letter-spacing: 0.07em; }
+  figcaption .n { margin-right: 3mm; }
+
+  svg text { font-family: var(--leroy); fill: var(--ink); letter-spacing: 0.04px; }
+  svg .t    { fill: none; stroke: var(--ink); stroke-width: 0.17; stroke-linecap: round; }
+  svg .box-thin { fill: var(--paper); stroke: var(--ink); stroke-width: 0.25; }
+  svg .box-mod  { fill: var(--paper); stroke: var(--ink); stroke-width: 0.52; }
+  svg .box-dep  { fill: var(--paper); stroke: var(--ink); stroke-width: 0.25; stroke-dasharray: 0.9 0.7; }
+  svg .panel{ fill: none; stroke: var(--ink); stroke-width: 0.28; stroke-dasharray: 2 1; }
+  svg .w    { fill: none; stroke: var(--ink); stroke-width: 0.25; stroke-linejoin: round; }
+  svg .wa   { fill: none; stroke: var(--ink); stroke-width: 0.25; stroke-linejoin: round; marker-end: url(#nh-arrow); }
+  svg .wah  { fill: none; stroke: var(--ink); stroke-width: 0.52; stroke-linejoin: round; marker-end: url(#nh-arrow); }
+  svg .ev   { fill: none; stroke: var(--ink); stroke-width: 0.22; stroke-dasharray: 1.3 0.8; }
+  svg .eva  { fill: none; stroke: var(--ink); stroke-width: 0.22; stroke-dasharray: 1.3 0.8; marker-end: url(#nh-arrow); }
+  svg .vid  { fill: url(#nh-hatch); stroke: var(--ink); stroke-width: 0.35; }
+  svg .aud  { fill: var(--paper); stroke: var(--ink); stroke-width: 0.35; }
+  svg .dot  { fill: var(--ink); }
+  svg .tagbg { fill: var(--ink); }
+  svg .tagtx { fill: var(--paper); font-size: 1.85px; font-family: "Routed Gothic", sans-serif; }
+  svg .lbl   { font-size: 2.35px; }
+  svg .lbl-s { font-size: 2.05px; }
+  svg .lbl-b { font-size: 2.5px; font-family: "Routed Gothic", sans-serif; }
+  svg .code  { font-size: 2.3px; font-family: "Routed Gothic", sans-serif; }
+
+  .lower { display: grid; grid-template-columns: 1fr 64mm; column-gap: 6mm; margin-top: 3.6mm; }
+  .tcap { text-align: center; letter-spacing: 0.07em; margin: 0 0 1mm; }
+  table { width: 100%; border-collapse: collapse; font-size: 7.3pt; line-height: 1.24; }
+  th, td { border: 0.6pt solid var(--ink); padding: 0.55mm 1.6mm; text-align: left; vertical-align: top; font-weight: 400; }
+  thead th { text-align: center; letter-spacing: 0.1em; padding: 0.65mm 1.6mm; }
+  td.v { white-space: nowrap; }
+
+  .notice { text-align: left; margin-bottom: 2.2mm; }
+  .notice .tag { display: block; text-align: center; letter-spacing: 0.18em; font-weight: 700; text-decoration: underline; text-underline-offset: 1.6pt; text-decoration-thickness: 0.6pt; margin-bottom: 0.9mm; }
+  .notice p { margin: 0; font-size: 7.4pt; line-height: 1.3; }
+
+  .card { border: 0.8pt solid var(--ink); font-family: var(--selectric); font-size: 7.1pt; line-height: 1.34; letter-spacing: 0; }
+  .card .bar { background: var(--ink); color: var(--paper); font-weight: 700; padding: 0.6mm 1.8mm; display: flex; justify-content: space-between; }
+  .card ol { list-style: none; margin: 0; padding: 1mm 1.8mm 1.2mm; }
+  .card li { display: grid; grid-template-columns: 3.2mm 1fr; white-space: pre; }
+
+  .tab { position: absolute; right: 0; top: 112mm; width: 8.5mm; height: 17mm; background: var(--ink); color: var(--paper);
+    font-family: "Routed Gothic", sans-serif; font-size: 8pt; letter-spacing: 0.08em; display: flex; align-items: center; justify-content: center; }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <marker id="nh-leader" viewBox="0 0 6 4" refX="5.6" refY="2" markerWidth="2.1" markerHeight="1.05" markerUnits="userSpaceOnUse" orient="auto" preserveAspectRatio="none"><path d="M0,0 L6,2 L0,4 Z" fill="#000"/></marker>
+    <marker id="nh-arrow" viewBox="0 0 6 4" refX="5.6" refY="2" markerWidth="2.4" markerHeight="1.3" markerUnits="userSpaceOnUse" orient="auto" preserveAspectRatio="none"><path d="M0,0 L6,2 L0,4 Z" fill="#000"/></marker>
+    <pattern id="nh-hatch" width="1.1" height="1.1" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="1.1" stroke="#000" stroke-width="0.22"/></pattern>
+  </defs>
+</svg>
+
+<div class="page">
+
+  <header class="head">
+    <div class="doc">MSGBOARD - PR #111 - <span class="tag">BUG FIX</span></div>
+    <div class="title">BATCH ACTIVITY ROW HEIGHT READS BEFORE SHOWING SHOW MORE</div>
+    <div class="rule"></div>
+  </header>
+
+  <div class="tab">ACT</div>
+
+  <section class="para" style="margin-top:3.4mm">
+    <div class="num">1</div>
+    <div>
+      <h2>INTRODUCTION.</h2>
+      <p>Selecting "All" in Activity renders up to 400 rows (200 messages and 200 reaction groups) with zero network requests. Previously, renderActivity() checked row overflow and unhid each "Show more" button inside one loop, forcing hundreds of synchronous browser style and layout passes. This change batches all height reads before mutating any button class (figure 1).</p>
+    </div>
+  </section>
+
+  <!-- ===== FIGURE 1: System layout & changed parts (78 mm) ===== -->
+  <figure>
+    <svg viewBox="0 0 180 78" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Activity rendering path and regression test architecture">
+      <!-- BROWSER PANEL -->
+      <rect class="panel" x="1.5" y="1.5" width="120.5" height="58"/>
+      <text class="lbl-s" x="3.5" y="4.8">BROWSER - SRC/MSGBOARD/DASHBOARD.HTML</text>
+
+      <!-- Activity Tabs -->
+      <rect class="box-thin" x="4.5" y="8.5" width="26.5" height="13"/>
+      <text class="lbl" x="17.7" y="13.2" text-anchor="middle">ACTIVITY TABS</text>
+      <text class="lbl-s" x="17.7" y="16.4" text-anchor="middle">[DATA-AF="ALL"]</text>
+      <text class="lbl-s" x="17.7" y="19.2" text-anchor="middle">NO HTTP FETCH</text>
+
+      <!-- Arrow Tabs -> renderActivity -->
+      <line class="eva" x1="31" y1="15" x2="39.6" y2="15"/>
+      <text class="lbl-s" x="35.3" y="13.5" text-anchor="middle">CLICK</text>
+
+      <!-- renderActivity() -->
+      <rect class="box-thin" x="40" y="8.5" width="33" height="13"/>
+      <text class="lbl" x="56.5" y="13.0" text-anchor="middle">RENDERACTIVITY()</text>
+      <text class="lbl-s" x="56.5" y="16.2" text-anchor="middle">FILTER + INNERHTML</text>
+      <text class="lbl-s" x="56.5" y="19.0" text-anchor="middle">HYDRATE(#ACTIVITY)</text>
+
+      <!-- Drum: state.activityData -->
+      <path class="box-thin" d="M45.5,33.5 L45.5,47.5 A11,2 0 0 0 67.5,47.5 L67.5,33.5"/>
+      <ellipse class="box-thin" cx="56.5" cy="33.5" rx="11" ry="2"/>
+      <text class="lbl" x="56.5" y="39.4" text-anchor="middle">ACTIVITYDATA</text>
+      <text class="lbl-s" x="56.5" y="42.4" text-anchor="middle">&lt;= 200 MSGS</text>
+      <text class="lbl-s" x="56.5" y="45.2" text-anchor="middle">&lt;= 200 REACTS</text>
+
+      <!-- Arrow Drum -> renderActivity -->
+      <line class="wa" x1="56.5" y1="31.5" x2="56.5" y2="21.9"/>
+      <text class="lbl-s" x="58.2" y="27.6">CACHED</text>
+
+      <!-- Arrow renderActivity -> CLAMP PASS (MOD) -->
+      <line class="wah" x1="73" y1="15" x2="81.6" y2="15"/>
+
+      <!-- MOD box: CLAMP PASS -->
+      <rect class="box-mod" x="82" y="7.2" width="37" height="17.5"/>
+      <rect class="tagbg" x="111" y="7.2" width="8" height="3.2"/>
+      <text class="tagtx" x="115" y="9.5" text-anchor="middle">MOD</text>
+      <text class="lbl" x="97.5" y="12.6" text-anchor="middle">CLAMP PASS</text>
+      <text class="lbl-s" x="100.5" y="15.9" text-anchor="middle">1. READ ALL SCROLLHEIGHT</text>
+      <text class="lbl-s" x="100.5" y="18.8" text-anchor="middle">2. REMOVE .HIDDEN ON .MORE</text>
+      <text class="lbl-s" x="100.5" y="21.7" text-anchor="middle">3. BIND MORE.ONCLICK</text>
+      <!-- Callout 1 -->
+      <g transform="translate(82 7.2)">
+        <circle class="box-mod" r="2.2"/>
+        <text class="lbl-s" y="0.75" text-anchor="middle">1</text>
+      </g>
+
+      <!-- Arrow CLAMP PASS -> LAYOUT ENGINE -->
+      <line class="wah" x1="100.5" y1="24.7" x2="100.5" y2="33.1"/>
+      <text class="lbl-s" x="102.3" y="29.8">BATCHED</text>
+
+      <!-- LAYOUT / PAINT ENGINE -->
+      <rect class="box-thin" x="82" y="33.5" width="37" height="14.5"/>
+      <text class="lbl" x="100.5" y="38.4" text-anchor="middle">STYLE &amp; LAYOUT</text>
+      <text class="lbl-s" x="100.5" y="41.7" text-anchor="middle">2 PASSES (WAS 117-232)</text>
+      <text class="lbl-s" x="100.5" y="44.8" text-anchor="middle">PAINTS #ACTIVITY</text>
+
+      <!-- SERVER PANEL (UNCHANGED) -->
+      <rect class="panel" x="126.5" y="1.5" width="52" height="24"/>
+      <text class="lbl-s" x="128.5" y="4.8">SERVER - UNCHANGED</text>
+      <rect class="box-thin" x="129.5" y="8.2" width="23.5" height="14"/>
+      <text class="lbl" x="141.2" y="13.2" text-anchor="middle">SERVER.PY</text>
+      <text class="lbl-s" x="141.2" y="16.2" text-anchor="middle">/V1/ACTIVITY</text>
+      <text class="lbl-s" x="141.2" y="19.1" text-anchor="middle">~10 MS SQL</text>
+
+      <line class="wa" x1="153" y1="15.2" x2="158.6" y2="15.2"/>
+      <path class="box-thin" d="M159,10.4 L159,20.4 A8,1.6 0 0 0 175,20.4 L175,10.4"/>
+      <ellipse class="box-thin" cx="167" cy="10.4" rx="8" ry="1.6"/>
+      <text class="lbl-s" x="167" y="15.8" text-anchor="middle">BOARD.DB</text>
+      <text class="lbl-s" x="167" y="18.6" text-anchor="middle">SQLITE</text>
+
+      <!-- TEST PANEL (NEW) -->
+      <rect class="panel" x="126.5" y="29.5" width="52" height="25.5"/>
+      <text class="lbl-s" x="128.5" y="32.8">TESTS - TEST_MENTIONS.PY</text>
+      <rect class="box-mod" x="129.5" y="36" width="46" height="16"/>
+      <rect class="tagbg" x="167.5" y="36" width="8" height="3.2"/>
+      <text class="tagtx" x="171.5" y="38.3" text-anchor="middle">NEW</text>
+      <text class="lbl" x="148.5" y="41.4" text-anchor="middle">CLAMP BATCH TEST</text>
+      <text class="lbl-s" x="152.5" y="44.7" text-anchor="middle">60 OVERFLOW + 11 SHORT</text>
+      <text class="lbl-s" x="152.5" y="47.6" text-anchor="middle">CDP LAYOUT &amp; RECALC &lt; 20</text>
+      <text class="lbl-s" x="152.5" y="50.4" text-anchor="middle">TOGGLE SHOW MORE / LESS</text>
+      <!-- Callout 2 -->
+      <g transform="translate(129.5 36)">
+        <circle class="box-mod" r="2.2"/>
+        <text class="lbl-s" y="0.75" text-anchor="middle">2</text>
+      </g>
+
+      <!-- Arrow Test -> Layout Engine (CDP inspect) -->
+      <line class="eva" x1="129.5" y1="43.5" x2="119.4" y2="43.5"/>
+
+      <!-- Clean bottom-corridor dashed link: Server -> ActivityData (initial load only, zero crossings) -->
+      <polyline class="eva" points="141.2,22.2 141.2,27.4 124.2,27.4 124.2,55.5 56.5,55.5 56.5,50.0"/>
+      <text class="lbl-s" x="90" y="54.3" text-anchor="middle">INITIAL LOAD ONLY (NOT ON TAB SWITCH)</text>
+
+      <!-- LEGEND (BOTTOM STRIP) -->
+      <rect class="box-thin" x="1.5" y="62.2" width="155" height="14.5"/>
+      <text class="lbl-s" x="3.5" y="65.6">LEGEND:</text>
+
+      <rect class="box-thin" x="17" y="63.6" width="6" height="3.2"/>
+      <text class="lbl-s" x="24.5" y="65.9">UNCHANGED</text>
+
+      <rect class="box-mod" x="45.5" y="63.6" width="7" height="3.2"/>
+      <rect class="tagbg" x="49" y="63.6" width="3.5" height="1.6"/>
+      <text class="lbl-s" x="54" y="65.9">NEW / MOD BY PR</text>
+
+      <rect class="box-dep" x="84.5" y="63.6" width="6" height="3.2"/>
+      <text class="lbl-s" x="92" y="65.9">DEP (NONE)</text>
+
+      <path class="box-thin" d="M113,64.2 L113,66.6 A2.6,0.7 0 0 0 118.2,66.6 L118.2,64.2"/>
+      <ellipse class="box-thin" cx="115.6" cy="64.2" rx="2.6" ry="0.7"/>
+      <text class="lbl-s" x="119.8" y="65.9">STORAGE</text>
+
+      <line class="wa" x1="17" y1="72.0" x2="23.5" y2="72.0"/>
+      <text class="lbl-s" x="25" y="72.7">EXISTING FLOW</text>
+
+      <line class="wah" x1="54" y1="72.0" x2="60.5" y2="72.0"/>
+      <text class="lbl-s" x="62" y="72.7">CHANGED FLOW</text>
+
+      <line class="eva" x1="91" y1="72.0" x2="97.5" y2="72.0"/>
+      <text class="lbl-s" x="99" y="72.7">EVENT / SIGNAL</text>
+
+      <text class="code" x="178.6" y="76.8" text-anchor="end">ACT-501A</text>
+    </svg>
+    <figcaption><span class="n">Figure 1.</span>Activity Render Path and Regression Test Layout</figcaption>
+  </figure>
+
+  <section class="para">
+    <div class="num">2</div>
+    <div>
+      <h2>HOW IT WORKS.</h2>
+      <p>Clicking the "All" tab filters the cached state.activityData array, replaces #activity HTML, and calls hydrate(). Callout (1) replaces the interleaved forEach clamp loop with two passes: first read every row's height, then unhide overflowing "Show more" buttons and attach click handlers. Callout (2) adds a Playwright test that seeds 60 overflowing rows and checks Chromium CDP style and layout counters stay below 20 (figure 2).</p>
+    </div>
+  </section>
+
+  <section class="para" style="margin-top:1.4mm">
+    <div class="changebar" style="top:0.4mm; height:7.6mm"></div>
+    <div class="num">2.1</div>
+    <div>
+      <h3>Two-Pass Overflow Clamping.</h3>
+      <p class="flush">Interleaving body.scrollHeight reads with more.classList.remove("hidden") writes forces <span class="nowrap">O(N_overflow × N_dom_nodes)</span> style recalculations. Separating reads from writes collapses 117-232 passes to 2 passes.</p>
+    </div>
+  </section>
+
+  <!-- ===== FIGURE 2: Main-thread timeline + Detail A (54 mm) ===== -->
+  <figure>
+    <svg viewBox="0 0 180 54" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Before and after main-thread layout timeline and code detail">
+      <text class="lbl-b" x="2" y="4.0">MAIN-THREAD PASSES (380 ITEMS, 224 OVERFLOWS)</text>
+
+      <!-- BEFORE LANE -->
+      <text class="lbl-s" x="2" y="11.5">BEFORE</text>
+      <text class="lbl-s" x="2" y="14.5">(INTERLEAVED)</text>
+
+      <rect class="aud" x="24" y="9.2" width="9" height="5.2"/>
+      <text class="lbl-s" x="28.5" y="12.5" text-anchor="middle">RD 1</text>
+      <rect class="vid" x="33" y="9.2" width="11" height="5.2"/>
+      <rect x="35.0" y="10.3" width="7.0" height="3.0" style="fill: var(--paper)"/>
+      <text class="lbl-s" x="38.5" y="12.5" text-anchor="middle">WR+RL</text>
+
+      <rect class="aud" x="44" y="9.2" width="9" height="5.2"/>
+      <text class="lbl-s" x="48.5" y="12.5" text-anchor="middle">RD 2</text>
+      <rect class="vid" x="53" y="9.2" width="11" height="5.2"/>
+      <rect x="55.0" y="10.3" width="7.0" height="3.0" style="fill: var(--paper)"/>
+      <text class="lbl-s" x="58.5" y="12.5" text-anchor="middle">WR+RL</text>
+
+      <rect class="aud" x="64" y="9.2" width="9" height="5.2"/>
+      <text class="lbl-s" x="68.5" y="12.5" text-anchor="middle">RD 3</text>
+      <rect class="vid" x="73" y="9.2" width="11" height="5.2"/>
+      <rect x="75.0" y="10.3" width="7.0" height="3.0" style="fill: var(--paper)"/>
+      <text class="lbl-s" x="78.5" y="12.5" text-anchor="middle">WR+RL</text>
+
+      <text class="lbl-b" x="88" y="12.6" text-anchor="middle">...</text>
+
+      <rect class="aud" x="92" y="9.2" width="11" height="5.2"/>
+      <text class="lbl-s" x="97.5" y="12.5" text-anchor="middle">RD 224</text>
+      <rect class="vid" x="103" y="9.2" width="11" height="5.2"/>
+      <rect x="105.0" y="10.3" width="7.0" height="3.0" style="fill: var(--paper)"/>
+      <text class="lbl-s" x="108.5" y="12.5" text-anchor="middle">WR+RL</text>
+
+      <text class="lbl-s" x="24" y="18.4">225 FORCED RECALC + LAYOUT PASSES - 4,687 MS WARM</text>
+
+      <!-- AFTER LANE -->
+      <text class="lbl-s" x="2" y="28.0">AFTER</text>
+      <text class="lbl-s" x="2" y="31.0">(PR #111)</text>
+
+      <rect class="aud" x="24" y="25.6" width="24" height="5.2"/>
+      <text class="lbl-s" x="36" y="28.9" text-anchor="middle">PASS 1: READ 380</text>
+      <rect class="aud" x="48" y="25.6" width="24" height="5.2"/>
+      <text class="lbl-s" x="60" y="28.9" text-anchor="middle">PASS 2: WRITE 224</text>
+      <rect class="vid" x="72" y="25.6" width="11.5" height="5.2"/>
+      <rect x="74.0" y="26.7" width="7.5" height="3.0" style="fill: var(--paper)"/>
+      <text class="lbl-s" x="77.7" y="28.9" text-anchor="middle">PAINT</text>
+
+      <text class="lbl-s" x="24" y="34.8">2 RECALC + LAYOUT PASSES - 152 MS WARM (31X FASTER)</text>
+
+      <!-- Pattern key for Figure 2 -->
+      <rect class="aud" x="2" y="42.4" width="6" height="3.0"/>
+      <text class="lbl-s" x="9.5" y="44.7">JS DOM READ / WRITE</text>
+      <rect class="vid" x="43" y="42.4" width="6" height="3.0"/>
+      <text class="lbl-s" x="50.5" y="44.7">SYNCHRONOUS RECALC + LAYOUT / PAINT</text>
+
+      <!-- Divider to DETAIL A -->
+      <line class="t" x1="120" y1="1.5" x2="120" y2="50.5"/>
+      <text class="lbl-b" x="123" y="4.0">DETAIL A: TWO-PASS LOOP</text>
+
+      <!-- Pass 1 box -->
+      <rect class="box-mod" x="123" y="8.2" width="54" height="15"/>
+      <text class="lbl" x="150" y="12.8" text-anchor="middle">PASS 1 - MEASURE ONLY</text>
+      <text class="lbl-s" x="150" y="16.2" text-anchor="middle">CLAMPED = .ACT.MAP(EL =&gt;</text>
+      <text class="lbl-s" x="150" y="19.4" text-anchor="middle">SCROLLHEIGHT &gt; CLIENTHEIGHT + 2)</text>
+
+      <!-- Arrow Pass 1 -> Pass 2 -->
+      <line class="wah" x1="150" y1="23.2" x2="150" y2="29.6"/>
+      <text class="lbl-s" x="152" y="27.4">ARRAY</text>
+
+      <!-- Pass 2 box -->
+      <rect class="box-mod" x="123" y="30" width="54" height="15.5"/>
+      <text class="lbl" x="150" y="34.8" text-anchor="middle">PASS 2 - MUTATE &amp; BIND</text>
+      <text class="lbl-s" x="150" y="38.2" text-anchor="middle">IF (OVERFLOW) REMOVE("HIDDEN")</text>
+      <text class="lbl-s" x="150" y="41.5" text-anchor="middle">MORE.ONCLICK = TOGGLE("CLAMP")</text>
+
+      <text class="code" x="178.6" y="52.6" text-anchor="end">ACT-502A</text>
+    </svg>
+    <figcaption><span class="n">Figure 2.</span>Interleaved vs Batched Layout Timeline and Loop Detail</figcaption>
+  </figure>
+
+  <div class="lower">
+    <div>
+      <section class="para" style="margin-top:0">
+        <div class="num">3</div>
+        <div><h2>DATA.</h2></div>
+      </section>
+      <div class="tcap">Table 1. Local Chromium Timings and Test Bounds</div>
+      <table>
+        <thead><tr><th>Metric</th><th>Value</th></tr></thead>
+        <tbody>
+          <tr><td>All tab, 200 items (warm / cold)</td><td class="v">1,353 / 1,475 ms → 97 / 151 ms</td></tr>
+          <tr><td>All tab, 380 items (warm / cold)</td><td class="v">4,687 / 5,065 ms → 152 / 337 ms</td></tr>
+          <tr><td>All tab, 380 + KaTeX (warm / cold)</td><td class="v">9,432 / 9,275 ms → 254 / 562 ms</td></tr>
+          <tr><td>Re-open Activity, 380 items (2 renders)</td><td class="v">9,037 ms → 397 ms</td></tr>
+          <tr><td>Style / Layout passes (380 items)</td><td class="v">225 / 225 → 2 / 2</td></tr>
+          <tr><td>CDP regression bound (60 overflows)</td><td class="v">Layout &lt; 20, Recalc &lt; 20</td></tr>
+          <tr><td>Focused / Full pytest suite</td><td class="v">14 pass / 351 pass, 1 baseline fail</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div>
+      <div class="notice">
+        <span class="tag">NOTE</span>
+        <p>Initial-open unread scanning (?unread=true) and re-open double rendering are separate optimizations kept out of PR #111.</p>
+      </div>
+      <div class="card">
+        <div class="bar"><span>VERIFY ACTIVITY CLAMP</span><span>OPR</span></div>
+        <ol>
+          <li><span>1</span><span>ACTIVITY - open from sidebar</span></li>
+          <li><span>2</span><span>ALL TAB - select with &gt;200 rows</span></li>
+          <li><span></span><span>√ LIST - paints without lag</span></li>
+          <li><span>3</span><span>SHOW MORE - click on tall row</span></li>
+          <li><span></span><span>√ BODY - expands, stays on tab</span></li>
+          <li><span>4</span><span>PYTEST - tests/test_mentions.py</span></li>
+        </ol>
+      </div>
+    </div>
+  </div>
+
+  <footer class="foot">
+    <div class="rule"></div>
+    <div class="line">PR #111 - fix/activity-all-clamp-batch - opened 9 Dec 2026 - last commit 9 Dec 2026 - 1 commit, +75 / −3</div>
+  </footer>
+
+</div>
+
+<script>
+  document.fonts.ready.then(() => {
+    const page = document.querySelector('.page')
+    const foot = page.querySelector('.foot')
+    let bottom = 0
+    for (const el of page.children) {
+      if (el === foot || el.classList.contains('tab')) continue
+      bottom = Math.max(bottom, el.getBoundingClientRect().bottom)
+    }
+    const free = (foot.getBoundingClientRect().top - bottom) * 25.4 / 96
+    document.documentElement.dataset.fit = free >= 0 ? `ok, ${free.toFixed(1)} mm free above the footer` : `OVERFLOW by ${(-free).toFixed(1)} mm`
+  })
+</script>
+</body>
+</html>
