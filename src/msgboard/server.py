@@ -1109,6 +1109,58 @@ def create_app(board: Board, dashboard: bool = True) -> FastAPI:
             board.notifier.notify(message["channel_id"])
         return message
 
+    @app.put("/v1/channels/{channel_id}/messages/{message_id}/progress")
+    async def put_channel_message_progress(channel_id: int, message_id: int, request: Request):
+        p = await authn(request)
+        payload = await _json_body(request, store.PROGRESS_MAX_BYTES * 2)
+        message, changed = await db.write(store.set_progress, p, channel_id, message_id, payload, time.time())
+        if changed:
+            board.notifier.notify(channel_id)
+        return message
+
+    @app.delete("/v1/channels/{channel_id}/messages/{message_id}/progress")
+    async def delete_channel_message_progress(channel_id: int, message_id: int, request: Request):
+        p = await authn(request)
+        message, changed = await db.write(store.clear_progress, p, channel_id, message_id)
+        if changed:
+            board.notifier.notify(channel_id)
+        return message
+
+    @app.post("/v1/channels/{channel_id}/messages/{message_id}/progress/log")
+    async def post_channel_message_progress_log(channel_id: int, message_id: int, request: Request):
+        p = await authn(request)
+        payload = await _json_body(request, store.PROGRESS_MAX_BYTES)
+        message, changed = await db.write(store.append_progress_log, p, channel_id, message_id, payload, time.time())
+        if changed:
+            board.notifier.notify(channel_id)
+        return message
+
+    @app.put("/v1/messages/{message_id}/progress")
+    async def put_message_progress(message_id: int, request: Request):
+        p = await authn(request)
+        payload = await _json_body(request, store.PROGRESS_MAX_BYTES * 2)
+        message, changed = await db.write(store.set_message_progress, p, message_id, payload, time.time())
+        if changed:
+            board.notifier.notify(message["channel_id"])
+        return message
+
+    @app.delete("/v1/messages/{message_id}/progress")
+    async def delete_message_progress(message_id: int, request: Request):
+        p = await authn(request)
+        message, changed = await db.write(store.clear_message_progress, p, message_id)
+        if changed:
+            board.notifier.notify(message["channel_id"])
+        return message
+
+    @app.post("/v1/messages/{message_id}/progress/log")
+    async def post_message_progress_log(message_id: int, request: Request):
+        p = await authn(request)
+        payload = await _json_body(request, store.PROGRESS_MAX_BYTES)
+        message, changed = await db.write(store.append_message_progress_log, p, message_id, payload, time.time())
+        if changed:
+            board.notifier.notify(message["channel_id"])
+        return message
+
     @app.get("/v1/channels/{channel_id}/pins")
     async def list_pins(channel_id: int, request: Request):
         """The channel's pinned messages, most recently pinned first."""
