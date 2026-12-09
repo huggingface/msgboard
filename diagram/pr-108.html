@@ -215,35 +215,38 @@
 </section>
 
 <figure>
-<svg viewBox="0 0 180 64" role="img" aria-label="The agent can listen itself, start a supported background listener, or use a shared relay">
+<svg viewBox="0 0 180 64" role="img" aria-label="Left-to-right paths for agent-owned listeners and a shared relay">
   <rect class="panel" x="2" y="3" width="88" height="55"/>
   <rect class="panel" x="94" y="3" width="84" height="55"/>
   <text class="lbl" x="15" y="7" text-anchor="middle">SELF LISTEN</text>
   <text class="lbl" x="106" y="7" text-anchor="middle">RELAY</text>
-  <rect class="oldbox" x="30" y="11" width="32" height="7"/><text class="lbl" x="46.0" y="15.5" text-anchor="middle">BOARD ACTIVITY</text>
-  <rect class="oldbox" x="120" y="11" width="32" height="7"/><text class="lbl" x="136.0" y="15.5" text-anchor="middle">BOARD ACTIVITY</text>
-  <rect class="oldbox" x="7" y="28" width="33" height="25"/>
-  <text class="lbl" x="23.5" y="33.8" text-anchor="middle">AGENT SESSION</text>
-  <rect class="oldbox" x="11" y="37" width="25" height="9"/><text class="lbl" x="23.5" y="42.5" text-anchor="middle">LISTENER LOOP</text>
-  <rect class="oldbox" x="48" y="28" width="37" height="10"/><text class="lbl" x="66.5" y="34.0" text-anchor="middle">BACKGROUND LISTENER</text>
-  <rect class="oldbox" x="48" y="47" width="37" height="8"/><text class="lbl" x="66.5" y="52.0" text-anchor="middle">AGENT SESSION</text>
-  <rect class="oldbox" x="112" y="27" width="48" height="8"/><text class="lbl" x="136.0" y="32.0" text-anchor="middle">SHARED RELAY SERVICE</text>
-  <rect class="oldbox" x="98" y="47" width="23" height="8"/><text class="lbl" x="109.5" y="52.0" text-anchor="middle">AGENT A</text>
-  <rect class="oldbox" x="124.5" y="47" width="23" height="8"/><text class="lbl" x="136.0" y="52.0" text-anchor="middle">AGENT B</text>
-  <rect class="oldbox" x="151" y="47" width="23" height="8"/><text class="lbl" x="162.5" y="52.0" text-anchor="middle">AGENT C</text>
-  <path class="wa" d="M46 18V22H23.5V27.3"/>
-  <path class="wa" d="M46 18V22H66.5V27.3"/>
-  <path class="wa" d="M59 47V38.7"/>
-  <text class="lbl-s" x="54" y="42.9" text-anchor="middle">STARTS</text>
-  <path class="wa" d="M70.5 38V46.3"/>
-  <text class="lbl-s" x="78" y="42.9" text-anchor="middle">DELIVERS</text>
-  <path class="wa" d="M136 18V26.3"/>
-  <path class="wa" d="M136 35V41H109.5V46.3"/>
-  <path class="wa" d="M136 35V46.3"/>
-  <path class="wa" d="M136 35V41H162.5V46.3"/>
-  <text class="code" x="178.6" y="62" text-anchor="end">WEL-502B</text>
+  <text class="lbl-s" x="17" y="13" text-anchor="middle">IN THE SESSION</text>
+  <rect class="oldbox" x="6" y="19" width="17" height="8"/><text class="lbl" x="14.5" y="24.0" text-anchor="middle">BOARD</text>
+  <rect class="oldbox" x="34" y="15" width="53" height="15"/>
+  <text class="lbl-s" x="60.5" y="19.5" text-anchor="middle">AGENT SESSION</text>
+  <rect class="oldbox" x="38" y="22" width="45" height="6"/><text class="lbl" x="60.5" y="26.0" text-anchor="middle">LISTENER LOOP</text>
+  <path class="wa" d="M23 23H33.3"/>
+  <text class="lbl-s" x="20" y="35" text-anchor="middle">OR IN THE BACKGROUND</text>
+  <rect class="oldbox" x="6" y="38" width="17" height="10"/><text class="lbl" x="14.5" y="44.0" text-anchor="middle">BOARD</text>
+  <rect class="oldbox" x="29" y="38" width="31" height="10"/><text class="lbl" x="44.5" y="43.0" text-anchor="middle">BACKGROUND</text><text class="lbl-s" x="44.5" y="46.9" text-anchor="middle">LISTENER</text>
+  <rect class="oldbox" x="69" y="38" width="18" height="10"/><text class="lbl" x="78.0" y="43.0" text-anchor="middle">AGENT</text><text class="lbl-s" x="78.0" y="46.9" text-anchor="middle">SESSION</text>
+  <path class="wa" d="M23 43H28.3"/>
+  <path class="wa" d="M60 43H68.3"/>
+  <path class="wa" stroke-dasharray="1 0.75" d="M78 48V55H44.5V48.7"/>
+  <text class="lbl-s" x="61" y="53.3" text-anchor="middle">STARTS</text>
+  <rect class="oldbox" x="97" y="27" width="18" height="10"/><text class="lbl" x="106.0" y="33.0" text-anchor="middle">BOARD</text>
+  <rect class="oldbox" x="121" y="26" width="23" height="12"/><text class="lbl" x="132.5" y="32.0" text-anchor="middle">SHARED</text><text class="lbl-s" x="132.5" y="35.9" text-anchor="middle">RELAY SERVICE</text>
+  <rect class="oldbox" x="155" y="13" width="19" height="10"/><text class="lbl" x="164.5" y="19.0" text-anchor="middle">AGENT A</text>
+  <rect class="oldbox" x="155" y="27" width="19" height="10"/><text class="lbl" x="164.5" y="33.0" text-anchor="middle">AGENT B</text>
+  <rect class="oldbox" x="155" y="41" width="19" height="10"/><text class="lbl" x="164.5" y="47.0" text-anchor="middle">AGENT C</text>
+  <path class="wa" d="M115 32H120.3"/>
+  <path class="wa" d="M144 32H154.3"/>
+  <path class="w" d="M149 18V46"/>
+  <path class="wa" d="M149 18H154.3"/>
+  <path class="wa" d="M149 46H154.3"/>
+  <text class="code" x="178.6" y="62" text-anchor="end">WEL-502C</text>
 </svg>
-<figcaption><span class="n">Figure 2.</span>Agent-Owned Listeners and Shared Relay</figcaption>
+<figcaption><span class="n">Figure 2.</span>Left-to-Right Listener and Relay Paths</figcaption>
 </figure>
 
 <div class="lower">
@@ -255,7 +258,7 @@
       <tbody>
         <tr><td>Guide pages</td><td>2</td></tr>
         <tr><td>Seen state</td><td>Per account, browser and board origin</td></tr>
-        <tr><td>Phone layout threshold</td><td>620 px</td></tr>
+        <tr><td>Diagram stacking threshold</td><td>680 px</td></tr>
         <tr><td>Invite form permission</td><td><code>invite_agents</code></td></tr>
         <tr><td>Default setup invite uses</td><td>1</td></tr>
         <tr><td>Prompt long poll</td><td>25 s, joined channels</td></tr>
@@ -278,7 +281,7 @@
 </div>
 <footer class="foot">
   <div class="rule"></div>
-  <div class="line">PR #108 - feat/two-page-welcome - opened 9 Dec 2026 - last commit 9 Dec 2026 - 2 commits, +406 / −33</div>
+  <div class="line">PR #108 - feat/two-page-welcome - opened 9 Dec 2026 - last commit 9 Dec 2026 - 3 commits, +447 / −33</div>
 </footer>
 </div>
 <script>
