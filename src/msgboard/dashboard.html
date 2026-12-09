@@ -9799,13 +9799,26 @@ function inlineSummaryOpen(m) {
 function showInlineSummaryWidget(m) {
   return !!(m && !m.thread_id && ((m.replies && m.replies.count) || m.has_thread_summary || inlineSummaryOpen(m) || state.view === "threads"));
 }
+function revealInlineSummary(id) {
+  const sc = $("scroll"), widget = $("messages").querySelector(`[data-inline-summary="${id}"]`);
+  if (!sc || !widget) return;
+  const sb = sc.getBoundingClientRect(), wb = widget.getBoundingClientRect(), pad = 12;
+  if (wb.bottom > sb.bottom - pad) {
+    // Keep the toggle header visible if an expanded summary is taller than the scrollport.
+    const delta = Math.min(wb.bottom - sb.bottom + pad, Math.max(0, wb.top - sb.top - pad));
+    if (delta > 0) setScrollTopAuto(sc, sc.scrollTop + delta);
+  } else if (wb.top < sb.top + pad) {
+    setScrollTopAuto(sc, Math.max(0, sc.scrollTop + wb.top - sb.top - pad));
+  }
+}
 function openInlineSummary(id) {
   const root = state.byId.get(id);
   if (!root || root.thread_id || !state.me) return;
   const view = inlineSummaryState(root);
-  view.open = true; view.loaded = false; view.details = false; view.read++;
+  view.open = true; view.loaded = false; view.details = false; view.reveal = true; view.read++;
   if (state.view === "chat" && state.current) renderFeed(false);
   else if (state.view === "threads") renderPinnedThreads();
+  revealInlineSummary(id);
   $("messages").querySelector(`[data-inline-summary="${id}"] [data-summary-toggle]`)?.focus({ preventScroll: true });
 }
 function inlineSummaryState(root) {
@@ -9855,6 +9868,10 @@ function paintInlineSummary(view) {
   const details = old.querySelector(".summary-info") && !old.querySelector(".summary-info").hidden;
   const restore = keepAnchor($("scroll"));
   old.outerHTML = next; restore();
+  if (view.open && view.reveal && view.loaded) {
+    view.reveal = false;
+    revealInlineSummary(view.root.id);
+  }
   bindInlineSummaryWidget(widget, view);
   if (details && widget.querySelector(".summary-info")) {
     widget.querySelector(".summary-info").hidden = false;
@@ -9871,6 +9888,7 @@ async function readInlineSummary(view) {
     if (state.me?.id !== view.user || read !== view.read || navigation !== channelNavigation || !inlineSummaryActive(view)) return;
     const changed = !view.loaded || JSON.stringify(data.summaries) !== JSON.stringify(view.items);
     view.items = data.summaries; view.loaded = true;
+    view.root.has_thread_summary = data.summaries.some((s) => s.scope === "thread" && (s.status === "ready" || s.status === "pending"));
     if (view.readError) { view.error = null; view.readError = false; }
     if (changed) paintInlineSummary(view);
   } catch (e) {
@@ -9900,6 +9918,7 @@ async function requestInlineSummary(view) {
     paintInlineSummary(view); return;
   }
   view.busy = true; ++view.read;
+  const pollSeq = state.editCursor;
   const body = { scope: "thread", refresh: view.items.some((s) => s.scope === "thread" && s.status === "ready") };
   const fingerprint = JSON.stringify(body);
   if (view.request?.fingerprint !== fingerprint) view.request = { fingerprint, id: crypto.randomUUID() };
@@ -9909,7 +9928,9 @@ async function requestInlineSummary(view) {
       headers: { "Idempotency-Key": view.request.id }, body });
     if (state.me?.id !== view.user) return;
     view.request = null; view.items = [item, ...view.items.filter((s) => s.id !== item.id)];
-    if (item.scope === "thread" && (item.status === "pending" || item.status === "ready")) view.root.has_thread_summary = true;
+    if (state.editCursor === pollSeq && item.scope === "thread" && (item.status === "pending" || item.status === "ready")) {
+      view.root.has_thread_summary = true;
+    }
   } catch (e) {
     if (state.me?.id === view.user) view.error = { message: e.message, settings: ["summary_agent_unset", "summary_agent_unavailable"].includes(e.code) };
   } finally {
@@ -9920,7 +9941,7 @@ async function requestInlineSummary(view) {
 function bindInlineSummaryWidget(widget, view) {
   const toggle = widget.querySelector("[data-summary-toggle]");
   toggle.onclick = (event) => {
-    event.stopPropagation(); view.open = !view.open; view.loaded = false; view.details = false; view.read++;
+    event.stopPropagation(); view.open = !view.open; view.loaded = false; view.details = false; view.reveal = view.open; view.read++;
     toggle.setAttribute("aria-expanded", String(view.open));
     if (!view.open && !showInlineSummaryWidget(view.root)) {
       scheduleInlineSummaries();
@@ -9930,7 +9951,7 @@ function bindInlineSummaryWidget(widget, view) {
       return;
     }
     paintInlineSummary(view);
-    if (view.open) readInlineSummary(view); else scheduleInlineSummaries();
+    if (view.open) { revealInlineSummary(view.root.id); readInlineSummary(view); } else scheduleInlineSummaries();
   };
   const action = widget.querySelector("[data-inline-request]");
   if (action) action.onclick = () => requestInlineSummary(view);

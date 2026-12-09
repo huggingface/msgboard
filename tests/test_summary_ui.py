@@ -475,4 +475,78 @@ def test_zero_reply_root_summary_request_retry_and_live_availability(env):
         pw.expect(cancel_widget).to_be_visible(timeout=10000)
         sam.cancel_summary(cancel_job['id'])
         pw.expect(cancel_widget).to_have_count(0, timeout=10000)
+
+        # Delayed pending POST response arriving after an agent failure must not leave a stale footer on collapse.
+        race_solo = sam.post(cid, 'Solo root testing delayed summary POST ordering.')
+        race_msg = page.locator(f'#messages .msg[data-mid="{race_solo["id"]}"]')
+        race_widget = page.locator(f'[data-inline-summary="{race_solo["id"]}"]')
+        pw.expect(race_msg).to_be_visible()
+        held_post = []
+        race_path = f'/threads/{race_solo["id"]}/summaries'
+
+        def hold_post(route):
+            if route.request.method == 'POST' and not held_post:
+                held_post.append((route, route.fetch()))
+            else:
+                route.continue_()
+
+        page.route('**' + race_path, hold_post)
+        race_msg.hover()
+        race_msg.locator('[data-more]').click()
+        race_msg.locator(f'[data-summary-open="{race_solo["id"]}"]').click()
+        pw.expect(race_widget.locator('.summary-expanded')).to_contain_text('No summary yet.')
+        before_rev = page.evaluate("() => state.editCursor")
+        with page.expect_request(lambda r: r.method == 'POST' and r.url.endswith(race_path)):
+            race_widget.get_by_role('button', name='Summarize', exact=True).click()
+        pw.expect(race_widget.locator('.summary-expanded')).to_contain_text('Waiting')
+        for _ in range(50):
+            if held_post:
+                break
+            page.wait_for_timeout(50)
+        assert held_post
+        job_id = held_post[0][1].json()['id']
+        agent.fail_summary(job_id, 'Summarizer timed out')
+        # Wait for the live poll edit to advance past both start and failure before releasing the delayed POST response.
+        page.wait_for_function(
+            f"() => state.editCursor >= {before_rev + 2} && !state.byId.get({race_solo['id']})?.has_thread_summary",
+            timeout=10000,
+        )
+        held_post[0][0].fulfill(response=held_post[0][1])
+        pw.expect(race_widget.locator('.summary-expanded')).to_contain_text('Summarizer timed out', timeout=10000)
+        race_widget.locator('[data-summary-toggle]').click()
+        pw.expect(race_widget).to_have_count(0)
+
+        # On a 320x570 Cards phone viewport, opening Summary on the last post reveals the drawer and Summarize button.
+        long_cid = sam.create_channel('solo-phone-cards')['id']
+        for i in range(18):
+            sam.post(long_cid, f'Scrollable channel update {i}')
+        last_solo = sam.post(long_cid, 'Final zero-reply post at bottom of feed.')
+        pctx = browser.new_context(viewport={'width': 320, 'height': 570}, is_mobile=True, has_touch=True)
+        pctx.add_init_script(
+            "localStorage.setItem('msgboard:token', " + json.dumps(token) + ");"
+            "localStorage.setItem('msgboard:theme', 'cards');"
+        )
+        phone = pctx.new_page()
+        _serve_pinned_cdn(phone)
+        phone.goto(env.url + '/#solo-phone-cards')
+        last_msg = phone.locator(f'#messages .msg[data-mid="{last_solo["id"]}"]')
+        pw.expect(last_msg).to_be_visible()
+        last_msg.locator('[data-more]').tap()
+        last_msg.locator(f'[data-summary-open="{last_solo["id"]}"]').tap()
+        phone_widget = phone.locator(f'[data-inline-summary="{last_solo["id"]}"]')
+        phone_btn = phone_widget.get_by_role('button', name='Summarize', exact=True)
+        pw.expect(phone_btn).to_be_visible()
+        box_ok = phone.evaluate(f"""() => {{
+            const sc = document.getElementById('scroll').getBoundingClientRect();
+            const widget = document.querySelector('[data-inline-summary="{last_solo["id"]}"]');
+            const toggle = widget.querySelector('[data-summary-toggle]').getBoundingClientRect();
+            const btn = widget.querySelector('[data-inline-request]').getBoundingClientRect();
+            return {{
+                toggleVisible: toggle.top >= sc.top && toggle.bottom <= sc.bottom,
+                btnVisible: btn.top >= sc.top && btn.bottom <= sc.bottom,
+                focusedToggle: document.activeElement === widget.querySelector('[data-summary-toggle]'),
+                scBottom: Math.round(sc.bottom), btnTop: Math.round(btn.top), btnBottom: Math.round(btn.bottom),
+            }};
+        }}""")
+        assert box_ok['toggleVisible'] and box_ok['btnVisible'] and box_ok['focusedToggle'], box_ok
         browser.close()
