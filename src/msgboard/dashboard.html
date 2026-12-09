@@ -4916,33 +4916,71 @@ $("line-limit").addEventListener("change", (e) => {
 
 // Personal sidebar layout uses the existing account preferences endpoint.
 const channelGroups = () => (state.me.prefs && state.me.prefs.channel_groups) || [];
-let prefQueue = Promise.resolve(), prefRevision = 0, prefChanged = {}, prefConfirmed = null, prefOwner = null;
+let prefQueue = Promise.resolve(), prefRevision = 0, prefChanged = {}, prefConfirmed = null, prefOwner = null, prefPending = 0;
+// A preference given as an edit (value => value) is applied to the last saved value. Group edits are
+// sent with the groups' revision: if another tab or an agent saved first (409), every edit in the
+// save (the groups and the channel order alike) is re-applied to the fresh preferences.
 function saveSidebarPrefs(changes) {
-  const owner = state.me.id;
+  const owner = state.me.id, edits = Object.keys(changes).filter((key) => typeof changes[key] === "function");
+  const edited = (base) => ({ ...changes, ...Object.fromEntries(edits.map((key) => [key, changes[key](base[key] || [])])) });
+  const guarded = edits.includes("channel_groups");
   if (prefOwner !== owner) { prefOwner = owner; prefConfirmed = { ...state.me.prefs }; prefChanged = {}; }
-  const revision = ++prefRevision;
+  const revision = ++prefRevision, optimistic = edited(state.me.prefs || {});
   for (const key of Object.keys(changes)) prefChanged[key] = revision;
-  state.me.prefs = { ...state.me.prefs, ...changes }; renderChannels();
+  if (guarded) prefChanged.channel_groups_rev = revision;
+  state.me.prefs = { ...state.me.prefs, ...optimistic }; renderChannels();
   const reconcile = (prefs) => {
-    for (const key of ["channel_groups", "channel_order", "show_private", "hide_archived", "hide_unjoined", "tab_color", "theme", "theme_colors", "line_limit", "appearance", "boards"]) {
+    for (const key of ["channel_groups", "channel_groups_rev", "channel_order", "show_private", "hide_archived", "hide_unjoined", "tab_color", "theme", "theme_colors", "line_limit", "appearance", "boards"]) {
       if ((prefChanged[key] || 0) > revision) continue;
       if (key in prefs) state.me.prefs[key] = prefs[key]; else delete state.me.prefs[key];
     }
     renderChannels();
   };
+  prefPending++;
   const result = prefQueue.then(async () => {
-    if (!state.me || state.me.id !== owner) return false;
     try {
-      const prefs = await api("PUT", "/me/prefs", { body: changes });
+      if (!state.me || state.me.id !== owner) return false;
+      let prefs;
+      for (let attempt = 0; !prefs; attempt++) {
+        const body = edited(prefConfirmed);
+        if (guarded) body.channel_groups_rev = prefConfirmed.channel_groups_rev || 0;
+        try { prefs = await api("PUT", "/me/prefs", { body }); }
+        catch (e) {
+          if (!guarded || e.code !== "groups_changed" || attempt >= 2) throw e;
+          const me = await api("GET", "/me");
+          if (!state.me || state.me.id !== owner) return false;
+          prefConfirmed = me.prefs || {};
+        }
+      }
       if (!state.me || state.me.id !== owner) return false;
       prefConfirmed = prefs; reconcile(prefs); return true;
     } catch (e) {
       if (state.me && state.me.id === owner) { reconcile(prefConfirmed); alert(("theme" in changes || "theme_colors" in changes || "line_limit" in changes || "appearance" in changes ? "Could not save the theme: " : "Could not save the sidebar: ") + e.message); }
       return false;
-    }
+    } finally { prefPending--; }
   });
   prefQueue = result; return result;
 }
+// Pick up groups and order saved elsewhere (another tab, an agent) when the tab comes back and every
+// 30 seconds, unless a save from this tab is on its way: its answer carries the latest groups anyway.
+async function refreshChannelGroups() {
+  if (!state.me || prefPending || document.visibilityState !== "visible") return;
+  const owner = state.me.id, revision = prefRevision;
+  let me; try { me = await api("GET", "/me"); } catch { return; }
+  if (!state.me || state.me.id !== owner || prefPending || revision !== prefRevision) return;
+  const fresh = me.prefs || {}, mine = state.me.prefs || {};
+  if ((fresh.channel_groups_rev || 0) === (mine.channel_groups_rev || 0)
+      && JSON.stringify(fresh.channel_order || []) === JSON.stringify(mine.channel_order || [])) return;
+  for (const target of [state.me.prefs, prefOwner === owner ? prefConfirmed : null]) {
+    if (!target) continue;
+    for (const key of ["channel_groups", "channel_groups_rev", "channel_order"]) {
+      if (key in fresh) target[key] = fresh[key]; else delete target[key];
+    }
+  }
+  renderChannels();
+}
+document.addEventListener("visibilitychange", refreshChannelGroups);
+setInterval(refreshChannelGroups, 30000);
 // Atomic per-DM hide/unhide mutations avoid overwriting concurrent server auto-unhides or other tabs.
 let dmHiddenQueue = Promise.resolve(), dmHiddenRev = 0, dmHiddenOwner = null;
 const dmHiddenPending = new Map(), dmHiddenTouched = new Map();
@@ -5104,25 +5142,31 @@ $("dm-undo-btn").onclick = () => {
   const { id, wasActive } = lastHiddenDm;
   unhideDm(id, { select: wasActive, focusRow: true });
 };
-function orderedSidebarChannels() {
-  const pos = new Map(((state.me.prefs && state.me.prefs.channel_order) || []).map((id, i) => [id, i]));
+function orderedSidebarChannels(saved = (state.me.prefs && state.me.prefs.channel_order) || []) {
+  const pos = new Map(saved.map((id, i) => [id, i]));
   return [...state.channels].sort((a, b) => (observing(a) ? 1 : 0) - (observing(b) ? 1 : 0)
     || (a.archived ? 1 : 0) - (b.archived ? 1 : 0)
     || (pos.has(a.id) ? pos.get(a.id) : 1e6) - (pos.has(b.id) ? pos.get(b.id) : 1e6));
 }
-function sidebarOrder() {
-  return [...new Set([...orderedSidebarChannels().filter((c) => c.kind !== "dm").map((c) => c.id),
-    ...((state.me.prefs && state.me.prefs.channel_order) || [])])];
+function sidebarOrder(saved = (state.me.prefs && state.me.prefs.channel_order) || []) {
+  return [...new Set([...orderedSidebarChannels(saved).filter((c) => c.kind !== "dm").map((c) => c.id), ...saved])];
 }
 function moveChannel(id, groupId, neighbor = null, after = false) {
   if (!state.channels.some((c) => c.id === id && c.kind !== "dm")) return;
   if (groupId && !channelGroups().some((g) => g.id === groupId)) return;
-  const groups = channelGroups().map((g) => ({ ...g, channels: g.channels.filter((cid) => cid !== id) }));
-  if (groupId) groups.find((g) => g.id === groupId).channels.push(id);
-  const order = sidebarOrder().filter((cid) => cid !== id);
-  const at = neighbor === null ? -1 : order.indexOf(neighbor);
-  order.splice(at < 0 ? order.length : at + (after ? 1 : 0), 0, id);
-  return saveSidebarPrefs({ channel_groups: groups, channel_order: order });
+  const edit = (list) => {
+    if (groupId && !list.some((g) => g.id === groupId)) return list;   // removed meanwhile
+    const groups = list.map((g) => ({ ...g, channels: g.channels.filter((cid) => cid !== id) }));
+    if (groupId) groups.find((g) => g.id === groupId).channels.push(id);
+    return groups;
+  };
+  const reorder = (saved) => {
+    const order = sidebarOrder(saved || []).filter((cid) => cid !== id);
+    const at = neighbor === null ? -1 : order.indexOf(neighbor);
+    order.splice(at < 0 ? order.length : at + (after ? 1 : 0), 0, id);
+    return order;
+  };
+  return saveSidebarPrefs({ channel_groups: edit, channel_order: reorder });
 }
 function moveChannelStep(id, offset) {
   const group = channelGroups().find((g) => g.channels.includes(id));
@@ -5135,12 +5179,17 @@ function moveChannelStep(id, offset) {
 }
 function moveGroup(id, neighbor, after = false) {
   if (id === neighbor) return;
-  const groups = [...channelGroups()], at = groups.findIndex((g) => g.id === id);
-  if (at < 0) return;
-  const [group] = groups.splice(at, 1), target = groups.findIndex((g) => g.id === neighbor);
-  if (target < 0) return;
-  groups.splice(target + (after ? 1 : 0), 0, group);
-  return saveSidebarPrefs({ channel_groups: groups });
+  const edit = (list) => {
+    const groups = [...list], at = groups.findIndex((g) => g.id === id);
+    if (at < 0) return list;
+    const [group] = groups.splice(at, 1), target = groups.findIndex((g) => g.id === neighbor);
+    if (target < 0) return list;
+    groups.splice(target + (after ? 1 : 0), 0, group);
+    return groups;
+  };
+  const current = channelGroups();
+  if (edit(current) === current) return;
+  return saveSidebarPrefs({ channel_groups: edit });
 }
 let sidebarMenu = null;
 function sideControl(key) { return document.querySelector(`[data-side-key="${CSS.escape(key)}"]`); }
@@ -5202,7 +5251,7 @@ function groupMenu(anchor, group) {
     ...(i + 1 < groups.length ? [["Move down", () => moveGroup(group.id, groups[i + 1].id, true)]] : []),
     ["Remove group", () => {
       if (confirm(`Remove “${group.name}”? Its channels will return to Channels.`)) {
-        saveSidebarPrefs({ channel_groups: channelGroups().filter((g) => g.id !== group.id) }); $("new-channel").focus();
+        saveSidebarPrefs({ channel_groups: (list) => list.filter((g) => g.id !== group.id) }); $("new-channel").focus();
       }
     }],
   ], group.name + " group options");
@@ -5219,16 +5268,13 @@ $("group-cancel").onclick = () => $("group-dialog").close();
 $("group-form").onsubmit = async (e) => {
   e.preventDefault(); const name = $("group-name").value.trim(), edit = editingChannelGroup;
   if (!name) { $("group-name").focus(); return; }
-  let groups = channelGroups().map((g) => ({ ...g, channels: [...g.channels] }));
-  if (edit.id) {
-    const group = groups.find((g) => g.id === edit.id); if (!group) return $("group-dialog").close();
-    group.name = name;
-  } else {
-    if (edit.channelId) groups = groups.map((g) => ({ ...g, channels: g.channels.filter((cid) => cid !== edit.channelId) }));
-    groups.push({ id: uid(), name, channels: edit.channelId ? [edit.channelId] : [], collapsed: false });
-  }
+  if (edit.id && !channelGroups().some((g) => g.id === edit.id)) return $("group-dialog").close();
+  const id = edit.id || uid();
+  const change = (list) => edit.id ? list.map((g) => g.id === id ? { ...g, name } : g)
+    : [...list.map((g) => edit.channelId ? { ...g, channels: g.channels.filter((cid) => cid !== edit.channelId) } : g),
+       { id, name, channels: edit.channelId ? [edit.channelId] : [], collapsed: false }];
   $("group-save").disabled = true;
-  const ok = await saveSidebarPrefs({ channel_groups: groups }); $("group-save").disabled = false;
+  const ok = await saveSidebarPrefs({ channel_groups: change }); $("group-save").disabled = false;
   if (ok) $("group-dialog").close();
   else { $("group-error").textContent = "The group was not saved. Try again."; $("group-error").classList.remove("hidden"); }
 };
@@ -5243,7 +5289,10 @@ function groupSection(group, channels) {
   const total = channels.reduce((n, c) => n + (c.for_me || 0), 0);
   toggle.innerHTML = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg><span class="group-name">${esc(group.name)}</span>` +
     (total && group.collapsed ? `<span class="count" aria-label="${total} for you">${total > 99 ? "99+" : total}</span>` : "");
-  toggle.onclick = () => saveSidebarPrefs({ channel_groups: channelGroups().map((g) => g.id === group.id ? { ...g, collapsed: !g.collapsed } : g) });
+  toggle.onclick = () => {
+    const collapsed = !channelGroups().find((g) => g.id === group.id)?.collapsed;
+    saveSidebarPrefs({ channel_groups: (list) => list.map((g) => g.id === group.id ? { ...g, collapsed } : g) });
+  };
   const options = document.createElement("button"); options.type = "button"; options.className = "group-options";
   options.textContent = "⋯"; options.dataset.sideKey = "group-options-" + group.id;
   options.setAttribute("aria-label", group.name + " group options"); options.setAttribute("aria-haspopup", "menu");

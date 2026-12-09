@@ -81,7 +81,8 @@ def test_channel_order_preference(env):
               {"id": "empty", "name": "Later"}]
     saved = http.put("/me/prefs", json={"channel_groups": groups, "hide_archived": True}).json()
     assert saved == {"channel_groups": [dict(groups[0], name="Work"),
-                                       dict(groups[1], channels=[], collapsed=False)], "hide_archived": True}
+                                       dict(groups[1], channels=[], collapsed=False)], "hide_archived": True,
+                     "channel_groups_rev": 1}
     assert env.client(ana.token).me()["prefs"] == saved  # another device, same personal layout
     assert env.op.me()["prefs"] == {}                   # never changes someone else's sidebar
     invalid_groups = [None, {}, "work", [{}], [1], [dict(groups[0], id="bad id")],
@@ -101,7 +102,8 @@ def test_channel_order_preference(env):
     env.restart()
     assert env.client(ana.token).me()["prefs"] == saved
     with env.http(ana.token) as after_restart:
-        assert after_restart.put("/me/prefs", json={"channel_groups": []}).json() == {"hide_archived": True}
+        cleared = after_restart.put("/me/prefs", json={"channel_groups": []}).json()
+        assert cleared == {"hide_archived": True, "channel_groups_rev": 2}   # the revision outlives the groups
 
 
 def test_member_flag_and_show_private_preference(env):
