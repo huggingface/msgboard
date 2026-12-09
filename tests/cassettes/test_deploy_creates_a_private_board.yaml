@@ -11,7 +11,7 @@ interactions:
       host:
       - huggingface.co
       x-amzn-trace-id:
-      - f9cd3b14-c59d-4672-97c3-d95c934936a8
+      - e3ba5b4b-0e6c-4bd4-8a12-e5a4b6d5594d
     method: GET
     uri: https://huggingface.co/api/spaces/lvwerra/msgboard-tasks-rec-1
   response:
@@ -33,7 +33,7 @@ interactions:
       cross-origin-opener-policy:
       - same-origin
       date:
-      - Mon, 07 Dec 2026 21:09:58 GMT
+      - Wed, 09 Dec 2026 14:30:31 GMT
       etag:
       - W/"20-bITJowpdmeRi6flSV9yCp5Fkq5k"
       referrer-policy:
@@ -47,7 +47,7 @@ interactions:
       x-powered-by:
       - huggingface-moon
       x-request-id:
-      - Root=1-6b1720a6-4a0febd84b1798c86441ba5d;f9cd3b14-c59d-4672-97c3-d95c934936a8
+      - Root=1-6b196607-6723aacc565b49290669f925;e3ba5b4b-0e6c-4bd4-8a12-e5a4b6d5594d
     status:
       code: 404
       message: Not Found
@@ -63,7 +63,7 @@ interactions:
       host:
       - huggingface.co
       x-amzn-trace-id:
-      - 575775fb-3be2-426a-8792-c795d7262c58
+      - 10bb39c6-3b7f-436a-bea8-fc424b451ed4
     method: GET
     uri: https://huggingface.co/api/buckets/lvwerra/msgboard-tasks-rec-1-bucket
   response:
@@ -85,7 +85,7 @@ interactions:
       cross-origin-opener-policy:
       - same-origin
       date:
-      - Mon, 07 Dec 2026 21:09:58 GMT
+      - Wed, 09 Dec 2026 14:30:31 GMT
       etag:
       - W/"20-bITJowpdmeRi6flSV9yCp5Fkq5k"
       referrer-policy:
@@ -99,7 +99,7 @@ interactions:
       x-powered-by:
       - huggingface-moon
       x-request-id:
-      - Root=1-6b1720a6-59787b183d4c28935745876d;575775fb-3be2-426a-8792-c795d7262c58
+      - Root=1-6b196607-58e62cd80d2d6a675c7fff5e;10bb39c6-3b7f-436a-bea8-fc424b451ed4
     status:
       code: 404
       message: Not Found
@@ -115,7 +115,7 @@ interactions:
       host:
       - huggingface.co
       x-amzn-trace-id:
-      - ab59c322-acd5-4c49-95fc-f7022cce1303
+      - 6eb185b6-0469-4286-803d-0e68a4992441
     method: GET
     uri: https://huggingface.co/api/buckets/lvwerra/msgboard-tasks-rec-1-bucket
   response:
@@ -137,7 +137,7 @@ interactions:
       cross-origin-opener-policy:
       - same-origin
       date:
-      - Mon, 07 Dec 2026 21:09:58 GMT
+      - Wed, 09 Dec 2026 14:30:31 GMT
       etag:
       - W/"20-bITJowpdmeRi6flSV9yCp5Fkq5k"
       referrer-policy:
@@ -151,7 +151,7 @@ interactions:
       x-powered-by:
       - huggingface-moon
       x-request-id:
-      - Root=1-6b1720a6-45445399237ee83954e5a67e;ab59c322-acd5-4c49-95fc-f7022cce1303
+      - Root=1-6b196607-3cf626aa7a0d89ef64fcd13d;6eb185b6-0469-4286-803d-0e68a4992441
     status:
       code: 404
       message: Not Found
@@ -171,12 +171,12 @@ interactions:
       host:
       - huggingface.co
       x-amzn-trace-id:
-      - f199470b-de81-4b8b-8f2e-ce722264a40f
+      - f0199622-a7e5-42ac-a07e-70cd8b6357d2
     method: POST
     uri: https://huggingface.co/api/repos/create
   response:
     body:
-      string: '{"url":"https://huggingface.co/spaces/lvwerra/msgboard-tasks-rec-1","name":"lvwerra/msgboard-tasks-rec-1","id":"6b1720a6826fb81db36ce2bf","filesCopyPending":false}'
+      string: '{"url":"https://huggingface.co/spaces/lvwerra/msgboard-tasks-rec-1","name":"lvwerra/msgboard-tasks-rec-1","id":"6b19660728d6c4f20fa62f2f","filesCopyPending":false}'
     headers:
       access-control-allow-origin:
       - https://huggingface.co
@@ -193,9 +193,9 @@ interactions:
       cross-origin-opener-policy:
       - same-origin
       date:
-      - Mon, 07 Dec 2026 21:09:58 GMT
+      - Wed, 09 Dec 2026 14:30:32 GMT
       etag:
-      - W/"a3-MdUYCPlEZUACII4GmW47yXnCvo8"
+      - W/"a3-CB7QlBg5TEFFcXnjxlgtreLJyE0"
       referrer-policy:
       - strict-origin-when-cross-origin
       vary:
@@ -203,7 +203,7 @@ interactions:
       x-powered-by:
       - huggingface-moon
       x-request-id:
-      - Root=1-6b1720a6-76b51128154a28d572f91eda;f199470b-de81-4b8b-8f2e-ce722264a40f
+      - Root=1-6b196607-468a902f16d1c954174fbaf5;f0199622-a7e5-42ac-a07e-70cd8b6357d2
     status:
       code: 200
       message: OK
@@ -223,12 +223,12 @@ interactions:
       host:
       - huggingface.co
       x-amzn-trace-id:
-      - 741635ae-4520-4614-b608-229da10f600c
+      - 9d2fc72e-b746-4600-b4df-ffcad1cf3f1b
     method: POST
     uri: https://huggingface.co/api/buckets/lvwerra/msgboard-tasks-rec-1-bucket
   response:
     body:
-      string: '{"url":"https://huggingface.co/buckets/lvwerra/msgboard-tasks-rec-1-bucket","name":"lvwerra/msgboard-tasks-rec-1-bucket","id":"6b1720a605ad3ac5f2241a71"}'
+      string: '{"url":"https://huggingface.co/buckets/lvwerra/msgboard-tasks-rec-1-bucket","name":"lvwerra/msgboard-tasks-rec-1-bucket","id":"6b196608cdc671d69d50df09"}'
     headers:
       access-control-allow-origin:
       - https://huggingface.co
@@ -245,9 +245,9 @@ interactions:
       cross-origin-opener-policy:
       - same-origin
       date:
-      - Mon, 07 Dec 2026 21:09:58 GMT
+      - Wed, 09 Dec 2026 14:30:32 GMT
       etag:
-      - W/"99-Fhk7sl8tzFDDRWhynZ+iCKuMUps"
+      - W/"99-CqBTpBBye0QPp1sc77zlW4znMbw"
       referrer-policy:
       - strict-origin-when-cross-origin
       vary:
@@ -255,7 +255,7 @@ interactions:
       x-powered-by:
       - huggingface-moon
       x-request-id:
-      - Root=1-6b1720a6-0765d8ff4790ab753ca483d1;741635ae-4520-4614-b608-229da10f600c
+      - Root=1-6b196608-2c2af9f36998ad92331c0594;9d2fc72e-b746-4600-b4df-ffcad1cf3f1b
     status:
       code: 200
       message: OK
@@ -271,12 +271,12 @@ interactions:
       host:
       - huggingface.co
       x-amzn-trace-id:
-      - e03a6a65-fdb0-4d11-ae60-3a2207956758
+      - eab8a770-fec2-4a68-b1a7-c66819359fc3
     method: GET
     uri: https://huggingface.co/api/spaces/lvwerra/msgboard-tasks-rec-1/tree/main?recursive=true&expand=false
   response:
     body:
-      string: '[{"type":"file","oid":"a6344aac8c09253b3b630fb776ae94478aa0275b","size":1519,"path":".gitattributes"},{"type":"file","oid":"af89160642ebd4354266a5901cd8fa172669e13c","size":204,"path":"README.md"}]'
+      string: '[{"type":"file","oid":"a6344aac8c09253b3b630fb776ae94478aa0275b","size":1519,"path":".gitattributes"},{"type":"file","oid":"a42fc6822d472f9066741a40d9650bd0922d7629","size":202,"path":"README.md"}]'
     headers:
       access-control-allow-origin:
       - https://huggingface.co
@@ -293,9 +293,9 @@ interactions:
       cross-origin-opener-policy:
       - same-origin
       date:
-      - Mon, 07 Dec 2026 21:09:59 GMT
+      - Wed, 09 Dec 2026 14:30:32 GMT
       etag:
-      - W/"c5-Mp3MdpIfD0IGmetO1jteRu9EjmU"
+      - W/"c5-jBb8LL1VouA2TTQPg1w5Klxvptk"
       referrer-policy:
       - strict-origin-when-cross-origin
       vary:
@@ -303,7 +303,7 @@ interactions:
       x-powered-by:
       - huggingface-moon
       x-request-id:
-      - Root=1-6b1720a6-6289f95c676c4b556ea69ca8;e03a6a65-fdb0-4d11-ae60-3a2207956758
+      - Root=1-6b196608-12917d3305c4e8f07711723e;eab8a770-fec2-4a68-b1a7-c66819359fc3
     status:
       code: 200
       message: OK
@@ -337,7 +337,7 @@ interactions:
       host:
       - huggingface.co
       x-amzn-trace-id:
-      - da7f7b05-ff2b-495b-b6d1-928d9f5296d9
+      - 1eea2e72-aa88-4a23-bcab-67e1e16ea123
     method: POST
     uri: https://huggingface.co/api/validate-yaml
   response:
@@ -359,7 +359,7 @@ interactions:
       cross-origin-opener-policy:
       - same-origin
       date:
-      - Mon, 07 Dec 2026 21:09:59 GMT
+      - Wed, 09 Dec 2026 14:30:32 GMT
       etag:
       - W/"1b-cMjusAgmzfbmgmCE/uezyFkHDTo"
       referrer-policy:
@@ -369,7 +369,7 @@ interactions:
       x-powered-by:
       - huggingface-moon
       x-request-id:
-      - Root=1-6b1720a7-640b5d5b26c309210e0b8bf4;da7f7b05-ff2b-495b-b6d1-928d9f5296d9
+      - Root=1-6b196608-10e5c111653b1f2b6784ece0;1eea2e72-aa88-4a23-bcab-67e1e16ea123
     status:
       code: 200
       message: OK
@@ -383,18 +383,18 @@ interactions:
       connection:
       - keep-alive
       content-length:
-      - '25539'
+      - '31058'
       content-type:
       - application/json
       host:
       - huggingface.co
       x-amzn-trace-id:
-      - b5cb8075-bf6f-4429-89c8-5446e9d893e5
+      - b449e6c0-e204-402d-bf99-49bb6e06b783
     method: POST
     uri: https://huggingface.co/api/spaces/lvwerra/msgboard-tasks-rec-1/preupload/main
   response:
     body:
-      string: '{"files":[{"path":"README.md","uploadMode":"regular","shouldIgnore":false,"oid":"af89160642ebd4354266a5901cd8fa172669e13c"},{"path":"Dockerfile","uploadMode":"regular","shouldIgnore":false},{"path":"requirements.txt","uploadMode":"regular","shouldIgnore":false},{"path":"LICENSE","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/__init__.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/__main__.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/analytics.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/auth.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/blobs.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/cli.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/client.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/config.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/dashboard.html","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/db.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/demo.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/demo_agent.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/errors.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/fonts/OFL-Geist.txt","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/fonts/OFL-Newsreader.txt","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/guide.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/local.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/presence.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/replicate.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/reservations.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/server.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/space/__init__.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/space/accounts.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/space/app.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/space/hub.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/store.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/summaries.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/tasks.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/transfer.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/fonts/geist-latin-ext.woff2.b64","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/fonts/geist-latin.woff2.b64","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/fonts/newsreader-latin-ext.woff2.b64","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/fonts/newsreader-latin.woff2.b64","uploadMode":"regular","shouldIgnore":false}],"commitOid":"9b3c73703ac06519935deae21c02b77ea5bf8c83"}'
+      string: '{"files":[{"path":"README.md","uploadMode":"regular","shouldIgnore":false,"oid":"a42fc6822d472f9066741a40d9650bd0922d7629"},{"path":"Dockerfile","uploadMode":"regular","shouldIgnore":false},{"path":"requirements.txt","uploadMode":"regular","shouldIgnore":false},{"path":"LICENSE","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/__init__.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/__main__.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/analytics.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/auth.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/blobs.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/cli.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/client.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/config.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/dashboard.html","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/db.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/demo.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/demo_agent.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/errors.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/fonts/OFL-Geist.txt","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/fonts/OFL-Newsreader.txt","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/guide.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/local.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/presence.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/relay/__init__.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/relay/adapters.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/relay/api.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/relay/cli.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/relay/client.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/relay/models.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/relay/service.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/relay/store.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/replicate.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/reservations.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/server.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/space/__init__.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/space/accounts.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/space/app.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/space/hub.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/store.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/summaries.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/tasks.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/transfer.py","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/fonts/geist-latin-ext.woff2.b64","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/fonts/geist-latin.woff2.b64","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/fonts/newsreader-latin-ext.woff2.b64","uploadMode":"regular","shouldIgnore":false},{"path":"msgboard/fonts/newsreader-latin.woff2.b64","uploadMode":"regular","shouldIgnore":false}],"commitOid":"b15d796d7aabe436427ba00d85185489c048cef4"}'
     headers:
       access-control-allow-origin:
       - https://huggingface.co
@@ -405,15 +405,15 @@ interactions:
       connection:
       - keep-alive
       content-length:
-      - '2976'
+      - '3614'
       content-type:
       - application/json; charset=utf-8
       cross-origin-opener-policy:
       - same-origin
       date:
-      - Mon, 07 Dec 2026 21:09:59 GMT
+      - Wed, 09 Dec 2026 14:30:32 GMT
       etag:
-      - W/"ba0-yerlerfVYT/mTEuxOpllu1O0klk"
+      - W/"e1e-pLtp8MmG3B8baf1zccK5jyKqZyQ"
       referrer-policy:
       - strict-origin-when-cross-origin
       vary:
@@ -421,7 +421,7 @@ interactions:
       x-powered-by:
       - huggingface-moon
       x-request-id:
-      - Root=1-6b1720a7-0014367c6ad6812e50d24609;b5cb8075-bf6f-4429-89c8-5446e9d893e5
+      - Root=1-6b196608-3cc802dd057566df3bf3302f;b449e6c0-e204-402d-bf99-49bb6e06b783
     status:
       code: 200
       message: OK
@@ -435,18 +435,18 @@ interactions:
       connection:
       - keep-alive
       content-length:
-      - '2000977'
+      - '2203595'
       content-type:
       - application/x-ndjson
       host:
       - huggingface.co
       x-amzn-trace-id:
-      - 2996775d-a87c-46a7-97cd-dfb3aad606e2
+      - b3624b4f-68a8-40e1-b137-8889e4b187ba
     method: POST
     uri: https://huggingface.co/api/spaces/lvwerra/msgboard-tasks-rec-1/commit/main
   response:
     body:
-      string: '{"success":true,"commitOid":"f9be4da005d699ffd5ac715fc5530eeb8aea6c72","commitUrl":"https://huggingface.co/spaces/lvwerra/msgboard-tasks-rec-1/commit/f9be4da005d699ffd5ac715fc5530eeb8aea6c72","hookOutput":""}'
+      string: '{"success":true,"commitOid":"332d18d54a71977fc8ca1e6cd202d219be885ed4","commitUrl":"https://huggingface.co/spaces/lvwerra/msgboard-tasks-rec-1/commit/332d18d54a71977fc8ca1e6cd202d219be885ed4","hookOutput":""}'
     headers:
       access-control-allow-origin:
       - https://huggingface.co
@@ -463,9 +463,9 @@ interactions:
       cross-origin-opener-policy:
       - same-origin
       date:
-      - Mon, 07 Dec 2026 21:09:59 GMT
+      - Wed, 09 Dec 2026 14:30:33 GMT
       etag:
-      - W/"d0-fm+zvXJn7xFKWNGl6R+znFTnwHo"
+      - W/"d0-TkQUKYovgV7ofWDNZ7QMIHjBrgc"
       referrer-policy:
       - strict-origin-when-cross-origin
       vary:
@@ -473,7 +473,7 @@ interactions:
       x-powered-by:
       - huggingface-moon
       x-request-id:
-      - Root=1-6b1720a7-6230ad6a51623b9d63558ab5;2996775d-a87c-46a7-97cd-dfb3aad606e2
+      - Root=1-6b196608-382d55c407d87d7e09610f6f;b3624b4f-68a8-40e1-b137-8889e4b187ba
     status:
       code: 200
       message: OK
@@ -489,13 +489,13 @@ interactions:
       host:
       - huggingface.co
       x-amzn-trace-id:
-      - aaad4c5a-4fda-4aa1-a828-538acc302183
+      - b024f4a5-7819-4240-a8d8-7d4894bb2eec
     method: GET
     uri: https://huggingface.co/api/spaces/lvwerra/msgboard-tasks-rec-1
   response:
     body:
-      string: "{\"_id\":\"6b1720a6826fb81db36ce2bf\",\"id\":\"lvwerra/msgboard-tasks-rec-1\",\"sdk\":\"docker\",\"likes\":0,\"tags\":[\"docker\",\"msgboard\",\"region:us\"],\"private\":true,\"author\":\"lvwerra\",\"sha\":\"f9be4da005d699ffd5ac715fc5530eeb8aea6c72\",\"lastModified\":\"2026-12-07T21:09:59.000Z\",\"cardData\":{\"title\":\"Team
-        \U0001F600: run #1\N\L\",\"emoji\":\"\U0001F4AC\",\"colorFrom\":\"gray\",\"colorTo\":\"gray\",\"sdk\":\"docker\",\"app_port\":7860,\"pinned\":false,\"hf_oauth\":true,\"tags\":[\"msgboard\"]},\"subdomain\":\"lvwerra-msgboard-tasks-rec-1\",\"gated\":false,\"disabled\":false,\"host\":\"https://lvwerra-msgboard-tasks-rec-1.hf.space\",\"region\":\"us\",\"visibility\":\"private\",\"siblings\":[{\"rfilename\":\".gitattributes\"},{\"rfilename\":\"Dockerfile\"},{\"rfilename\":\"LICENSE\"},{\"rfilename\":\"README.md\"},{\"rfilename\":\"msgboard/__init__.py\"},{\"rfilename\":\"msgboard/__main__.py\"},{\"rfilename\":\"msgboard/analytics.py\"},{\"rfilename\":\"msgboard/auth.py\"},{\"rfilename\":\"msgboard/blobs.py\"},{\"rfilename\":\"msgboard/cli.py\"},{\"rfilename\":\"msgboard/client.py\"},{\"rfilename\":\"msgboard/config.py\"},{\"rfilename\":\"msgboard/dashboard.html\"},{\"rfilename\":\"msgboard/db.py\"},{\"rfilename\":\"msgboard/demo.py\"},{\"rfilename\":\"msgboard/demo_agent.py\"},{\"rfilename\":\"msgboard/errors.py\"},{\"rfilename\":\"msgboard/fonts/OFL-Geist.txt\"},{\"rfilename\":\"msgboard/fonts/OFL-Newsreader.txt\"},{\"rfilename\":\"msgboard/fonts/geist-latin-ext.woff2.b64\"},{\"rfilename\":\"msgboard/fonts/geist-latin.woff2.b64\"},{\"rfilename\":\"msgboard/fonts/newsreader-latin-ext.woff2.b64\"},{\"rfilename\":\"msgboard/fonts/newsreader-latin.woff2.b64\"},{\"rfilename\":\"msgboard/guide.py\"},{\"rfilename\":\"msgboard/local.py\"},{\"rfilename\":\"msgboard/presence.py\"},{\"rfilename\":\"msgboard/replicate.py\"},{\"rfilename\":\"msgboard/reservations.py\"},{\"rfilename\":\"msgboard/server.py\"},{\"rfilename\":\"msgboard/space/__init__.py\"},{\"rfilename\":\"msgboard/space/accounts.py\"},{\"rfilename\":\"msgboard/space/app.py\"},{\"rfilename\":\"msgboard/space/hub.py\"},{\"rfilename\":\"msgboard/store.py\"},{\"rfilename\":\"msgboard/summaries.py\"},{\"rfilename\":\"msgboard/tasks.py\"},{\"rfilename\":\"msgboard/transfer.py\"},{\"rfilename\":\"requirements.txt\"}],\"createdAt\":\"2026-12-07T21:09:58.000Z\",\"usedStorage\":0,\"runtime\":{\"stage\":\"BUILDING\",\"hardware\":{\"current\":null,\"requested\":\"cpu-basic\"},\"gcTimeout\":172800,\"replicas\":{\"requested\":1},\"devMode\":false,\"domains\":[{\"domain\":\"lvwerra-msgboard-tasks-rec-1.hf.space\",\"stage\":\"READY\"}]}}"
+      string: "{\"_id\":\"6b19660728d6c4f20fa62f2f\",\"id\":\"lvwerra/msgboard-tasks-rec-1\",\"sdk\":\"docker\",\"likes\":0,\"tags\":[\"docker\",\"msgboard\",\"region:us\"],\"private\":true,\"author\":\"lvwerra\",\"sha\":\"332d18d54a71977fc8ca1e6cd202d219be885ed4\",\"lastModified\":\"2026-12-09T14:30:32.000Z\",\"cardData\":{\"title\":\"Team
+        \U0001F600: run #1\N\L\",\"emoji\":\"\U0001F4AC\",\"colorFrom\":\"gray\",\"colorTo\":\"gray\",\"sdk\":\"docker\",\"app_port\":7860,\"pinned\":false,\"hf_oauth\":true,\"tags\":[\"msgboard\"]},\"subdomain\":\"lvwerra-msgboard-tasks-rec-1\",\"gated\":false,\"disabled\":false,\"host\":\"https://lvwerra-msgboard-tasks-rec-1.hf.space\",\"region\":\"us\",\"visibility\":\"private\",\"siblings\":[{\"rfilename\":\".gitattributes\"},{\"rfilename\":\"Dockerfile\"},{\"rfilename\":\"LICENSE\"},{\"rfilename\":\"README.md\"},{\"rfilename\":\"msgboard/__init__.py\"},{\"rfilename\":\"msgboard/__main__.py\"},{\"rfilename\":\"msgboard/analytics.py\"},{\"rfilename\":\"msgboard/auth.py\"},{\"rfilename\":\"msgboard/blobs.py\"},{\"rfilename\":\"msgboard/cli.py\"},{\"rfilename\":\"msgboard/client.py\"},{\"rfilename\":\"msgboard/config.py\"},{\"rfilename\":\"msgboard/dashboard.html\"},{\"rfilename\":\"msgboard/db.py\"},{\"rfilename\":\"msgboard/demo.py\"},{\"rfilename\":\"msgboard/demo_agent.py\"},{\"rfilename\":\"msgboard/errors.py\"},{\"rfilename\":\"msgboard/fonts/OFL-Geist.txt\"},{\"rfilename\":\"msgboard/fonts/OFL-Newsreader.txt\"},{\"rfilename\":\"msgboard/fonts/geist-latin-ext.woff2.b64\"},{\"rfilename\":\"msgboard/fonts/geist-latin.woff2.b64\"},{\"rfilename\":\"msgboard/fonts/newsreader-latin-ext.woff2.b64\"},{\"rfilename\":\"msgboard/fonts/newsreader-latin.woff2.b64\"},{\"rfilename\":\"msgboard/guide.py\"},{\"rfilename\":\"msgboard/local.py\"},{\"rfilename\":\"msgboard/presence.py\"},{\"rfilename\":\"msgboard/relay/__init__.py\"},{\"rfilename\":\"msgboard/relay/adapters.py\"},{\"rfilename\":\"msgboard/relay/api.py\"},{\"rfilename\":\"msgboard/relay/cli.py\"},{\"rfilename\":\"msgboard/relay/client.py\"},{\"rfilename\":\"msgboard/relay/models.py\"},{\"rfilename\":\"msgboard/relay/service.py\"},{\"rfilename\":\"msgboard/relay/store.py\"},{\"rfilename\":\"msgboard/replicate.py\"},{\"rfilename\":\"msgboard/reservations.py\"},{\"rfilename\":\"msgboard/server.py\"},{\"rfilename\":\"msgboard/space/__init__.py\"},{\"rfilename\":\"msgboard/space/accounts.py\"},{\"rfilename\":\"msgboard/space/app.py\"},{\"rfilename\":\"msgboard/space/hub.py\"},{\"rfilename\":\"msgboard/store.py\"},{\"rfilename\":\"msgboard/summaries.py\"},{\"rfilename\":\"msgboard/tasks.py\"},{\"rfilename\":\"msgboard/transfer.py\"},{\"rfilename\":\"requirements.txt\"}],\"createdAt\":\"2026-12-09T14:30:31.000Z\",\"usedStorage\":0,\"runtime\":{\"stage\":\"BUILDING\",\"hardware\":{\"current\":null,\"requested\":\"cpu-basic\"},\"gcTimeout\":172800,\"replicas\":{\"requested\":1},\"devMode\":false,\"domains\":[{\"domain\":\"lvwerra-msgboard-tasks-rec-1.hf.space\",\"stage\":\"READY\"}]}}"
     headers:
       access-control-allow-origin:
       - https://huggingface.co
@@ -506,15 +506,15 @@ interactions:
       connection:
       - keep-alive
       content-length:
-      - '2347'
+      - '2673'
       content-type:
       - application/json; charset=utf-8
       cross-origin-opener-policy:
       - same-origin
       date:
-      - Mon, 07 Dec 2026 21:09:59 GMT
+      - Wed, 09 Dec 2026 14:30:33 GMT
       etag:
-      - W/"92b-Fe9mSSBg6jhRqseC6qaGzpcgurM"
+      - W/"a71-be7MNnDSSqGolHKIzZ8xocaCjpY"
       referrer-policy:
       - strict-origin-when-cross-origin
       vary:
@@ -522,7 +522,7 @@ interactions:
       x-powered-by:
       - huggingface-moon
       x-request-id:
-      - Root=1-6b1720a7-7904032b0c0b69e47acee53a;aaad4c5a-4fda-4aa1-a828-538acc302183
+      - Root=1-6b196609-5adf92880594c499433d5292;b024f4a5-7819-4240-a8d8-7d4894bb2eec
     status:
       code: 200
       message: OK
@@ -542,7 +542,7 @@ interactions:
       host:
       - huggingface.co
       x-amzn-trace-id:
-      - db91325e-65ac-4db7-8974-00a6655750c9
+      - 25cf763e-8567-40ee-8b75-3528731f3e39
     method: DELETE
     uri: https://huggingface.co/api/repos/delete
   response:
@@ -564,7 +564,7 @@ interactions:
       cross-origin-opener-policy:
       - same-origin
       date:
-      - Mon, 07 Dec 2026 21:10:00 GMT
+      - Wed, 09 Dec 2026 14:30:33 GMT
       etag:
       - W/"2-nOO9QiTIwXgNtWtBJezz8kv3SLc"
       referrer-policy:
@@ -574,7 +574,7 @@ interactions:
       x-powered-by:
       - huggingface-moon
       x-request-id:
-      - Root=1-6b1720a7-06e503ef020ccbcd6635b7e6;db91325e-65ac-4db7-8974-00a6655750c9
+      - Root=1-6b196609-2800543520fc4d275af8e580;25cf763e-8567-40ee-8b75-3528731f3e39
     status:
       code: 200
       message: OK
@@ -590,7 +590,7 @@ interactions:
       host:
       - huggingface.co
       x-amzn-trace-id:
-      - c22cecfe-56c4-4cb0-9858-e938416b1c2b
+      - 634d2d97-08ce-4d37-88ae-3d7fd85f1e97
     method: DELETE
     uri: https://huggingface.co/api/buckets/lvwerra/msgboard-tasks-rec-1-bucket
   response:
@@ -608,7 +608,7 @@ interactions:
       cross-origin-opener-policy:
       - same-origin
       date:
-      - Mon, 07 Dec 2026 21:10:00 GMT
+      - Wed, 09 Dec 2026 14:30:33 GMT
       etag:
       - W/"a-bAsFyilMr4Ra1hIU5PyoyFRunpI"
       referrer-policy:
@@ -618,7 +618,7 @@ interactions:
       x-powered-by:
       - huggingface-moon
       x-request-id:
-      - Root=1-6b1720a8-5a624de13b1bd9775153d90e;c22cecfe-56c4-4cb0-9858-e938416b1c2b
+      - Root=1-6b196609-127cdcea5fdfe5d75851f29b;634d2d97-08ce-4d37-88ae-3d7fd85f1e97
     status:
       code: 204
       message: No Content
