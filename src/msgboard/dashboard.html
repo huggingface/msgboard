@@ -5925,9 +5925,14 @@ function applyEdit(m, fromPoll = false) {
     Object.assign(x, { body: m.body, edited_at: m.edited_at, mentions: m.mentions }, m.reactions ? { reactions: m.reactions } : {},
       "pinned" in m ? { pinned: m.pinned } : {});
     if (fromPoll || "has_thread_summary" in m) x.has_thread_summary = !!m.has_thread_summary;
+    if (fromPoll) x._summaryRev = (x._summaryRev || 0) + 1;
   });
   const openView = fromPoll && state.me && inlineSummaries.get(`${state.me.id}:${m.id}`);
-  if (openView?.open && !openView.busy) setTimeout(() => readInlineSummary(openView), 0);
+  if (openView?.open) {
+    openView.read++;
+    openView.stale = true;
+    if (!openView.busy && !openView.reading) setTimeout(() => readInlineSummary(openView), 0);
+  }
   let unfurlAffected = false;
   const cached = unfurlCache.get(m.id);
   if (cached && cached.status === "ok" && cached.msg) {
@@ -9881,14 +9886,16 @@ function paintInlineSummary(view) {
 }
 async function readInlineSummary(view) {
   if (!inlineSummaryActive(view) || view.reading || view.busy) return;
-  view.reading = true;
-  const read = ++view.read, navigation = channelNavigation;
+  view.reading = true; view.stale = false;
+  const read = ++view.read, rootRev = view.root._summaryRev || 0, navigation = channelNavigation;
   try {
     const data = await api("GET", `/channels/${view.root.channel_id}/threads/${view.root.id}/summaries`);
     if (state.me?.id !== view.user || read !== view.read || navigation !== channelNavigation || !inlineSummaryActive(view)) return;
     const changed = !view.loaded || JSON.stringify(data.summaries) !== JSON.stringify(view.items);
     view.items = data.summaries; view.loaded = true;
-    view.root.has_thread_summary = data.summaries.some((s) => s.scope === "thread" && (s.status === "ready" || s.status === "pending"));
+    if ((view.root._summaryRev || 0) === rootRev) {
+      view.root.has_thread_summary = data.summaries.some((s) => s.scope === "thread" && (s.status === "ready" || s.status === "pending"));
+    }
     if (view.readError) { view.error = null; view.readError = false; }
     if (changed) paintInlineSummary(view);
   } catch (e) {
@@ -9897,7 +9904,7 @@ async function readInlineSummary(view) {
     view.error = { message: e.message, settings: false }; paintInlineSummary(view);
   } finally {
     view.reading = false;
-    if (inlineSummaryActive(view) && !view.loaded) readInlineSummary(view);
+    if (inlineSummaryActive(view) && (!view.loaded || view.stale)) readInlineSummary(view);
     else scheduleInlineSummaries();
   }
 }
@@ -9918,7 +9925,7 @@ async function requestInlineSummary(view) {
     paintInlineSummary(view); return;
   }
   view.busy = true; ++view.read;
-  const pollSeq = state.editCursor;
+  const rootRev = view.root._summaryRev || 0;
   const body = { scope: "thread", refresh: view.items.some((s) => s.scope === "thread" && s.status === "ready") };
   const fingerprint = JSON.stringify(body);
   if (view.request?.fingerprint !== fingerprint) view.request = { fingerprint, id: crypto.randomUUID() };
@@ -9928,7 +9935,7 @@ async function requestInlineSummary(view) {
       headers: { "Idempotency-Key": view.request.id }, body });
     if (state.me?.id !== view.user) return;
     view.request = null; view.items = [item, ...view.items.filter((s) => s.id !== item.id)];
-    if (state.editCursor === pollSeq && item.scope === "thread" && (item.status === "pending" || item.status === "ready")) {
+    if ((view.root._summaryRev || 0) === rootRev && item.scope === "thread" && (item.status === "pending" || item.status === "ready")) {
       view.root.has_thread_summary = true;
     }
   } catch (e) {

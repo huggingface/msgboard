@@ -516,6 +516,44 @@ def test_zero_reply_root_summary_request_retry_and_live_availability(env):
         race_widget.locator('[data-summary-toggle]').click()
         pw.expect(race_widget).to_have_count(0)
 
+        # A delayed empty GET superseded by a live poll update must not clear availability or drop the footer on collapse.
+        get_solo = sam.post(cid, 'Solo root testing delayed empty GET superseded by live start.')
+        get_msg = page.locator(f'#messages .msg[data-mid="{get_solo["id"]}"]')
+        get_widget = page.locator(f'[data-inline-summary="{get_solo["id"]}"]')
+        pw.expect(get_msg).to_be_visible()
+        held_get = []
+        get_path = f'/threads/{get_solo["id"]}/summaries'
+
+        def hold_first_get(route):
+            if route.request.method == 'GET' and not held_get:
+                held_get.append((route, route.fetch()))
+            else:
+                route.continue_()
+
+        page.route('**' + get_path, hold_first_get)
+        get_msg.hover()
+        get_msg.locator('[data-more]').click()
+        with page.expect_request(lambda r: r.method == 'GET' and r.url.endswith(get_path)):
+            get_msg.locator(f'[data-summary-open="{get_solo["id"]}"]').click()
+        for _ in range(50):
+            if held_get:
+                break
+            page.wait_for_timeout(50)
+        assert held_get
+        assert held_get[0][1].json()['summaries'] == []
+        # Start a summary elsewhere while the empty GET is still in flight; let the live poll apply availability=true.
+        sam.request_summary(cid, get_solo['id'])
+        page.wait_for_function(
+            f"() => !!state.byId.get({get_solo['id']})?.has_thread_summary",
+            timeout=10000,
+        )
+        # Release the older empty GET: it is discarded, a fresh GET loads the pending job, and collapse keeps the footer.
+        held_get[0][0].fulfill(response=held_get[0][1])
+        pw.expect(get_widget.locator('.summary-expanded')).to_contain_text('Waiting for Summarizer', timeout=10000)
+        get_widget.locator('[data-summary-toggle]').click()
+        pw.expect(get_widget).to_be_visible()
+        pw.expect(get_widget.locator('.summary-expanded')).to_be_hidden()
+
         # On a 320x570 Cards phone viewport, opening Summary on the last post reveals the drawer and Summarize button.
         long_cid = sam.create_channel('solo-phone-cards')['id']
         for i in range(18):
