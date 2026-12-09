@@ -4,6 +4,7 @@ import asyncio
 import json
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import quote
 
 import httpx
 import pytest
@@ -58,6 +59,70 @@ async def pull(api, agent, worker):
     r = await api.post(f"/v1/agents/{agent}/next", headers=worker)
     assert r.status_code == 200, r.text
     return r.json()
+
+
+def test_relay_reactions_use_own_identity_and_current_source_access(env, tmp_path):
+    async def check():
+        channel = env.op.create_channel("reaction-work", private=True)["id"]
+        identity, token, agent = new_agent(env, "reactor", channel)
+        _, other_token, _ = new_agent(env, "other-reactor", channel)
+        async with running(env, tmp_path / "relay") as (relay, api, admin):
+            reg, _ = await register(api, admin, env, token)
+            other, _ = await register(api, admin, env, other_token, name="other")
+            worker = await worker_for(reg)
+            other_worker = await worker_for(other)
+            source = env.op.post(channel, "@reactor check reactions")
+            assert await relay.poll_once(reg["id"])
+            queued = (
+                await api.get(f"/v1/agents/{reg['id']}/deliveries", headers=admin)
+            ).json()["deliveries"][0]
+            path = f"/v1/deliveries/{queued['id']}/reactions/" + quote("👀", safe="")
+            assert (await api.put(path, headers=worker)).status_code == 403
+            item = await pull(api, reg["id"], worker)
+            for method in ("PUT", "DELETE"):
+                for actor in (other_worker, headers(relay.store.observe)):
+                    assert (
+                        await api.request(method, path, headers=actor)
+                    ).status_code == 403
+            # Retries only change this agent's reaction, without ACKing or posting.
+            env.op.react(channel, source["id"], "👀")
+            for _ in range(2):
+                assert (await api.put(path, headers=worker)).status_code == 200
+            message = agent.read(channel)["messages"][0]
+            eyes = next(r for r in message["reactions"] if r["emoji"] == "👀")
+            assert eyes["count"] == 2 and {p["id"] for p in eyes["by"]} == {
+                identity["id"],
+                env.op.identity["id"],
+            }
+            status = (await api.get(f"/v1/agents/{reg['id']}", headers=admin)).json()
+            assert status["accepted_unhandled"] == 1
+            assert status["handled_total"] == 0 and status["last_response_at"] is None
+            for invalid in (" ", "..", "hello", "💡" * 17):
+                suffix = "%2e%2e" if invalid == ".." else quote(invalid, safe="")
+                bad = path.rsplit("/", 1)[0] + "/" + suffix
+                assert (await api.delete(bad, headers=worker)).status_code in (400, 404)
+            assert agent.read(channel)["messages"][0]["id"] == source["id"]
+            assert (
+                await api.post(
+                    f"/v1/deliveries/{item['id']}/ack",
+                    headers=worker,
+                    json={"status": "handled"},
+                )
+            ).status_code == 200
+            for _ in range(2):
+                assert (await api.delete(path, headers=worker)).status_code == 200
+            eyes = agent.read(channel)["messages"][0]["reactions"][0]
+            assert eyes["count"] == 1 and not eyes["me"]
+            env.op.remove_member(channel, identity["id"])
+            for method in ("PUT", "DELETE"):
+                assert (
+                    await api.request(method, path, headers=worker)
+                ).status_code in (403, 404)
+            env.op.add_member(channel, identity["id"])
+            env.op.delete_message(channel, source["id"])
+            assert (await api.put(path, headers=worker)).status_code == 404
+
+    asyncio.run(check())
 
 
 def test_relay_delivery_reply_permissions_and_idempotency(env, tmp_path):

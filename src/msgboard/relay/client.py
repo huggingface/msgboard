@@ -1,5 +1,7 @@
 """Small client for a local relay, including an agent's foreground wait loop."""
 
+from urllib.parse import quote
+
 import httpx
 
 from ..client import BoardError
@@ -45,6 +47,13 @@ class RelayClient:
     def ack(self, delivery_id):
         return self.request(
             "POST", f"/deliveries/{delivery_id}/ack", json={"status": "handled"}
+        )
+
+    def react(self, delivery_id, emoji, *, on=True):
+        """Add/remove this identity's reaction on its delivered source. Safe to repeat."""
+        return self.request(
+            "PUT" if on else "DELETE",
+            f"/deliveries/{delivery_id}/reactions/{quote(emoji, safe='')}",
         )
 
     def reply(self, agent_id, delivery, body, *, request_id):

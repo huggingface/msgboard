@@ -230,6 +230,18 @@ def create_relay_app(relay, *, run_workers=True):
         agent_access(who, row["agent"], send=True)
         return relay.ack(delivery_id)
 
+    @app.put("/v1/deliveries/{delivery_id}/reactions/{emoji}")
+    async def add_reaction(delivery_id: str, emoji: str, who=auth):
+        row = relay.delivery_row(delivery_id)
+        agent_access(who, row["agent"], send=True)
+        return await relay.react(delivery_id, emoji, on=True)
+
+    @app.delete("/v1/deliveries/{delivery_id}/reactions/{emoji}")
+    async def remove_reaction(delivery_id: str, emoji: str, who=auth):
+        row = relay.delivery_row(delivery_id)
+        agent_access(who, row["agent"], send=True)
+        return await relay.react(delivery_id, emoji, on=False)
+
     @app.post("/v1/deliveries/{delivery_id}/resolve")
     async def resolve(delivery_id: str, data: Resolution, who=auth):
         control(who, manage=True)

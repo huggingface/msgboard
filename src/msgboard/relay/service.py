@@ -9,6 +9,7 @@ import time
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
+from urllib.parse import quote
 
 import httpx
 
@@ -622,6 +623,33 @@ class Relay:
             **fresh,
             **{k: old[k] for k in ("reason", "suggested_responder") if k in old},
         }
+
+    async def react(self, delivery_id, emoji, *, on):
+        emoji = emoji.strip()
+        if (
+            not 1 <= len(emoji) <= 16
+            or emoji in (".", "..")
+            or any(
+                c.isspace() or c in "/\\" or (c.isascii() and c.isalnum())
+                for c in emoji
+            )
+        ):
+            raise ApiError(400, "invalid_emoji", "React with an emoji character.")
+        row = self.delivery_row(delivery_id)
+        agent = self.row(row["agent"])
+        if agent["status"] == "removed":
+            raise ApiError(409, "removed", "Registration is removed.")
+        if row["state"] not in (*BUSY, "handled"):
+            raise ApiError(
+                403, "source_required", "React only to an accepted delivery."
+            )
+        # The source ID comes from the journal, never from worker-supplied text.
+        # The board checks current access and validates the emoji on each call.
+        return await self.board(
+            agent,
+            f"/messages/{row['message_id']}/reactions/{quote(emoji, safe='')}",
+            method="PUT" if on else "DELETE",
+        )
 
     def failed(self, row, code):
         with self.store.write() as db:
