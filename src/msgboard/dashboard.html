@@ -3303,6 +3303,18 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme="paper"] #messages .reply-summary-widget:has(.replies.for-me) { border-color: var(--accent); box-shadow: 2px 2px 0 color-mix(in srgb, var(--accent) 24%, transparent); }
 [data-theme="cards"] #messages .msg.open-thread .reply-summary-header { background: var(--mark); color: var(--mark-ink); }
 [data-theme="grid"] #messages .msg.open-thread .reply-summary-header { background: var(--grid-open-bg); color: var(--grid-open-ink); border-color: var(--grid-hi-border); }
+
+/* Soften agent text without dimming the row or its controls. Touch uses a press instead of sticky hover. */
+@media (forced-colors: none) {
+  .msg.k-agent { --agent-text: color-mix(in srgb, var(--ink) 55%, var(--ink-2)); }
+  [data-theme="messenger"] .msg.k-agent.mine { --agent-text: color-mix(in srgb, var(--on-accent) 92%, var(--accent)); }
+  @media (hover: hover) {
+    .msg.k-agent:not(:hover, :focus-within) > .content > .body { color: var(--agent-text); }
+  }
+  @media (hover: none) {
+    .msg.k-agent:not(:active, :focus-within) > .content > .body { color: var(--agent-text); }
+  }
+}
 </style>
 <script>
 // Appearance (a personal preference): "light" or "dark" pin the colour scheme, anything else follows the device.
