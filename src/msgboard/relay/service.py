@@ -1,0 +1,979 @@
+"""Draft relay engine. No network operation runs inside a SQLite transaction."""
+
+import asyncio
+import hmac
+import json
+import random
+import sqlite3
+import time
+import uuid
+from datetime import UTC, datetime
+from pathlib import Path
+
+import httpx
+
+from ..errors import ApiError
+from .models import AgentPatch, Listen, Registration, Start, board_url
+from .store import Store, digest
+
+BUSY = ("dispatching", "accepted", "uncertain")
+PENDING = ("queued", "dispatching", "accepted", "uncertain", "parked")
+
+
+def stamp(value):
+    return (
+        datetime.fromtimestamp(value, UTC).isoformat().replace("+00:00", "Z")
+        if value is not None
+        else None
+    )
+
+
+class Relay:
+    def __init__(
+        self,
+        data_dir: str | Path,
+        *,
+        allowed_boards=(),
+        adapters=None,
+        credentials=None,
+        relay_url="http://127.0.0.1:8877",
+        max_queue=1000,
+        max_agents=100,
+        poll_wait=25,
+        board_transport=None,
+    ):
+        self.allowed_boards = {board_url(x) for x in allowed_boards}
+        self.adapters = adapters or {}
+        self.credentials = credentials or {}
+        self.relay_url = relay_url.rstrip("/")
+        self.max_queue, self.max_agents = max_queue, max_agents
+        self.poll_wait = max(0, min(25, poll_wait))
+        self.store = Store(data_dir)
+        self.http = httpx.AsyncClient(
+            timeout=10, follow_redirects=False, transport=board_transport
+        )
+        self.stop = asyncio.Event()
+
+    def row(self, agent_id):
+        rows = self.store.rows("SELECT * FROM agents WHERE id=?", (agent_id,))
+        if not rows:
+            raise ApiError(404, "not_found", "Registration not found.")
+        return rows[0]
+
+    def authenticate(self, token):
+        if not token or not token.isascii() or len(token) > 512:
+            raise ApiError(401, "unauthorized", "A local relay credential is required.")
+        if hmac.compare_digest(token, self.store.admin):
+            return "manage", None
+        if token and hmac.compare_digest(token, self.store.observe):
+            return "observe", None
+        if token and token.startswith("rw_"):
+            agent_id = token[3:].partition(":")[0]
+            for row in self.store.rows("SELECT * FROM agents WHERE id=?", (agent_id,)):
+                if hmac.compare_digest(token, self.store.worker_token(row)):
+                    return "worker", row["id"]
+        raise ApiError(401, "unauthorized", "A local relay credential is required.")
+
+    def describe(self, row):
+        counts = dict(
+            self.store.rows(
+                "SELECT state,count(*) FROM deliveries WHERE agent=? GROUP BY state",
+                (row["id"],),
+            )
+        )
+        return {
+            "id": row["id"],
+            "board_url": row["board"],
+            "principal": {"id": row["principal"], "handle": row["handle"]},
+            "config_version": row["version"],
+            "enabled": bool(row["enabled"]),
+            "status": row["status"],
+            "listen": json.loads(row["listens"]),
+            "wake": row["wake"],
+            "adapter_ref": row["adapter"],
+            "default_route": {"mode": "fixed", "session_ref": row["session"]},
+            "last_poll_at": stamp(row["last_poll"]),
+            "last_delivered_at": stamp(row["last_delivered"]),
+            "last_handled_at": stamp(row["last_handled"]),
+            "last_response_at": stamp(row["last_response"]),
+            "response_tracking": "relay_outbox_only",
+            "queued": counts.get("queued", 0) + counts.get("parked", 0),
+            "parked": counts.get("parked", 0),
+            "accepted_unhandled": counts.get("accepted", 0),
+            "uncertain": counts.get("uncertain", 0),
+            "observed": counts.get("observed", 0),
+            "failed": counts.get("failed", 0),
+            "delivered_total": row["delivered_total"],
+            "handled_total": row["handled_total"],
+            "error_code": row["error"],
+        }
+
+    def agents(self, *, include_removed=False):
+        return {
+            "agents": [
+                self.describe(r)
+                for r in self.store.rows(
+                    "SELECT * FROM agents WHERE (? OR status!='removed') ORDER BY seq",
+                    (include_removed,),
+                )
+            ]
+        }
+
+    def delivery_row(self, delivery_id):
+        rows = self.store.rows("SELECT * FROM deliveries WHERE id=?", (delivery_id,))
+        if not rows:
+            raise ApiError(404, "not_found", "Delivery not found.")
+        return rows[0]
+
+    def delivery(self, row):
+        source = json.loads(row["message"])
+        return {
+            "id": row["id"],
+            "agent_id": row["agent"],
+            "message_id": row["message_id"],
+            "channel_id": source["channel_id"],
+            "thread_id": source.get("thread_id"),
+            "state": row["state"],
+            "session_ref": row["session"],
+            "attempts": row["attempts"],
+            "queued_at": stamp(row["queued_at"]),
+            "accepted_at": stamp(row["accepted_at"]),
+            "handled_at": stamp(row["handled_at"]),
+            "error_code": row["error"],
+        }
+
+    def deliveries(self, agent_id, *, state=None, after=0, limit=50):
+        self.row(agent_id)
+        rows = self.store.rows(
+            "SELECT * FROM deliveries WHERE agent=? AND seq>? AND (? IS NULL OR state=?) ORDER BY seq LIMIT ?",
+            (agent_id, after, state, state, limit + 1),
+        )
+        return {
+            "deliveries": [self.delivery(r) for r in rows[:limit]],
+            "next_cursor": rows[limit - 1]["seq"] if len(rows) > limit else None,
+        }
+
+    def validate_route(self, adapter, session):
+        if adapter != "pull" and (
+            adapter not in self.adapters
+            or session not in self.adapters[adapter].sessions
+        ):
+            raise ApiError(
+                422,
+                "unknown_adapter",
+                "Select a session from the operator-configured adapter registry.",
+            )
+
+    async def board(
+        self,
+        row,
+        path,
+        *,
+        method="GET",
+        params=None,
+        body=None,
+        request_key=None,
+        wait=0,
+    ):
+        headers = {"Authorization": "Bearer " + row["token"]}
+        if request_key:
+            headers["Idempotency-Key"] = request_key
+        try:
+            r = await self.http.request(
+                method,
+                row["board"] + "/v1" + path,
+                headers=headers,
+                params=params,
+                json=body,
+                timeout=10 + wait,
+            )
+        except httpx.HTTPError:
+            raise ApiError(
+                503, "board_unavailable", "Board request did not complete."
+            ) from None
+        if not r.is_success:
+            code = (
+                "board_auth_failed"
+                if r.status_code in (401, 403)
+                else "source_unavailable"
+                if r.status_code == 404
+                else "board_rejected"
+            )
+            retry = r.headers.get("Retry-After", "")
+            raise ApiError(
+                r.status_code,
+                code,
+                "Board request rejected.",
+                {"Retry-After": retry} if retry else {},
+            )
+        try:
+            return r.json()
+        except ValueError:
+            raise ApiError(
+                503, "board_unavailable", "Board returned an invalid response."
+            ) from None
+
+    async def start_cursor(self, row, listen: Listen, start: Start):
+        params = {"limit": 1, "channels": listen.query()}
+        if start.mode == "after":
+            params["after"] = start.message_id
+        page = await self.board(row, "/activity", params=params)
+        return page["next_cursor"] if start.mode == "now" else start.message_id
+
+    async def register(self, data: Registration, key):
+        values = data.model_dump(mode="json")
+        if data.board_token:
+            values["board_token"] = data.board_token.get_secret_value()
+        hashed = digest(values)
+        previous = self.store.rows("SELECT * FROM requests WHERE key=?", (key,))
+        if previous:
+            if previous[0]["digest"] != hashed:
+                raise ApiError(
+                    409, "request_conflict", "Idempotency key has different content."
+                )
+            row = self.row(previous[0]["agent"])
+            return self.describe(row) | {
+                "worker_token_file": self.store.worker_file(row)
+            }
+        if data.board_url not in self.allowed_boards:
+            raise ApiError(
+                403,
+                "board_not_allowed",
+                "The operator must allow this board before registration.",
+            )
+        token = values.get("board_token") or self.credentials.get(data.credential_ref)
+        if not token:
+            raise ApiError(
+                422, "unknown_credential", "Credential reference is not configured."
+            )
+        self.validate_route(data.adapter_ref, data.default_route.session_ref)
+        remote = {"board": data.board_url, "token": token}
+        me = await self.board(remote, "/me")
+        if me["identity_type"] == "user":
+            raise ApiError(
+                422,
+                "agent_required",
+                "Register an existing agent identity, not a human account.",
+            )
+        cursor = await self.start_cursor(remote, data.listen, data.start)
+        agent_id = str(uuid.uuid4())
+        try:
+            with self.store.write() as db:
+                # Recheck under the same transaction as registration: two callers may
+                # have verified the same request while the network was in flight.
+                prior = db.execute(
+                    "SELECT * FROM requests WHERE key=?", (key,)
+                ).fetchone()
+                if prior:
+                    if prior["digest"] != hashed:
+                        raise ApiError(
+                            409,
+                            "request_conflict",
+                            "Idempotency key has different content.",
+                        )
+                    agent_id = prior["agent"]
+                else:
+                    if (
+                        db.execute(
+                            "SELECT count(*) FROM agents WHERE status!='removed'"
+                        ).fetchone()[0]
+                        >= self.max_agents
+                    ):
+                        raise ApiError(429, "relay_full", "Registration limit reached.")
+                    db.execute(
+                        "INSERT INTO agents(id,board,principal,handle,token,adapter,session,listens,wake,cursor) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                        (
+                            agent_id,
+                            data.board_url,
+                            me["id"],
+                            me["external_id"],
+                            token,
+                            data.adapter_ref,
+                            data.default_route.session_ref,
+                            data.listen.model_dump_json(),
+                            data.wake,
+                            cursor,
+                        ),
+                    )
+                    db.execute(
+                        "INSERT INTO requests VALUES(?,?,?)", (key, hashed, agent_id)
+                    )
+                    self.store.event(db, agent_id, "agent_added")
+        except sqlite3.IntegrityError:
+            raise ApiError(
+                409,
+                "already_registered",
+                "This board identity is already registered; update its registration.",
+            ) from None
+        row = self.row(agent_id)
+        return self.describe(row) | {"worker_token_file": self.store.worker_file(row)}
+
+    def match(self, row, version):
+        if version is None:
+            raise ApiError(
+                428,
+                "version_required",
+                "Send the agent configuration ETag in If-Match.",
+            )
+        if version != f'"{row["version"]}"':
+            raise ApiError(
+                412,
+                "version_conflict",
+                "Configuration changed; read and reapply the intended update.",
+            )
+
+    async def patch(self, agent_id, changes: AgentPatch, version):
+        row = self.row(agent_id)
+        self.match(row, version)
+        token, cursor = row["token"], row["cursor"]
+        if changes.board_token:
+            token = changes.board_token.get_secret_value()
+            me = await self.board({"board": row["board"], "token": token}, "/me")
+            if me["id"] != row["principal"]:
+                raise ApiError(
+                    409,
+                    "identity_mismatch",
+                    "A replacement credential must authenticate the same identity.",
+                )
+        if changes.listen:
+            cursor = await self.start_cursor(
+                {"board": row["board"], "token": token}, changes.listen, changes.start
+            )
+        session = (
+            changes.default_route.session_ref
+            if changes.default_route
+            else row["session"]
+        )
+        self.validate_route(row["adapter"], session)
+        with self.store.write() as db:
+            current = db.execute(
+                "SELECT * FROM agents WHERE id=?", (agent_id,)
+            ).fetchone()
+            self.match(current, version)
+            if current["status"] in ("removing", "removed"):
+                raise ApiError(
+                    409, "removed", "A removed registration cannot be resumed."
+                )
+            if (
+                session != current["session"]
+                and db.execute(
+                    "SELECT 1 FROM deliveries WHERE agent=? AND state IN ('dispatching','accepted','uncertain')",
+                    (agent_id,),
+                ).fetchone()
+            ):
+                raise ApiError(
+                    409,
+                    "agent_busy",
+                    "Reconcile current deliveries before changing the session binding.",
+                )
+            enabled = (
+                changes.enabled
+                if changes.enabled is not None
+                else bool(current["enabled"])
+            )
+            status = "listening" if enabled else "paused"
+            generation = current["generation"] + (session != current["session"])
+            db.execute(
+                "UPDATE agents SET token=?,cursor=?,session=?,listens=?,wake=?,enabled=?,status=?,version=version+1,generation=?,error=NULL,poll_retry=0,poll_failures=0 WHERE id=?",
+                (
+                    token,
+                    cursor if changes.listen else current["cursor"],
+                    session,
+                    changes.listen.model_dump_json()
+                    if changes.listen
+                    else current["listens"],
+                    changes.wake or current["wake"],
+                    enabled,
+                    status,
+                    generation,
+                    agent_id,
+                ),
+            )
+            if enabled:
+                db.execute(
+                    "UPDATE deliveries SET state='queued' WHERE agent=? AND state='parked'",
+                    (agent_id,),
+                )
+            self.store.event(db, agent_id, "agent_changed")
+        self.store.worker_file(self.row(agent_id))
+        return self.describe(self.row(agent_id))
+
+    def finish_removal(self, db, agent_id):
+        row = db.execute("SELECT * FROM agents WHERE id=?", (agent_id,)).fetchone()
+        busy = db.execute(
+            "SELECT 1 FROM deliveries WHERE agent=? AND state IN ('dispatching','accepted','uncertain')",
+            (agent_id,),
+        ).fetchone()
+        posts = db.execute(
+            "SELECT 1 FROM outbox WHERE agent=? AND state IN ('queued','posting')",
+            (agent_id,),
+        ).fetchone()
+        if row["status"] == "removing" and not busy and not posts:
+            db.execute("UPDATE agents SET status='removed' WHERE id=?", (agent_id,))
+            self.store.event(db, agent_id, "agent_removed")
+
+    def remove(self, agent_id, version):
+        with self.store.write() as db:
+            row = db.execute("SELECT * FROM agents WHERE id=?", (agent_id,)).fetchone()
+            if row is None:
+                raise ApiError(404, "not_found", "Registration not found.")
+            self.match(row, version)
+            if row["status"] not in ("removed", "removing"):
+                db.execute(
+                    "UPDATE agents SET enabled=0,status='removing',version=version+1 WHERE id=?",
+                    (agent_id,),
+                )
+                db.execute(
+                    "UPDATE deliveries SET state='parked' WHERE agent=? AND state='queued'",
+                    (agent_id,),
+                )
+                self.store.event(db, agent_id, "agent_changed")
+                self.finish_removal(db, agent_id)
+        return self.describe(self.row(agent_id))
+
+    def active(self, row):
+        return (
+            row["enabled"]
+            and row["status"] in ("listening", "backoff", "backpressure")
+            and not self.stop.is_set()
+        )
+
+    def poll_error(self, row, exc):
+        with self.store.write() as db:
+            current = db.execute(
+                "SELECT * FROM agents WHERE id=?", (row["id"],)
+            ).fetchone()
+            if current["version"] != row["version"] or not current["enabled"]:
+                return
+            state = (
+                "auth_failed"
+                if exc.status in (401, 403)
+                else "scope_failed"
+                if exc.status in (400, 404, 422)
+                else "backoff"
+            )
+            retry = min(60, 2 ** min(current["poll_failures"], 6)) * random.uniform(
+                1, 1.25
+            )
+            try:
+                retry = max(retry, min(300, float(exc.headers.get("Retry-After", 0))))
+            except ValueError:
+                pass
+            db.execute(
+                "UPDATE agents SET status=?,error=?,poll_retry=?,poll_failures=poll_failures+1 WHERE id=?",
+                (state, exc.code, time.time() + retry, row["id"]),
+            )
+            if state != current["status"] or exc.code != current["error"]:
+                self.store.event(db, row["id"], "health_changed")
+
+    async def poll_once(self, agent_id, *, wait=0):
+        row = self.row(agent_id)
+        if not self.active(row) or row["poll_retry"] > time.time():
+            return False
+        used = self.store.rows(
+            "SELECT count(*) FROM deliveries d JOIN agents a ON a.id=d.agent WHERE a.status!='removed' AND d.state IN ('queued','dispatching','accepted','uncertain','parked')"
+        )[0][0]
+        capacity = self.max_queue - used
+        if capacity <= 0:
+            with self.store.write() as db:
+                current = db.execute(
+                    "SELECT * FROM agents WHERE id=?", (agent_id,)
+                ).fetchone()
+                if current["version"] == row["version"] and current["enabled"]:
+                    db.execute(
+                        "UPDATE agents SET status='backpressure',error='inbox_full' WHERE id=?",
+                        (agent_id,),
+                    )
+                    if current["status"] != "backpressure":
+                        self.store.event(db, agent_id, "health_changed")
+            return False
+        listen = Listen.model_validate_json(row["listens"])
+        try:
+            page = await self.board(
+                row,
+                "/activity",
+                params={
+                    "after": row["cursor"],
+                    "wait": wait,
+                    "limit": min(100, capacity),
+                    "channels": listen.query(),
+                },
+                wait=wait,
+            )
+        except ApiError as exc:
+            self.poll_error(row, exc)
+            return False
+        if (
+            not isinstance(page.get("messages"), list)
+            or type(page.get("next_cursor")) is not int
+        ):
+            self.poll_error(
+                row, ApiError(503, "invalid_activity", "Invalid activity page.")
+            )
+            return False
+        with self.store.write() as db:
+            current = db.execute(
+                "SELECT * FROM agents WHERE id=?", (agent_id,)
+            ).fetchone()
+            if (
+                current["version"] != row["version"]
+                or not current["enabled"]
+                or self.stop.is_set()
+            ):
+                return False  # an old in-flight poll cannot undo pause/remove/scope changes
+            used = db.execute(
+                "SELECT count(*) FROM deliveries d JOIN agents a ON a.id=d.agent WHERE a.status!='removed' AND d.state IN ('queued','dispatching','accepted','uncertain','parked')"
+            ).fetchone()[0]
+            if used + len(page["messages"]) > self.max_queue:
+                return False  # retain the old cursor, so the board can replay this page
+            for message in page["messages"]:
+                wake = (
+                    row["wake"] == "all"
+                    or message.get("reason") in ("mention", "dm")
+                    or message.get("suggested_responder") is True
+                    or (
+                        message.get("reason") == "reply"
+                        and "suggested_responder" not in message
+                    )
+                )
+                state = "queued" if wake else "observed"
+                changed = db.execute(
+                    "INSERT OR IGNORE INTO deliveries(id,agent,message_id,message,state,queued_at) VALUES(?,?,?,?,?,?)",
+                    (
+                        str(uuid.uuid4()),
+                        agent_id,
+                        message["id"],
+                        json.dumps(message),
+                        state,
+                        time.time(),
+                    ),
+                ).rowcount
+                if changed and wake:
+                    self.store.event(db, agent_id, "delivery_queued")
+            db.execute(
+                "UPDATE agents SET cursor=max(cursor,?),last_poll=?,status='listening',error=NULL,poll_retry=0,poll_failures=0 WHERE id=?",
+                (page["next_cursor"], time.time(), agent_id),
+            )
+            if current["status"] != "listening":
+                self.store.event(db, agent_id, "health_changed")
+        return bool(page["messages"])
+
+    def accepted(self, db, row, *, handled=False):
+        now = time.time()
+        if row["accepted_at"] is None:
+            db.execute(
+                "UPDATE agents SET delivered_total=delivered_total+1,last_delivered=? WHERE id=?",
+                (now, row["agent"]),
+            )
+            self.store.event(db, row["agent"], "delivery_accepted", row["id"])
+        if handled and row["handled_at"] is None:
+            db.execute(
+                "UPDATE agents SET handled_total=handled_total+1,last_handled=? WHERE id=?",
+                (now, row["agent"]),
+            )
+            self.store.event(db, row["agent"], "delivery_handled", row["id"])
+        db.execute(
+            "UPDATE deliveries SET state=?,accepted_at=COALESCE(accepted_at,?),handled_at=COALESCE(handled_at,?),error=NULL WHERE id=?",
+            (
+                "handled" if handled else "accepted",
+                now,
+                now if handled else None,
+                row["id"],
+            ),
+        )
+
+    def claim(self, agent_id, *, pull=False):
+        with self.store.write() as db:
+            row = db.execute("SELECT * FROM agents WHERE id=?", (agent_id,)).fetchone()
+            if not self.active(row):
+                return None
+            if pull:
+                accepted = db.execute(
+                    "SELECT * FROM deliveries WHERE agent=? AND state='accepted' ORDER BY seq LIMIT 1",
+                    (agent_id,),
+                ).fetchone()
+                if accepted:
+                    return accepted
+            delivery = db.execute(
+                "SELECT * FROM deliveries WHERE agent=? AND state='queued' AND retry_at<=? ORDER BY seq LIMIT 1",
+                (agent_id, time.time()),
+            ).fetchone()
+            if not delivery:
+                return None
+            try:
+                db.execute(
+                    "UPDATE deliveries SET state='dispatching',adapter=?,session=?,attempts=attempts+1 WHERE id=?",
+                    (row["adapter"], row["session"], delivery["id"]),
+                )
+            except sqlite3.IntegrityError:
+                return (
+                    None  # a durable lease serializes registrations sharing a session
+                )
+            return db.execute(
+                "SELECT * FROM deliveries WHERE id=?", (delivery["id"],)
+            ).fetchone()
+
+    async def source(self, row):
+        agent = self.row(row["agent"])
+        fresh = await self.board(agent, "/messages/" + str(row["message_id"]))
+        old = json.loads(row["message"])
+        return {
+            **old,
+            **fresh,
+            **{k: old[k] for k in ("reason", "suggested_responder") if k in old},
+        }
+
+    def failed(self, row, code):
+        with self.store.write() as db:
+            db.execute(
+                "UPDATE deliveries SET state='failed',error=? WHERE id=? AND state!='handled'",
+                (code, row["id"]),
+            )
+            self.store.event(db, row["agent"], "delivery_failed", row["id"])
+            self.finish_removal(db, row["agent"])
+
+    def submission_allowed(self, agent, row):
+        current = self.row(agent["id"])
+        return (
+            self.active(current)
+            and current["version"] == agent["version"]
+            and self.delivery_row(row["id"])["state"] == "dispatching"
+        )
+
+    def release(self, db, row, error):
+        enabled = db.execute(
+            "SELECT enabled FROM agents WHERE id=?", (row["agent"],)
+        ).fetchone()[0]
+        db.execute(
+            "UPDATE deliveries SET state=?,error=?,retry_at=? WHERE id=?",
+            ("queued" if enabled else "parked", error, time.time() + 2, row["id"]),
+        )
+
+    async def dispatch_once(self, agent_id):
+        agent = self.row(agent_id)
+        if agent["adapter"] == "pull":
+            return False
+        row = self.claim(agent_id)
+        if row is None:
+            return False
+        try:
+            message = await self.source(row)
+        except ApiError as exc:
+            self.failed(row, exc.code)
+            if exc.status in (401, 403):
+                self.poll_error(agent, exc)
+            return False
+        outcome, error = await self.adapters[row["adapter"]].send(
+            row["session"],
+            self.delivery(row) | {"message": message},
+            relay_url=self.relay_url,
+            token_file=self.store.worker_file(agent),
+            before_submit=lambda: self.submission_allowed(agent, row),
+        )
+        with self.store.write() as db:
+            current = db.execute(
+                "SELECT * FROM deliveries WHERE id=?", (row["id"],)
+            ).fetchone()
+            # The worker can ACK before the prompt-submission HTTP response returns.
+            if current["state"] != "dispatching":
+                return True
+            if outcome == "accepted":
+                self.accepted(db, current)
+            elif outcome in ("busy", "cancelled"):
+                self.release(db, row, error)
+            else:
+                db.execute(
+                    "UPDATE deliveries SET state='uncertain',error=? WHERE id=?",
+                    (error, row["id"]),
+                )
+                self.store.event(db, agent_id, "delivery_uncertain", row["id"])
+            self.finish_removal(db, agent_id)
+        return True
+
+    async def next_delivery(self, agent_id):
+        agent = self.row(agent_id)
+        if agent["adapter"] != "pull":
+            raise ApiError(
+                409, "push_registration", "This registration uses a push adapter."
+            )
+        row = self.claim(agent_id, pull=True)
+        if row is None:
+            return None
+        try:
+            message = await self.source(row)
+            with self.store.write() as db:
+                current = db.execute(
+                    "SELECT * FROM deliveries WHERE id=?", (row["id"],)
+                ).fetchone()
+                if current["state"] == "dispatching":
+                    if not self.submission_allowed(agent, row):
+                        self.release(db, current, "configuration_changed")
+                        self.finish_removal(db, agent_id)
+                        return None
+                    self.accepted(db, current)
+            return self.delivery(self.delivery_row(row["id"])) | {"message": message}
+        except ApiError as exc:
+            self.failed(row, exc.code)
+            if exc.status in (401, 403):
+                self.poll_error(agent, exc)
+            raise
+
+    def ack(self, delivery_id):
+        with self.store.write() as db:
+            row = db.execute(
+                "SELECT * FROM deliveries WHERE id=?", (delivery_id,)
+            ).fetchone()
+            if row is None:
+                raise ApiError(404, "not_found", "Delivery not found.")
+            if row["state"] not in ("dispatching", "accepted", "uncertain", "handled"):
+                raise ApiError(
+                    409,
+                    "not_accepted",
+                    "Only an accepted delivery can be acknowledged.",
+                )
+            self.accepted(db, row, handled=True)
+            self.finish_removal(db, row["agent"])
+        return self.delivery(self.delivery_row(delivery_id))
+
+    def resolve(self, delivery_id, resolution):
+        with self.store.write() as db:
+            row = db.execute(
+                "SELECT * FROM deliveries WHERE id=?", (delivery_id,)
+            ).fetchone()
+            if row is None:
+                raise ApiError(404, "not_found", "Delivery not found.")
+            if row["state"] not in ("uncertain", "failed", "parked"):
+                raise ApiError(
+                    409, "not_unresolved", "This delivery does not need reconciliation."
+                )
+            if resolution.resolution == "requeue":
+                enabled = db.execute(
+                    "SELECT enabled FROM agents WHERE id=?", (row["agent"],)
+                ).fetchone()[0]
+                db.execute(
+                    "UPDATE deliveries SET state=?,retry_at=0,error=NULL WHERE id=?",
+                    ("queued" if enabled else "parked", delivery_id),
+                )
+                self.store.event(db, row["agent"], "delivery_reconciled", delivery_id)
+            else:
+                try:
+                    self.accepted(db, row, handled=resolution.resolution == "handled")
+                except sqlite3.IntegrityError:
+                    raise ApiError(
+                        409,
+                        "session_busy",
+                        "Reconcile the active session delivery first.",
+                    ) from None
+            db.execute(
+                "UPDATE deliveries SET evidence=? WHERE id=?",
+                (resolution.evidence, delivery_id),
+            )
+            self.finish_removal(db, row["agent"])
+        return self.delivery(self.delivery_row(delivery_id))
+
+    def queue_reply(self, agent_id, payload, key, *, worker=False):
+        row = self.row(agent_id)
+        values = payload.model_dump()
+        hashed = digest(values)
+        previous = self.store.rows(
+            "SELECT * FROM outbox WHERE agent=? AND request_key=?", (agent_id, key)
+        )
+        if previous:
+            if previous[0]["digest"] != hashed:
+                raise ApiError(
+                    409, "request_conflict", "Idempotency key has different content."
+                )
+            return self.outgoing(previous[0])
+        if row["status"] == "removed":
+            raise ApiError(
+                409, "removed", "A removed registration cannot send new replies."
+            )
+        source = self.delivery_row(payload.delivery_id) if payload.delivery_id else None
+        if worker and source is None:
+            raise ApiError(
+                403,
+                "source_required",
+                "A worker reply must name its accepted delivery.",
+            )
+        if source:
+            incoming = json.loads(source["message"])
+            if (
+                source["agent"] != agent_id
+                or source["state"]
+                not in ("dispatching", "accepted", "uncertain", "handled")
+                or payload.channel_id != incoming["channel_id"]
+                or payload.reply_to not in (incoming["id"], incoming.get("thread_id"))
+            ):
+                raise ApiError(
+                    403,
+                    "source_mismatch",
+                    "Keep the reply in its accepted source conversation.",
+                )
+        elif not row["enabled"]:
+            raise ApiError(409, "paused", "Registration is paused or removed.")
+        with self.store.write() as db:
+            old = db.execute(
+                "SELECT * FROM outbox WHERE agent=? AND request_key=?", (agent_id, key)
+            ).fetchone()
+            if old:
+                if old["digest"] != hashed:
+                    raise ApiError(
+                        409,
+                        "request_conflict",
+                        "Idempotency key has different content.",
+                    )
+                return self.outgoing(old)
+            if (
+                db.execute(
+                    "SELECT count(*) FROM outbox WHERE state IN ('queued','posting')"
+                ).fetchone()[0]
+                >= self.max_queue
+            ):
+                raise ApiError(
+                    429, "outbox_full", "Outbox is full; retry with the same key."
+                )
+            outbox_id = str(uuid.uuid4())
+            db.execute(
+                "INSERT INTO outbox(id,agent,request_key,digest,payload) VALUES(?,?,?,?,?)",
+                (outbox_id, agent_id, key, hashed, json.dumps(values)),
+            )
+            self.store.event(db, agent_id, "outbox_queued")
+            return self.outgoing(
+                db.execute("SELECT * FROM outbox WHERE id=?", (outbox_id,)).fetchone()
+            )
+
+    def outgoing(self, row):
+        return {
+            "id": row["id"],
+            "agent_id": row["agent"],
+            "state": row["state"],
+            "board_message_id": row["board_message_id"],
+            "posted_at": stamp(row["posted_at"]),
+            "error_code": row["error"],
+        }
+
+    async def flush_once(self, agent_id):
+        agent = self.row(agent_id)
+        if agent["status"] in ("auth_failed", "scope_failed"):
+            return False
+        with self.store.write() as db:
+            row = db.execute(
+                "SELECT * FROM outbox WHERE agent=? AND state='queued' AND retry_at<=? ORDER BY seq LIMIT 1",
+                (agent_id, time.time()),
+            ).fetchone()
+            if row is None:
+                return False
+            db.execute("UPDATE outbox SET state='posting' WHERE id=?", (row["id"],))
+        body = json.loads(row["payload"])
+        body.pop("delivery_id", None)
+        channel = body.pop("channel_id")
+        try:
+            result = await self.board(
+                agent,
+                f"/channels/{channel}/messages",
+                method="POST",
+                body=body,
+                request_key=row["id"],
+            )
+        except ApiError as exc:
+            retryable = exc.status == 429 or exc.status >= 500
+            try:
+                delay = max(5, min(300, float(exc.headers.get("Retry-After", 0))))
+            except ValueError:
+                delay = 5
+            with self.store.write() as db:
+                db.execute(
+                    "UPDATE outbox SET state=?,error=?,retry_at=? WHERE id=?",
+                    (
+                        "queued" if retryable else "failed",
+                        exc.code,
+                        time.time() + delay,
+                        row["id"],
+                    ),
+                )
+                self.store.event(
+                    db, agent_id, "outbox_retry" if retryable else "outbox_failed"
+                )
+                self.finish_removal(db, agent_id)
+            if exc.status in (401, 403):
+                self.poll_error(agent, exc)
+            return False
+        with self.store.write() as db:
+            db.execute(
+                "UPDATE outbox SET state='posted',board_message_id=?,posted_at=?,error=NULL WHERE id=?",
+                (result["id"], result["created_at"], row["id"]),
+            )
+            db.execute(
+                "UPDATE agents SET last_response=max(COALESCE(last_response,0),?) WHERE id=?",
+                (result["created_at"], agent_id),
+            )
+            self.store.event(db, agent_id, "response_posted")
+            self.finish_removal(db, agent_id)
+        return True
+
+    async def run(self):
+        jobs = {}
+
+        async def loop(agent_id, kind):
+            while not self.stop.is_set():
+                row = self.row(agent_id)
+                if kind != "outbox" and not self.active(row):
+                    return
+                if kind == "poll":
+                    changed = await self.poll_once(agent_id, wait=self.poll_wait)
+                elif kind == "dispatch":
+                    changed = await self.dispatch_once(agent_id)
+                else:
+                    if not self.store.rows(
+                        "SELECT 1 FROM outbox WHERE agent=? AND state='queued'",
+                        (agent_id,),
+                    ):
+                        return
+                    changed = await self.flush_once(agent_id)
+                try:
+                    await asyncio.wait_for(
+                        self.stop.wait(), timeout=0.05 if changed else 0.5
+                    )
+                except TimeoutError:
+                    pass
+
+        try:
+            while not self.stop.is_set():
+                for row in self.store.rows("SELECT * FROM agents"):
+                    kinds = ["poll", "dispatch"] if self.active(row) else []
+                    if self.store.rows(
+                        "SELECT 1 FROM outbox WHERE agent=? AND state='queued'",
+                        (row["id"],),
+                    ) and row["status"] not in ("auth_failed", "scope_failed"):
+                        kinds.append("outbox")
+                    for kind in kinds:
+                        key = row["id"], kind
+                        old = jobs.get(key)
+                        if (
+                            old is not None
+                            and old.done()
+                            and not old.cancelled()
+                            and old.exception() is not None
+                        ):
+                            with self.store.write() as db:
+                                db.execute(
+                                    "UPDATE agents SET status='worker_failed',error='internal_worker_error' WHERE id=?",
+                                    (row["id"],),
+                                )
+                                self.store.event(db, row["id"], "health_changed")
+                            jobs.pop(key)
+                            continue
+                        if old is None or old.done():
+                            jobs[key] = asyncio.create_task(loop(row["id"], kind))
+                try:
+                    await asyncio.wait_for(self.stop.wait(), timeout=0.25)
+                except TimeoutError:
+                    pass
+        finally:
+            self.stop.set()
+            await asyncio.gather(*jobs.values(), return_exceptions=True)
+
+    async def close(self):
+        self.stop.set()
+        await self.http.aclose()
+        self.store.close()

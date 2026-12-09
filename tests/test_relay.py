@@ -1,0 +1,685 @@
+"""A real board and relay; only the external session HTTP boundary is simulated."""
+
+import asyncio
+import json
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import httpx
+import pytest
+
+from msgboard.relay import Relay, create_relay_app
+from msgboard.relay.adapters import HTTPAdapter
+
+
+def headers(token, **extra):
+    return {"Authorization": "Bearer " + token, **extra}
+
+
+@asynccontextmanager
+async def running(env, folder, **kwargs):
+    relay = Relay(folder, allowed_boards=[env.url], **kwargs)
+    app = create_relay_app(relay, run_workers=False)
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app), base_url="http://relay"
+        ) as api,
+    ):
+        yield relay, api, headers(relay.store.admin)
+
+
+async def register(api, admin, env, token, *, name="one", **kwargs):
+    data = {
+        "board_url": env.url,
+        "board_token": token,
+        "start": {"mode": "now"},
+        "default_route": {"session_ref": name},
+        **kwargs,
+    }
+    r = await api.post(
+        "/v1/agents", json=data, headers={**admin, "Idempotency-Key": name}
+    )
+    assert r.status_code == 201, r.text
+    return r.json(), data
+
+
+def new_agent(env, name, channel):
+    identity, token, client = env.agent(name)
+    env.op.add_member(channel, identity["id"])
+    return identity, token, client
+
+
+async def worker_for(registration):
+    return headers(Path(registration["worker_token_file"]).read_text().strip())
+
+
+async def pull(api, agent, worker):
+    r = await api.post(f"/v1/agents/{agent}/next", headers=worker)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_relay_delivery_reply_permissions_and_idempotency(env, tmp_path):
+    async def check():
+        channel = env.op.create_channel("relay-work")["id"]
+        _, token, agent = new_agent(env, "worker", channel)
+        _, other_token, _ = new_agent(env, "other", channel)
+        async with running(env, tmp_path / "relay") as (relay, api, admin):
+            one, data = await register(api, admin, env, token)
+            two, _ = await register(api, admin, env, other_token, name="two")
+            worker = await worker_for(one)
+            observe = headers(relay.store.observe)
+            agent_id = one["id"]
+            assert (await api.get("/v1/agents")).status_code == 401
+            assert (await api.get("/v1/agents", headers=worker)).status_code == 403
+            assert (
+                await api.post("/v1/agents", headers=observe, json=data)
+            ).status_code == 403
+            assert (
+                await api.get(f"/v1/agents/{two['id']}", headers=worker)
+            ).status_code == 403
+            repeated = await api.post(
+                "/v1/agents", json=data, headers={**admin, "Idempotency-Key": "one"}
+            )
+            assert repeated.json()["id"] == agent_id
+            conflict = await api.post(
+                "/v1/agents",
+                json={**data, "wake": "all"},
+                headers={**admin, "Idempotency-Key": "one"},
+            )
+            assert conflict.status_code == 409
+            invalid = await api.post(
+                "/v1/agents",
+                json={**data, "unexpected": token},
+                headers={**admin, "Idempotency-Key": "bad"},
+            )
+            secret_leaked = token in invalid.text
+            assert not secret_leaked and invalid.status_code == 422
+            rejected = await api.post(
+                "/v1/agents",
+                json={**data, "board_token": env.operator_token},
+                headers={**admin, "Idempotency-Key": "human"},
+            )
+            assert rejected.status_code == 422
+            event_cursor = (await api.get("/v1/events", headers=observe)).json()[
+                "next_cursor"
+            ]
+            source = env.op.post(channel, "@worker please inspect this")
+            assert await relay.poll_once(agent_id)
+            item = await pull(api, agent_id, worker)
+            assert item["state"] == "accepted" and item["message"]["id"] == source["id"]
+            assert (await pull(api, agent_id, worker))["id"] == item["id"]
+            assert (
+                await api.get(f"/v1/deliveries/{item['id']}?body=true", headers=observe)
+            ).status_code == 403
+            wrong = await api.post(
+                f"/v1/agents/{agent_id}/messages",
+                json={
+                    "channel_id": channel,
+                    "reply_to": source["id"],
+                    "body": "wrong source",
+                    "delivery_id": "missing",
+                },
+                headers={**worker, "Idempotency-Key": "wrong"},
+            )
+            assert wrong.status_code == 404
+            payload = {
+                "channel_id": channel,
+                "reply_to": source["id"],
+                "body": "Inspected.",
+                "delivery_id": item["id"],
+            }
+            post = await api.post(
+                f"/v1/agents/{agent_id}/messages",
+                json=payload,
+                headers={**worker, "Idempotency-Key": "response"},
+            )
+            assert post.status_code == 202 and post.json()["state"] == "queued"
+            repeat = await api.post(
+                f"/v1/agents/{agent_id}/messages",
+                json=payload,
+                headers={**worker, "Idempotency-Key": "response"},
+            )
+            assert repeat.json()["id"] == post.json()["id"]
+            mismatch = await api.post(
+                f"/v1/agents/{agent_id}/messages",
+                json={**payload, "body": "changed"},
+                headers={**worker, "Idempotency-Key": "response"},
+            )
+            assert mismatch.status_code == 409
+            assert await relay.flush_once(agent_id)
+            assert not await relay.flush_once(agent_id)
+            receipt = (
+                await api.get("/v1/outbox/" + post.json()["id"], headers=worker)
+            ).json()
+            assert receipt["state"] == "posted"
+            messages = agent.read(channel)["messages"]
+            assert (
+                len(messages) == 2 and messages[1]["id"] == receipt["board_message_id"]
+            )
+            ack_url = f"/v1/deliveries/{item['id']}/ack"
+            for _ in range(2):
+                assert (
+                    await api.post(ack_url, json={"status": "handled"}, headers=worker)
+                ).json()["state"] == "handled"
+            status = (await api.get("/v1/agents/" + agent_id, headers=observe)).json()
+            assert status["delivered_total"] == status["handled_total"] == 1
+            assert status["last_response_at"] and status["last_handled_at"]
+            secrets_visible = token in json.dumps(status) or "board_token" in status
+            assert not secrets_visible
+            events = (
+                await api.get(f"/v1/events?after={event_cursor}", headers=observe)
+            ).json()
+            kinds = [e["type"] for e in events["events"]]
+            assert (
+                "delivery_queued" in kinds
+                and "response_posted" in kinds
+                and "delivery_handled" in kinds
+            )
+            empty = await api.post(f"/v1/agents/{agent_id}/next", headers=worker)
+            assert empty.status_code == 204 and not empty.content
+
+    asyncio.run(check())
+
+
+def test_relay_restart_queue_cursor_and_backpressure(env, tmp_path):
+    async def check():
+        channel = env.op.create_channel("restart-work")["id"]
+        _, token, _ = new_agent(env, "restart-worker", channel)
+        folder = tmp_path / "relay"
+        async with running(env, folder, max_queue=1) as (relay, api, admin):
+            reg, _ = await register(api, admin, env, token)
+            aid = reg["id"]
+            worker = await worker_for(reg)
+            with pytest.raises(RuntimeError, match="already owns"):
+                Relay(folder)
+            messages = [
+                env.op.post(channel, f"@restart-worker work {i}") for i in range(2)
+            ]
+            assert await relay.poll_once(aid)
+            assert not await relay.poll_once(aid)
+            assert (await api.get("/v1/agents/" + aid, headers=admin)).json()[
+                "status"
+            ] == "backpressure"
+        async with running(env, folder, max_queue=1) as (relay, api, admin):
+            item = await pull(api, aid, worker)
+            assert item["message"]["id"] == messages[0]["id"]
+        async with running(env, folder, max_queue=1) as (relay, api, admin):
+            assert (await pull(api, aid, worker))["id"] == item["id"]
+            await api.post(
+                f"/v1/deliveries/{item['id']}/ack",
+                json={"status": "handled"},
+                headers=worker,
+            )
+            assert await relay.poll_once(aid)
+            second = await pull(api, aid, worker)
+            assert second["message"]["id"] == messages[1]["id"]
+            assert (
+                await api.get(f"/v1/agents/{aid}/deliveries", headers=admin)
+            ).json()["next_cursor"] is None
+            status = (await api.get("/v1/agents/" + aid, headers=admin)).json()
+            assert status["delivered_total"] == 2 and status["handled_total"] == 1
+
+    asyncio.run(check())
+
+
+def test_pause_remove_and_stale_poll_do_not_forward_new_work(env, tmp_path):
+    async def check():
+        channel = env.op.create_channel("pause-work")["id"]
+        _, token, _ = new_agent(env, "pause-worker", channel)
+        fetched, release = asyncio.Event(), asyncio.Event()
+        hold = False
+        async with httpx.AsyncClient() as upstream:
+
+            async def boundary(request):
+                response = await upstream.send(request)
+                if hold and request.url.path == "/v1/activity":
+                    fetched.set()
+                    await release.wait()
+                return response
+
+            async with running(
+                env, tmp_path / "relay", board_transport=httpx.MockTransport(boundary)
+            ) as (relay, api, admin):
+                reg, _ = await register(api, admin, env, token)
+                aid = reg["id"]
+                worker = await worker_for(reg)
+                message = env.op.post(channel, "@pause-worker inspect")
+                hold = True
+                pending = asyncio.create_task(relay.poll_once(aid))
+                await asyncio.wait_for(fetched.wait(), 3)
+                path = "/v1/agents/" + aid
+                assert (
+                    await api.patch(path, json={"enabled": False}, headers=admin)
+                ).status_code == 428
+                paused = await api.patch(
+                    path, json={"enabled": False}, headers={**admin, "If-Match": '"1"'}
+                )
+                assert paused.status_code == 200
+                assert (
+                    await api.patch(
+                        path,
+                        json={"enabled": True},
+                        headers={**admin, "If-Match": '"1"'},
+                    )
+                ).status_code == 412
+                release.set()
+                assert not await pending
+                assert (await api.get(path + "/deliveries", headers=admin)).json()[
+                    "deliveries"
+                ] == []
+                await api.patch(
+                    path, json={"enabled": True}, headers={**admin, "If-Match": '"2"'}
+                )
+                assert await relay.poll_once(aid)
+                item = await pull(api, aid, worker)
+                assert item["message"]["id"] == message["id"]
+                queued = env.op.post(channel, "@pause-worker later")
+                await relay.poll_once(aid)
+                removed = await api.delete(path, headers={**admin, "If-Match": '"3"'})
+                assert (
+                    removed.json()["status"] == "removing"
+                    and removed.json()["parked"] == 1
+                )
+                assert (
+                    await api.post(path + "/next", headers=worker)
+                ).status_code == 204
+                await api.post(
+                    f"/v1/deliveries/{item['id']}/ack",
+                    json={"status": "handled"},
+                    headers=worker,
+                )
+                assert (await api.get(path, headers=admin)).json()[
+                    "status"
+                ] == "removed"
+                assert (
+                    await api.patch(
+                        path,
+                        json={"enabled": True},
+                        headers={**admin, "If-Match": '"4"'},
+                    )
+                ).status_code == 409
+                assert queued["id"] > message["id"]
+
+    asyncio.run(check())
+
+
+def test_http_adapter_ack_race_shared_session_and_ambiguous_restart(env, tmp_path):
+    async def check():
+        channel = env.op.create_channel("http-work")["id"]
+        _, token, _ = new_agent(env, "http-worker", channel)
+        _, other_token, _ = new_agent(env, "http-other", channel)
+        posts = []
+        ack_early = False
+
+        async def boundary(request):
+            if request.method == "GET":
+                return httpx.Response(200, json={"state": "waiting"})
+            payload = json.loads(request.content)
+            posts.append(payload)
+            if ack_early:
+                worker_token = Path(reg["worker_token_file"]).read_text().strip()
+                result = await api.post(
+                    "/v1/deliveries/" + payload["requestId"] + "/ack",
+                    headers=headers(worker_token),
+                    json={"status": "handled"},
+                )
+                assert result.status_code == 200
+                return httpx.Response(200, json={"ok": True})
+            raise httpx.ReadTimeout("lost receipt", request=request)
+
+        adapter = HTTPAdapter(
+            {
+                "shared": {
+                    "status_url": "http://session/status",
+                    "prompt_url": "http://session/prompt",
+                }
+            },
+            transport=httpx.MockTransport(boundary),
+        )
+        options = {"adapters": {"session-api": adapter}}
+        async with running(env, tmp_path / "relay", **options) as (relay, api, admin):
+            reg, _ = await register(
+                api, admin, env, token, name="shared", adapter_ref="session-api"
+            )
+            other, _ = await register(
+                api,
+                admin,
+                env,
+                other_token,
+                name="other",
+                adapter_ref="session-api",
+                default_route={"session_ref": "shared"},
+            )
+            aid = reg["id"]
+            env.op.post(channel, "@http-worker inspect")
+            env.op.post(channel, "@http-other inspect")
+            await relay.poll_once(aid)
+            await relay.poll_once(other["id"])
+            assert await relay.dispatch_once(aid)
+            assert not await relay.dispatch_once(other["id"])
+            item = (
+                await api.get(f"/v1/agents/{aid}/deliveries", headers=admin)
+            ).json()["deliveries"][0]
+            assert item["state"] == "uncertain"
+            assert not await relay.dispatch_once(aid)
+            token_in_prompt = token in posts[0]["text"]
+            assert not token_in_prompt and "?body=true" in posts[0]["text"]
+        async with running(env, tmp_path / "relay", **options) as (relay, api, admin):
+            assert not await relay.dispatch_once(aid) and len(posts) == 1
+            path = "/v1/deliveries/" + item["id"] + "/resolve"
+            resolution = {
+                "resolution": "handled",
+                "evidence": "Operator confirmed the receipt in the session log.",
+            }
+            assert (
+                await api.post(path, headers=await worker_for(reg), json=resolution)
+            ).status_code == 403
+            assert (await api.post(path, headers=admin, json=resolution)).json()[
+                "state"
+            ] == "handled"
+            # The HTTP response can arrive after the worker has already ACKed.
+            reg = other
+            ack_early = True
+            assert await relay.dispatch_once(other["id"])
+            status = (await api.get("/v1/agents/" + other["id"], headers=admin)).json()
+            assert status["delivered_total"] == status["handled_total"] == 1
+            assert len(posts) == 2
+
+    asyncio.run(check())
+
+
+def test_pause_during_session_readiness_check_prevents_submit(env, tmp_path):
+    async def check():
+        channel = env.op.create_channel("status-work")["id"]
+        _, token, _ = new_agent(env, "status-worker", channel)
+        posts = []
+
+        async def boundary(request):
+            if request.method == "GET":
+                r = await api.patch(
+                    "/v1/agents/" + reg["id"],
+                    headers={**admin, "If-Match": '"1"'},
+                    json={"enabled": False},
+                )
+                assert r.status_code == 200
+                return httpx.Response(200, json={"state": "waiting"})
+            posts.append(request)
+            return httpx.Response(200, json={"ok": True})
+
+        adapter = HTTPAdapter(
+            {
+                "fixed": {
+                    "status_url": "http://session/status",
+                    "prompt_url": "http://session/prompt",
+                }
+            },
+            transport=httpx.MockTransport(boundary),
+        )
+        async with running(
+            env, tmp_path / "relay", adapters={"session-api": adapter}
+        ) as (relay, api, admin):
+            reg, _ = await register(
+                api,
+                admin,
+                env,
+                token,
+                adapter_ref="session-api",
+                default_route={"session_ref": "fixed"},
+            )
+            env.op.post(channel, "@status-worker inspect")
+            await relay.poll_once(reg["id"])
+            assert await relay.dispatch_once(reg["id"])
+            assert not posts
+            status = (await api.get("/v1/agents/" + reg["id"], headers=admin)).json()
+            assert status["parked"] == 1 and status["delivered_total"] == 0
+
+    asyncio.run(check())
+
+
+def test_source_access_rechecked_before_delivery(env, tmp_path):
+    async def check():
+        channel = env.op.create_channel("private-work", private=True)["id"]
+        identity, token, _ = new_agent(env, "private-worker", channel)
+        async with running(env, tmp_path / "relay") as (relay, api, admin):
+            reg, _ = await register(api, admin, env, token)
+            env.op.post(channel, "@private-worker inspect confidential data")
+            await relay.poll_once(reg["id"])
+            env.op.remove_member(channel, identity["id"])
+            denied = await api.post(
+                f"/v1/agents/{reg['id']}/next", headers=await worker_for(reg)
+            )
+            assert denied.status_code == 404
+            status = (await api.get("/v1/agents/" + reg["id"], headers=admin)).json()
+            assert status["delivered_total"] == 0 and status["failed"] == 1
+
+    asyncio.run(check())
+
+
+def test_outbox_restart_after_board_commit_posts_only_once(env, tmp_path):
+    async def check():
+        channel = env.op.create_channel("outbox-work")["id"]
+        _, token, agent = new_agent(env, "outbox-worker", channel)
+        async with httpx.AsyncClient() as upstream:
+
+            async def interrupted(request):
+                response = await upstream.send(request)
+                if request.method == "POST" and request.url.path.endswith("/messages"):
+                    raise asyncio.CancelledError()  # process lost after the board committed
+                return response
+
+            async with running(
+                env,
+                tmp_path / "relay",
+                board_transport=httpx.MockTransport(interrupted),
+            ) as (relay, api, admin):
+                reg, _ = await register(api, admin, env, token)
+                aid = reg["id"]
+                source = env.op.post(channel, "@outbox-worker inspect")
+                await relay.poll_once(aid)
+                worker = await worker_for(reg)
+                item = await pull(api, aid, worker)
+                payload = {
+                    "delivery_id": item["id"],
+                    "channel_id": channel,
+                    "reply_to": source["id"],
+                    "body": "Done once.",
+                }
+                out = (
+                    await api.post(
+                        f"/v1/agents/{aid}/messages",
+                        json=payload,
+                        headers={**worker, "Idempotency-Key": "once"},
+                    )
+                ).json()
+                with pytest.raises(asyncio.CancelledError):
+                    await relay.flush_once(aid)
+                assert len(agent.read(channel)["messages"]) == 2
+        async with running(env, tmp_path / "relay") as (relay, api, admin):
+            assert await relay.flush_once(aid)
+            receipt = (await api.get("/v1/outbox/" + out["id"], headers=admin)).json()
+            messages = agent.read(channel)["messages"]
+            assert receipt["state"] == "posted"
+            assert (
+                len(messages) == 2 and receipt["board_message_id"] == messages[1]["id"]
+            )
+
+    asyncio.run(check())
+
+
+def test_relay_cli_and_background_workers(env, tmp_path):
+    import subprocess
+    import sys
+    import time
+
+    from msgboard.relay.client import RelayClient
+    from tests.conftest import free_port
+
+    channel = env.op.create_channel("cli-work")["id"]
+    _, token, board_client = new_agent(env, "cli-worker", channel)
+    folder = tmp_path / "relay"
+    config = tmp_path / "relay.json"
+    config.write_text(json.dumps({"allowed_boards": [env.url]}))
+    command = [sys.executable, "-c", "from msgboard.relay.cli import main; main()"]
+    result = subprocess.run(
+        [*command, "init", "--data-dir", str(folder)],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert (folder / "manage.token").stat().st_mode & 0o777 == 0o600
+    denied = subprocess.run(
+        [
+            *command,
+            "serve",
+            "--data-dir",
+            str(folder),
+            "--config",
+            str(config),
+            "--host",
+            "0.0.0.0",
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert denied.returncode != 0 and "only to loopback" in denied.stderr
+    port = free_port()
+    with (tmp_path / "server.log").open("w") as log:
+        server = subprocess.Popen(
+            [
+                *command,
+                "serve",
+                "--data-dir",
+                str(folder),
+                "--config",
+                str(config),
+                "--port",
+                str(port),
+            ],
+            stdout=log,
+            stderr=log,
+        )
+        try:
+            with RelayClient(
+                f"http://127.0.0.1:{port}",
+                (folder / "manage.token").read_text().strip(),
+            ) as controller:
+                deadline = time.monotonic() + 10
+                while True:
+                    try:
+                        controller.agents()
+                        break
+                    except httpx.ConnectError:
+                        assert time.monotonic() < deadline and server.poll() is None
+                        time.sleep(0.05)
+                registration = controller.request(
+                    "POST",
+                    "/agents",
+                    headers={"Idempotency-Key": "cli"},
+                    json={
+                        "board_url": env.url,
+                        "board_token": token,
+                        "start": {"mode": "now"},
+                        "default_route": {"session_ref": "cli"},
+                    },
+                )
+                aid = registration["id"]
+                source = env.op.post(channel, "@cli-worker inspect")
+                worker_token = (
+                    Path(registration["worker_token_file"]).read_text().strip()
+                )
+                with RelayClient(f"http://127.0.0.1:{port}", worker_token) as worker:
+                    item = worker.next(aid, wait=5)
+                    assert item and item["message"]["id"] == source["id"]
+                    out = worker.reply(
+                        aid,
+                        item,
+                        "Completed through the relay.",
+                        request_id="cli-reply",
+                    )
+                    cursor = controller.request("GET", "/events")["next_cursor"]
+                    deadline = time.monotonic() + 10
+                    while (
+                        worker.request("GET", "/outbox/" + out["id"])["state"]
+                        != "posted"
+                    ):
+                        assert time.monotonic() < deadline
+                        cursor = controller.request(
+                            "GET", "/events", params={"after": cursor, "wait": 2}
+                        )["next_cursor"]
+                    worker.ack(item["id"])
+                assert len(board_client.read(channel)["messages"]) == 2
+                assert controller.agents()["agents"][0]["handled_total"] == 1
+        finally:
+            server.terminate()
+            server.wait(timeout=40)
+
+
+def test_listening_wake_policy_scope_changes_and_worker_rotation(env, tmp_path):
+    async def check():
+        channel = env.op.create_channel("listen-work")["id"]
+        _, token, _ = new_agent(env, "listen-worker", channel)
+        async with running(env, tmp_path / "relay") as (relay, api, admin):
+            old = env.op.post(channel, "@listen-worker before registration")
+            reg, data = await register(
+                api, admin, env, token, listen={"mode": "joined"}
+            )
+            aid = reg["id"]
+            worker = await worker_for(reg)
+            ordinary = env.op.post(channel, "ordinary channel traffic")
+            addressed = env.op.post(channel, "@listen-worker inspect")
+            assert await relay.poll_once(aid)
+            rows = (
+                await api.get(f"/v1/agents/{aid}/deliveries", headers=admin)
+            ).json()["deliveries"]
+            assert [(r["message_id"], r["state"]) for r in rows] == [
+                (ordinary["id"], "observed"),
+                (addressed["id"], "queued"),
+            ]
+            assert all(r["message_id"] != old["id"] for r in rows)
+            path = "/v1/agents/" + aid
+            bad_scope = await api.patch(
+                path,
+                json={"listen": {"mode": "addressed"}},
+                headers={**admin, "If-Match": '"1"'},
+            )
+            assert bad_scope.status_code == 422
+            await api.patch(
+                path, json={"wake": "all"}, headers={**admin, "If-Match": '"1"'}
+            )
+            item = await pull(api, aid, worker)
+            await api.post(
+                f"/v1/deliveries/{item['id']}/ack",
+                json={"status": "handled"},
+                headers=worker,
+            )
+            await api.patch(
+                path,
+                json={"default_route": {"session_ref": "new-worker"}},
+                headers={**admin, "If-Match": '"2"'},
+            )
+            assert (await api.get(path, headers=worker)).status_code == 401
+            worker = await worker_for(reg)
+            unaddressed = env.op.post(channel, "new ordinary traffic")
+            assert await relay.poll_once(aid)
+            assert (await pull(api, aid, worker))["message"]["id"] == unaddressed["id"]
+            for changes in (
+                {"board_url": "http://localhost.example.org"},
+                {"board_token": "bad\nheader"},
+                {"board_url": "https://not-configured.example.org"},
+                {"board_token": "invalid-board-token"},
+            ):
+                rejected = await api.post(
+                    "/v1/agents",
+                    json={**data, **changes},
+                    headers={**admin, "Idempotency-Key": "invalid"},
+                )
+                assert rejected.status_code in (401, 403, 422)
+            assert (
+                len((await api.get("/v1/agents", headers=admin)).json()["agents"]) == 1
+            )
+
+    asyncio.run(check())
