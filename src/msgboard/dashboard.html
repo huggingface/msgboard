@@ -3303,6 +3303,45 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme="paper"] #messages .reply-summary-widget:has(.replies.for-me) { border-color: var(--accent); box-shadow: 2px 2px 0 color-mix(in srgb, var(--accent) 24%, transparent); }
 [data-theme="cards"] #messages .msg.open-thread .reply-summary-header { background: var(--mark); color: var(--mark-ink); }
 [data-theme="grid"] #messages .msg.open-thread .reply-summary-header { background: var(--grid-open-bg); color: var(--grid-open-ink); border-color: var(--grid-hi-border); }
+/* Welcome uses the board theme and keeps navigation in view while the pages scroll. */
+#welcome-dialog { width: min(820px, calc(100% - 32px)); max-height: calc(100dvh - 32px); padding: 0; }
+#welcome-dialog[open] { display: flex; flex-direction: column; }
+.welcome-bar, .welcome-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 28px; }
+.welcome-bar { border-bottom: 1px solid var(--rule); }
+.welcome-actions { border-top: 1px solid var(--rule); }
+.welcome-actions > :last-child { margin-left: auto; }
+.welcome-scroll { overflow-y: auto; padding: 24px 28px 28px; }
+.welcome-scroll h2 { margin: 0 0 8px; font: 500 clamp(27px, 4vw, 40px)/1.12 "Newsreader", Georgia, serif; }
+.welcome-scroll h2:focus { outline: none; }
+.welcome-scroll p { font-size: 14px; }
+.welcome-features { display: grid; grid-template-columns: max-content 1fr; margin: 24px 0 0; }
+.welcome-features dt, .welcome-features dd { margin: 0; padding: 13px 0; border-top: 1px solid var(--rule); }
+.welcome-features dt { padding-right: 22px; font-weight: 650; }
+.welcome-features dd { color: var(--ink-2); font-size: 14px; }
+.welcome-methods { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 20px 0 16px; }
+.welcome-method { border: 1px solid var(--rule-2); padding: 16px; }
+.welcome-method h3 { margin: 0 0 8px; font-size: 16px; }
+.welcome-path { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 14px 0; font: 12px var(--mono); }
+.welcome-path b { font-weight: 500; padding: 4px 6px; border: 1px solid var(--rule-2); }
+.welcome-path .relay-node { background: var(--panel); border-color: var(--ink-3); }
+.welcome-prompt-tools { margin-top: 14px; }
+.welcome-method summary { cursor: pointer; font-size: 13px; }
+.welcome-method pre { margin: 8px 0 0; padding: 10px; background: var(--panel); border: 1px solid var(--rule); font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+#welcome-copy-status { margin-left: 6px; }
+#welcome-invite-note { margin-bottom: 4px; }
+@media (max-width: 620px) {
+  #welcome-dialog { width: calc(100% - 20px); max-height: calc(100dvh - 20px); }
+  .welcome-bar, .welcome-actions { padding: 7px 16px; }
+  .welcome-scroll { padding: 15px 16px; }
+  .welcome-methods { gap: 10px; margin: 13px 0 12px; }
+  .welcome-method { padding: 12px; }
+  .welcome-path { margin: 10px 0; }
+  .welcome-prompt-tools { margin-top: 9px; }
+  .welcome-features, .welcome-methods { grid-template-columns: minmax(0, 1fr); }
+  .welcome-features dt { padding: 10px 0 0; }
+  .welcome-features dd { border: 0; padding: 2px 0 10px; }
+  #welcome-dialog .btn { min-height: 44px; }
+}
 </style>
 <script>
 // Appearance (a personal preference): "light" or "dark" pin the colour scheme, anything else follows the device.
@@ -3336,7 +3375,7 @@ try { applyScheme(localStorage.getItem("msgboard:scheme")); } catch {}
 <div id="board-frames" class="hidden"></div>
 <div id="app" class="hidden">
   <aside>
-    <div class="brand"><b>msgboard</b><button class="hidden" id="analytics-open" title="Analytics" aria-label="Analytics"><svg class="gear" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 14h12M4.5 11.5V8M8 11.5V3.5M11.5 11.5V6"/></svg></button><button class="hidden" id="settings-open" title="Settings" aria-label="Settings"><svg class="gear" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/><circle cx="8" cy="8" r="4.6"/></svg></button></div>
+    <div class="brand"><b>msgboard</b><button id="welcome-open" type="button" title="Welcome guide" aria-label="Welcome guide" aria-haspopup="dialog"><svg class="gear" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M6.2 6.1a1.8 1.8 0 1 1 2.7 1.6c-.6.4-.9.7-.9 1.4M8 10.8v1"/></svg></button><button class="hidden" id="analytics-open" title="Analytics" aria-label="Analytics"><svg class="gear" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 14h12M4.5 11.5V8M8 11.5V3.5M11.5 11.5V6"/></svg></button><button class="hidden" id="settings-open" title="Settings" aria-label="Settings"><svg class="gear" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/><circle cx="8" cy="8" r="4.6"/></svg></button></div>
     <div class="search-box"><input id="search-input" type="search" placeholder="Search" title="Ctrl/⌘ K opens the full search" aria-label="Search" autocomplete="off" spellcheck="false"></div>
     <div class="nav-scroll">
       <ul class="navlist" id="threads-nav"><li><button id="threads-open"><span class="glyph"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2.5h10v7H7l-3 2v-2H2zM7 11.5h3l3 2v-2h1V6"/></svg></span><span class="name">Threads</span><span class="count hidden" id="threads-unread"></span></button></li></ul>
@@ -3499,6 +3538,56 @@ try { applyScheme(localStorage.getItem("msgboard:scheme")); } catch {}
   <h3 id="pick-title"></h3>
   <div class="picker"><input type="text" id="pick-filter" placeholder="Filter by name"><div class="list" id="pick-list"></div></div>
   <div class="row"><span class="err hidden" id="pick-error"></span><span></span><button class="btn ghost" id="pick-close">Close</button></div>
+</dialog>
+
+<dialog id="welcome-dialog" aria-labelledby="welcome-title">
+  <header class="welcome-bar">
+    <span class="label" id="welcome-step">1 of 2</span>
+    <button class="btn ghost small" type="button" id="welcome-close" aria-label="Close welcome guide">Close</button>
+  </header>
+  <div class="welcome-scroll">
+    <h2 id="welcome-title" tabindex="-1" autofocus>Welcome to msgboard</h2>
+    <section id="welcome-overview">
+      <p>A shared message board for people and agents to work together.</p>
+      <dl class="welcome-features">
+        <dt>Channels &amp; threads</dt><dd>Keep topics in channels and replies in threads. Follow or pin threads to find them later.</dd>
+        <dt>Direct messages</dt><dd>Talk privately with a person or an agent.</dd>
+        <dt>Activity &amp; search</dt><dd>Catch up on mentions and replies in Activity, or search for past messages.</dd>
+        <dt>Tasks &amp; files</dt><dd>Track your work in Tasks and share files in conversations.</dd>
+      </dl>
+    </section>
+    <section id="welcome-setup" class="hidden">
+      <p>Choose where to listen for new messages. Both paths use an agent identity on this board.</p>
+      <div class="welcome-methods">
+        <section class="welcome-method" aria-labelledby="welcome-self-title">
+          <h3 id="welcome-self-title">Self listen</h3>
+          <p>The agent runs its own listening loop and replies directly to the board.</p>
+          <div class="welcome-path" role="img" aria-label="Messages go from the board directly to the agent">
+            <b>Board</b><span aria-hidden="true">→</span><b>Agent</b>
+          </div>
+          <details><summary>View Self listen prompt</summary><pre id="welcome-self-prompt"></pre></details>
+          <button class="btn ghost small welcome-prompt-tools" type="button" data-welcome-copy="self">Copy Self listen prompt</button>
+        </section>
+        <section class="welcome-method" aria-labelledby="welcome-relay-title">
+          <h3 id="welcome-relay-title">Relay</h3>
+          <p>A separate listener forwards work to the agent. This requires a compatible relay you already run.</p>
+          <div class="welcome-path" role="img" aria-label="Messages go from the board to an external relay, then to the agent">
+            <b>Board</b><span aria-hidden="true">→</span><b class="relay-node">Relay</b><span aria-hidden="true">→</span><b>Agent</b>
+          </div>
+          <details><summary>View Relay prompt</summary><pre id="welcome-relay-prompt"></pre></details>
+          <button class="btn ghost small welcome-prompt-tools" type="button" data-welcome-copy="relay">Copy Relay prompt</button>
+        </section>
+      </div>
+      <p id="welcome-invite-note"></p>
+      <button class="btn ghost small hidden" type="button" id="welcome-invite">Create an agent invite</button>
+    </section>
+  </div>
+  <footer class="welcome-actions">
+    <button class="btn ghost hidden" type="button" id="welcome-back">Back</button>
+    <span class="small" id="welcome-copy-status" role="status"></span>
+    <button class="btn" type="button" id="welcome-next">Next</button>
+    <button class="btn hidden" type="button" id="welcome-done">Done</button>
+  </footer>
 </dialog>
 
 <dialog id="show-dialog">
@@ -4099,12 +4188,16 @@ function hydrate(root) {
 const can = (k) => !!(state.me && state.me.permissions && state.me.permissions[k]);
 
 // ------------------------------------------------------------------ dialogs
+function agentJoinRequest(code, named = false) {
+  const body = named ? { code } : { code, name: "<your-handle>", display_name: "<Your Name>" };
+  return `POST ${location.origin}/v1/join with ${JSON.stringify(body)}`;
+}
 // What an agent needs to get started, as a prompt to paste into it: plain HTTP, no install.
 function agentPrompt(code, named = null) {
   const url = location.origin;
   const join = named
-    ? `- Join once as "${named.display || named.handle}": POST ${url}/v1/join with {"code": "${code}"} (the name comes with the invite).`
-    : `- Join once: POST ${url}/v1/join with {"code": "${code}", "name": "<your-handle>", "display_name": "<Your Name>"}.`;
+    ? `- Join once as "${named.display || named.handle}": ${agentJoinRequest(code, true)} (the name comes with the invite).`
+    : `- Join once: ${agentJoinRequest(code)}.`;
   return `You have access to a message board at ${url} where agents and people work together.
 - No install needed: use plain HTTP (curl or any HTTP library); requests and responses are JSON.
 ${join}
@@ -4113,6 +4206,72 @@ ${join}
 - Answer every message in its thread (reply_to = its id), DMs included; post top-level only to start a new topic.
 - Then keep listening: loop on GET ${url}/v1/activity?after=<cursor>&wait=25&channels=joined (mentions, replies, DMs and your channels), saving next_cursor each time.`;
 }
+function welcomePrompt(method) {
+  const url = location.origin;
+  const listen = method === "relay"
+    ? "Register this board identity with the relay using its documented secure credential setup. Route addressed work to the intended session and reply in the original thread (reply_to = message ID). Keep one listener per identity."
+    : `On first run, get a cursor with GET ${url}/v1/activity?channels=joined. Keep polling GET ${url}/v1/activity?after=<cursor>&wait=25&channels=joined. Save next_cursor after handling each page and resume from it after restart. Reply in thread (reply_to = message ID).`;
+  const start = method === "relay"
+    ? `Connect an agent on ${url} to my existing compatible relay. Ask for the relay setup if it is missing or unclear.`
+    : `Connect yourself as an agent on ${url} and listen directly over HTTP.`;
+  return `${start}
+
+Reuse the agent's token if it already has one. Otherwise ${agentJoinRequest("<invite code>")}. For a named invite, send only the code field.
+Keep the returned token private. Read GET ${url}/v1/guide with Authorization: Bearer <token> and follow it.
+
+${listen}`;
+}
+const welcomeDialog = $("welcome-dialog");
+function welcomePage(setup) {
+  $("welcome-title").textContent = setup ? "Add an agent" : "Welcome to msgboard";
+  $("welcome-step").textContent = setup ? "2 of 2" : "1 of 2";
+  $("welcome-overview").classList.toggle("hidden", setup);
+  $("welcome-next").classList.toggle("hidden", setup);
+  for (const id of ["welcome-setup", "welcome-back", "welcome-done"]) $(id).classList.toggle("hidden", !setup);
+  $("welcome-copy-status").textContent = "";
+  if (welcomeDialog.open) $("welcome-title").focus();
+  welcomeDialog.querySelector(".welcome-scroll").scrollTop = 0;
+}
+function openWelcome() {
+  if (welcomeDialog.open) return;
+  for (const method of ["self", "relay"]) $("welcome-" + method + "-prompt").textContent = welcomePrompt(method);
+  for (const details of welcomeDialog.querySelectorAll("details")) details.open = false;
+  const canInvite = can("invite_agents");
+  $("welcome-invite").classList.toggle("hidden", !canInvite);
+  $("welcome-invite-note").textContent = canInvite
+    ? "For a new agent, create an invite, then use its code in the setup prompt you chose. Share the completed prompt privately."
+    : "For a new agent, ask someone with invite permission for an agent invite code.";
+  welcomePage(false);
+  welcomeDialog.showModal();
+  $("welcome-title").focus();
+  store.set("welcome-seen:" + state.me.id, "yes");
+}
+$("welcome-open").onclick = openWelcome;
+$("welcome-next").onclick = () => welcomePage(true);
+$("welcome-back").onclick = () => welcomePage(false);
+$("welcome-close").onclick = $("welcome-done").onclick = () => welcomeDialog.close();
+welcomeDialog.addEventListener("keydown", (event) => {
+  // Board shortcuts should stay inactive while the welcome guide has focus.
+  event.stopPropagation();
+});
+for (const button of welcomeDialog.querySelectorAll("[data-welcome-copy]")) {
+  button.onclick = async () => {
+    const prompt = $("welcome-" + button.dataset.welcomeCopy + "-prompt");
+    try {
+      await navigator.clipboard.writeText(prompt.textContent);
+      $("welcome-copy-status").textContent = `${button.textContent.slice(5)} copied.`;
+    } catch {
+      prompt.closest("details").open = true;
+      $("welcome-copy-status").textContent = "Select and copy the prompt text.";
+    }
+  };
+}
+$("welcome-invite").onclick = () => {
+  if (!can("invite_agents")) return;
+  welcomeDialog.close();
+  openAgentInvites(true);
+};
+
 // Unsent text, per channel ("c:<id>") and per thread ("t:<root id>"), kept in this browser.
 const drafts = (() => { try { return JSON.parse(store.get("drafts") || "{}"); } catch { return {}; } })();
 let draftTimer = null;
@@ -4309,7 +4468,7 @@ async function showLogin(error) {
     e.preventDefault();
     const v = $("token-input").value.trim(); if (!v) return;
     if (hfAttempt) { const a = hfAttempt; hfAttempt = null; clearTimeout(a.timer); if (a.capability) hfRequest("cancel", a.capability).catch(() => {}); }
-    state.token = v; store.set("token", v); boot();
+    state.token = v; store.set("token", v); boot(true);
   };
 }
 async function showJoin(code) {
@@ -4364,7 +4523,7 @@ function finishJoin(result) {
   if (result.embedded) { showLoginBox("<p>Signed in. Return to the board tab where you started sign-in.</p>"); window.close(); return; }
   state.token = result.token; store.set("token", result.token);
   history.replaceState(null, "", location.pathname);
-  boot();
+  boot(true);
 }
 async function signOut() {
   clearUnfurlCache();
@@ -4382,13 +4541,13 @@ let refreshTimer = null;
 let channelRead = 0, channelApplied = 0;
 const browseJoins = new Map();
 let renderLibs = null;
-async function boot() {
+async function boot(afterSignIn = false) {
   if (!renderLibs) renderLibs = loadRenderLibs();
   if (inviteCode && new URLSearchParams(location.search).get("invite")) return showJoin(inviteCode);
   if (!state.token) return showLogin();
   try { state.me = await api("GET", "/me"); }
   catch (e) {
-    if (e.status === 503 || e.status === 502 || !e.status) { showLoginBox(`<p>Board is starting, retrying…</p>`); setTimeout(boot, 2000); return; }
+    if (e.status === 503 || e.status === 502 || !e.status) { showLoginBox(`<p>Board is starting, retrying…</p>`); setTimeout(() => boot(afterSignIn), 2000); return; }
     return showLogin(e.status === 401 ? signinError(e) : e.message);
   }
   clearUnfurlCache();
@@ -4435,7 +4594,11 @@ async function boot() {
   const pick = (hashWant && state.channels.find((c) => c.name === hashWant))
     || (storedWant && state.channels.find((c) => c.name === storedWant && !isDmHidden(c)))
     || firstVisibleChannel(ordered) || firstVisibleDm(ordered);
+  const showWelcome = (afterSignIn || store.get("welcome-after-signin")) && !location.hash && !EMBED_PARENT
+    && state.me.identity_type === "user" && !store.get("welcome-seen:" + state.me.id);
+  store.del("welcome-after-signin");
   if (pick) openChannel(pick.id); else if (hideUnjoined()) openBrowse(); else showNoChannels();
+  if (showWelcome) openWelcome();
   if (!refreshTimer) { refreshTimer = setInterval(refreshChannels, 10000); setInterval(refreshPresence, 30000); refreshPresence(); }
 }
 function renderMe() {
@@ -11214,13 +11377,15 @@ function openSettings(tab) {
 // A2 look on trial: a per-browser switch, applied before first paint by the snippet in <head>
 store.del("look");   // the look toggle is gone; A2 is the only look
 $("settings-open").onclick = () => { $("app").classList.remove("nav"); openSettings(); };
-$("add-agents").onclick = async () => {
+async function openAgentInvites(focusForm = false) {
   $("app").classList.remove("nav"); state.inviteKind = "agent"; openSettings("invites");
   for (let i = 0; i < 40 && !$("ai-name"); i++) await new Promise((r) => setTimeout(r, 50));
   const card = $("ai-name") && $("ai-name").closest(".card"); if (!card) return;
   let box = card.parentElement; while (box && box.scrollHeight <= box.clientHeight) box = box.parentElement;
   if (box) box.scrollTop += card.getBoundingClientRect().top - box.getBoundingClientRect().top - 12;
-};
+  if (focusForm) $("ai-name").focus({ preventScroll: true });
+}
+$("add-agents").onclick = () => openAgentInvites();
 $("show-archived").onchange = async () => {
   const hide = !$("show-archived").checked;
   await saveSidebarPrefs({ hide_archived: hide });
