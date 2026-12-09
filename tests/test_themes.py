@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 
 import pytest
 
@@ -178,6 +179,31 @@ def test_themes_restyle_the_board_and_follow_the_account(env):
         before_top = open_card.evaluate("e => parseFloat(getComputedStyle(e, '::before').top)")
         card_inner_h = open_card.evaluate("e => e.clientHeight")
         assert before_top >= card_inner_h + 2.5
+        # Opening the first of two consecutive grouped posts keeps all four 2px highlight edges intact.
+        g1 = helper.post(channel["id"], "First grouped root")
+        g2 = helper.post(channel["id"], "Second grouped root")
+        page.goto(env.url + "/#theme-checks")
+        g1_el = page.locator(f'#messages > .msg[data-mid="{g1["id"]}"]')
+        g1_el.hover()
+        g1_el.locator(f'[data-thread="{g1["id"]}"]').click()
+        pw.expect(g1_el).to_have_css("border-top-width", "2px")
+        pw.expect(g1_el).to_have_css("border-bottom-width", "2px")
+        pw.expect(g1_el).to_have_css("border-left-width", "2px")
+        pw.expect(g1_el).to_have_css("border-right-width", "2px")
+        assert g1_el.evaluate("e => getComputedStyle(e).boxShadow") != "none"
+        # At 900px (overlay panel), the feed does not reserve the 26px arrow gutter and hides the arrow.
+        page.set_viewport_size({"width": 900, "height": 900})
+        pw.expect(page.locator("#messages")).to_have_css("padding-right", "2px")
+        assert g1_el.locator("> .content").evaluate("e => getComputedStyle(e, '::after').content") == "none"
+        page.set_viewport_size({"width": 1440, "height": 900})
+        # Switching the panel to Pinned clears open-thread highlight and thread arrow.
+        alex.pin(channel["id"], root["id"])
+        page.goto(env.url + "/#theme-checks")
+        page.locator(f'#messages .replies[data-thread="{root["id"]}"]').click()
+        pw.expect(page.locator("#app")).to_have_class(re.compile("with-thread-panel"))
+        page.locator("#ch-pins").click()
+        pw.expect(page.locator("#app")).not_to_have_class(re.compile("with-thread-panel"))
+        pw.expect(page.locator("#messages > .msg.open-thread")).to_have_count(0)
         # Sidebar brand settings button sits flush on the right, leaving the title left-aligned.
         brand_box = box("aside .brand")
         title_box = box("aside .brand b")

@@ -232,6 +232,15 @@ def test_summarize_before_initial_read_reuses_cache_but_refresh_does_not(env):
         assert refreshed.value.json()['id'] != job['id']
         pw.expect(widget.locator('.summary-expanded')).to_contain_text('Waiting for')
         assert len([m for m in agent.activity_page(0)['messages'] if m['reason'] == 'dm']) == 2
+        # A zero-reply root with a saved thread summary stays reachable via the channel Summary widget.
+        solo = sam.post(cid, 'Solo root with saved summary')
+        solo_job = sam.request_summary(cid, solo['id'])
+        agent.complete_summary(solo_job['id'], 'Saved summary on a zero-reply root')
+        page.reload()
+        solo_widget = page.locator(f'[data-inline-summary="{solo["id"]}"]')
+        pw.expect(solo_widget).to_be_visible()
+        solo_widget.locator('[data-summary-toggle]').click()
+        pw.expect(solo_widget.locator('.summary-expanded')).to_contain_text('Saved summary on a zero-reply root')
         browser.close()
 
 

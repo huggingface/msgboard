@@ -833,7 +833,6 @@ main:has(#chat-view[style*="none"]) .unfurl-notice { bottom: 20px; }
 [data-look="a2"] .composer, [data-look="a2"] #panel .composer { border-top-color: var(--rule-2); }
 main:has(#composer .fmt-bar:not(.hidden)) .new-below,
 main:has(#chat-view:not([style*="none"])):has(#composer .fmt-bar:not(.hidden)) .unfurl-notice { bottom: calc(var(--composer-h, 145px) + 12px); }
-#analytics-open { margin-left: auto; margin-right: 2px; }   /* the icons sit together on the right */
 .tool { background: none; border: 0; padding: 0 2px; color: var(--ink-3); display: inline-grid; place-items: center; }
 .tool:hover, .tool[aria-expanded="true"] { color: var(--ink); }
 .tool svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.5; }
@@ -2873,6 +2872,8 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 }
 [data-theme="cards"] .search-box input:focus { background: var(--card); border-color: var(--ink); }
 [data-theme="cards"] :is(.nav-scroll, .scroll) { scrollbar-gutter: auto; }
+[data-theme="cards"] aside .nav-scroll { scrollbar-width: none; }
+[data-theme="cards"] aside .nav-scroll::-webkit-scrollbar { display: none; }
 [data-theme="cards"] .nav-scroll { padding-bottom: 8px; }
 [data-theme="cards"] .navlist { padding: 0 8px; }
 [data-theme="cards"] #threads-nav,
@@ -3094,8 +3095,8 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 }
 [data-theme="cards"] main > #chat-view > #scroll { padding: 10px 0 4px; }
 [data-theme="cards"] #messages { padding: 1px 2px 10px 2px; }
-@media (min-width: 721px) {
-  [data-theme="cards"] #app.with-panel #messages { padding-right: 26px; }
+@media (min-width: 1101px) {
+  [data-theme="cards"] #app.with-thread-panel #messages { padding-right: 26px; }
 }
 [data-theme="cards"] #messages > .older { margin: 2px 0 8px; padding: 0; }
 [data-theme="cards"] #messages > .day {
@@ -3116,13 +3117,16 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme="cards"] #messages > .msg > .avatar { width: var(--av); height: var(--av); }
 [data-theme="cards"] #messages > .msg + .msg { margin-top: 9px; }
 [data-theme="cards"] #messages > .msg:hover { background: var(--card); border-color: color-mix(in srgb, var(--line) 55%, var(--ink)); }
-[data-theme="cards"] #messages > .msg:has(+ .msg:not(.first)) {
+[data-theme="cards"] #messages > .msg:not(.open-thread):has(+ .msg:not(.first):not(.open-thread)) {
   border-bottom: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0; padding-bottom: 6px; box-shadow: none;
 }
-[data-theme="cards"] #messages > .msg:not(.first) {
+[data-theme="cards"] #messages > .msg:not(.first):not(.open-thread) {
   margin-top: 0; border-top: 0; border-top-left-radius: 0; border-top-right-radius: 0; padding-top: 4px;
 }
-[data-theme="cards"] #messages > .msg:not(.first):hover { background: var(--hover); border-color: var(--line); }
+[data-theme="cards"] #messages > .msg.open-thread + .msg:not(.first) {
+  margin-top: 9px; border-top: 1px solid var(--line); border-top-left-radius: var(--r); border-top-right-radius: var(--r); padding-top: 13px;
+}
+[data-theme="cards"] #messages > .msg:not(.first):not(.open-thread):hover { background: var(--hover); border-color: var(--line); }
 [data-theme="cards"] #messages > .msg .replies {
   display: flex; align-items: center; gap: 8px; height: 36px; max-width: none;
   margin: 13px calc(var(--pr) * -1) calc(var(--pb) * -1) calc((var(--pl) + var(--av) + var(--gap)) * -1);
@@ -3167,8 +3171,8 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme="cards"] #messages > .msg.open-thread:has(.replies)::before { top: calc(100% + 3px); }
 [data-theme="cards"] #messages > .msg.open-thread:has(.replies)::after { top: calc(100% + 7px); }
 [data-theme="cards"] #messages > .msg.open-thread .reply-summary-widget { border-radius: 0 0 calc(var(--r) - 2px) calc(var(--r) - 2px); }
-@media (min-width: 721px) {
-  [data-theme="cards"] #app.with-panel #messages > .msg.open-thread > .content::after {
+@media (min-width: 1101px) {
+  [data-theme="cards"] #app.with-thread-panel #messages > .msg.open-thread > .content::after {
     content: "\203A";
     position: absolute;
     left: calc(100% + 6px);
@@ -7026,7 +7030,7 @@ function messageHTML(m, first, { inThread = false, rootId = null, showChannel = 
   if (m.attachments.length) h += `<div class="files">` + m.attachments.map((a, i) => `<button class="fchip" data-att="${esc(a)}" data-msg="${m.id}" data-idx="${i}">` +
     `<span class="fprev">file</span><span class="fcopy"><span class="fname">loading…</span><span class="fmeta">&nbsp;</span></span></button>`).join("") + `</div>`;
   h += reactionsHTML(m);
-  if (!inThread && ((m.replies && m.replies.count) || (state.view === "threads" && !m.thread_id))) {
+  if (!inThread && ((m.replies && m.replies.count) || m.has_thread_summary || (state.view === "threads" && !m.thread_id))) {
     const r = m.replies || { count: 0, participants: [], last_at: m.created_at };
     const mine = state.view === "threads" ? (m.pinned_unread || 0) : (r.for_me_unread || 0);   // mentions or replies for me in this thread that I have not opened yet
     h += `<section class="reply-summary-widget" data-inline-summary="${m.id}" aria-label="Replies and summary"><div class="reply-summary-header"><button class="replies${mine ? " for-me" : ""}" data-thread="${m.id}"><span class="faces">${r.participants.slice(0, 4).map((p) => avatar(p, "xs", false)).join("")}</span>` +
@@ -9601,7 +9605,13 @@ function preserveFeedPosition(change) {
   if (active) { if (bottom) setScrollTopAuto(sc, sc.scrollHeight); else restore(); }
 }
 function openPanel(kind, title, sub) {
-  preserveFeedPosition(() => { $("panel").classList.remove("hidden"); $("app").classList.add("with-panel"); markScrollingCode(document); }); fitViewer();
+  preserveFeedPosition(() => {
+    $("panel").classList.remove("hidden");
+    $("app").classList.add("with-panel");
+    $("app").classList.toggle("with-thread-panel", kind === "thread");
+    if (kind !== "thread") document.querySelectorAll("#messages .msg.open-thread").forEach((el) => el.classList.remove("open-thread"));
+    markScrollingCode(document);
+  }); fitViewer();
   $("panel-title").innerHTML = title; $("panel-sub").textContent = sub || "";
   $("panel-composer").classList.toggle("hidden", kind !== "thread");
   $("panel-subscribe").classList.toggle("hidden", kind !== "thread");
@@ -9614,7 +9624,7 @@ function closePanel() {
   clearTimeout(summaryTimer);
   $("ch-doc").classList.remove("on"); $("ch-pins").classList.remove("on");
   state.panel = null; state.thread = [];
-  preserveFeedPosition(() => { $("panel").classList.add("hidden"); $("app").classList.remove("with-panel"); markScrollingCode(document); }); fitViewer();
+  preserveFeedPosition(() => { $("panel").classList.add("hidden"); $("app").classList.remove("with-panel", "with-thread-panel"); markScrollingCode(document); }); fitViewer();
   if (state.current && state.view === "chat") renderFeed(false);
   if (state.view === "threads") { if (state.poll) state.poll.abort(); channelNavigation++; state.current = null; renderPinnedThreads(); }
 }
@@ -9954,23 +9964,22 @@ function summaryButtonHTML(key, displayKey = key) {
 }
 function sharedSummaryHTML(key, currentIds = null, requestKey = key) {
   const panel = state.panel, items = summaryItems(key), attempt = items[0], ready = items.find((s) => s.status === "ready");
-  const block = key !== "thread", open = !block || !!panel.blockSummaryOpen?.has(key);
+  const open = !!panel.blockSummaryOpen?.has(key);
   const error = panel.summaryErrors?.get(requestKey) || panel.summaryErrors?.get(key), pending = summaryPending(key);
-  if ((!attempt && !error) || (block && ready && !open && !pending)) return "";
-  const title = block ? "Block summary" : "Thread summary";
+  if ((!attempt && !error) || (ready && !open && !pending)) return "";
+  const title = "Block summary";
   let content = "", meta = "";
-  if (ready && open && (block || !panel.hiddenSummaries?.has(key))) {
+  if (ready && open) {
     const covered = new Set(ready.source_ids), missing = currentIds ? currentIds.filter((id) => !covered.has(id)).length : ready.newer_count;
     content = `<div class="body">${renderDocBody(ready.body)}</div>`;
-    meta = `${ready.source_ids.length} messages covered${missing ? block ? ` · ${missing} not covered` : ` · ${missing} newer` : ""} · by ${esc(nameOf(ready.agent))}${ready.model ? " · " + esc(ready.model) : ""} · requested by ${esc(nameOf(ready.requested_by))}`;
+    meta = `${ready.source_ids.length} messages covered${missing ? ` · ${missing} not covered` : ""} · by ${esc(nameOf(ready.agent))}${ready.model ? " · " + esc(ready.model) : ""} · requested by ${esc(nameOf(ready.requested_by))}`;
   }
   const labels = { pending: `Waiting for ${attempt ? nameOf(attempt.agent) : "agent"}…`, failed: attempt?.error || "Agent could not summarize. Try again.",
     expired: "The agent did not return a result in time. Try again.", cancelled: "Request cancelled.", invalidated: "Source changed. Summarize again." };
   const notice = error?.message || (pending ? labels.pending : attempt && attempt.status !== "ready" ? labels[attempt.status] : "");
   const cancel = pending?.requested_by?.id === state.me.id ? `<button type="button" class="linkish" data-summary-cancel="${pending.id}">Cancel</button>` : "";
-  const hide = ready && !block ? `<button type="button" class="linkish" data-summary-hide="${key}">${panel.hiddenSummaries?.has(key) ? "Show summary" : "Hide summary"}</button>` : "";
-  const refresh = ready && block && open && state.me.identity_type === "user" && can("post") ? `<button type="button" class="btn ghost small" data-summary-action="${requestKey}"${pending || panel.summaryBusy ? " disabled" : ""}>Refresh</button>` : "";
-  return `<section class="shared-summary" data-summary-card="${key}" aria-label="${title}"><div class="shared-summary-head"><b>${title}</b>${hide}${refresh}</div>${content}
+  const refresh = ready && open && state.me.identity_type === "user" && can("post") ? `<button type="button" class="btn ghost small" data-summary-action="${requestKey}"${pending || panel.summaryBusy ? " disabled" : ""}>Refresh</button>` : "";
+  return `<section class="shared-summary" data-summary-card="${key}" aria-label="${title}"><div class="shared-summary-head"><b>${title}</b>${refresh}</div>${content}
     ${notice ? `<p class="small" role="status">${esc(notice)} ${cancel}${error?.settings ? ' <button class="linkish" data-summary-config>Personal settings</button>' : ""}</p>` : ""}
     ${meta ? `<div class="small">${meta}</div>` : ""}</section>`;
 }
@@ -10002,20 +10011,17 @@ async function requestThreadSummary(key) {
   const panel = state.panel, user = state.me.id;
   if (panel?.type !== "thread" || panel.summaryBusy) return;
   panel.summaryErrors ||= new Map();
-  if (key !== "thread") { panel.blockSummaryOpen ||= new Set(); panel.blockSummaryOpen.add(key); }
+  panel.blockSummaryOpen ||= new Set(); panel.blockSummaryOpen.add(key);
   if (!state.me.prefs?.summary_agent_id) {
     panel.summaryErrors.set(key, { message: "Choose a summarizer in Personal settings first.", settings: true });
     renderThread(false, true);
     $("panel-scroll").querySelector(`[data-summary-card="${CSS.escape(key)}"]`)?.scrollIntoView({ block: "nearest" }); return;
   }
-  let ids = null;
-  if (key !== "thread") {
-    const run = threadReplyGroups().find((r) => foldableAgentRun(r) && `block:${r[0].id}` === key);
-    if (!run) return;
-    ids = run.slice(0, -1).map((m) => m.id);
-  }
+  const run = threadReplyGroups().find((r) => foldableAgentRun(r) && `block:${r[0].id}` === key);
+  if (!run) return;
+  const ids = run.slice(0, -1).map((m) => m.id);
   panel.summaryBusy = true; panel.summaryErrors.delete(key); panel.summaryRead = (panel.summaryRead || 0) + 1;
-  const body = { scope: ids ? "block" : "thread", ...(ids ? { message_ids: ids } : {}),
+  const body = { scope: "block", message_ids: ids,
     refresh: summaryItems(key).some((s) => s.status === "ready") };
   panel.summaryKeys ||= new Map();
   const fingerprint = JSON.stringify(body), previous = panel.summaryKeys.get(key);
@@ -10028,7 +10034,6 @@ async function requestThreadSummary(key) {
     if (state.panel !== panel || state.me.id !== user) return;
     panel.summaryKeys.delete(key);
     panel.summaries = [item, ...(panel.summaries || []).filter((s) => s.id !== item.id)];
-    panel.hiddenSummaries?.delete(key);
   } catch (e) {
     if (state.panel === panel && state.me.id === user) panel.summaryErrors.set(key, {
       message: e.message, settings: ["summary_agent_unset", "summary_agent_unavailable"].includes(e.code) });
@@ -10052,12 +10057,6 @@ function bindSummaryControls() {
     renderThread(false, true);
   });
   box.querySelectorAll("[data-summary-config]").forEach((b) => b.onclick = () => openSettings("personal"));
-  box.querySelectorAll("[data-summary-hide]").forEach((b) => b.onclick = () => {
-    panel.hiddenSummaries ||= new Set();
-    const key = b.dataset.summaryHide;
-    if (panel.hiddenSummaries.has(key)) panel.hiddenSummaries.delete(key); else panel.hiddenSummaries.add(key);
-    renderThread(false, true);
-  });
   box.querySelectorAll("[data-summary-cancel]").forEach((b) => b.onclick = async () => {
     const key = b.closest("[data-summary-card]").dataset.summaryCard;
     b.disabled = true;
