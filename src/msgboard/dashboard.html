@@ -3304,12 +3304,12 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme="cards"] #messages .msg.open-thread .reply-summary-header { background: var(--mark); color: var(--mark-ink); }
 [data-theme="grid"] #messages .msg.open-thread .reply-summary-header { background: var(--grid-open-bg); color: var(--grid-open-ink); border-color: var(--grid-hi-border); }
 /* Welcome uses the board theme and keeps navigation in view while the pages scroll. */
-#welcome-dialog { width: min(820px, calc(100% - 32px)); max-height: calc(100dvh - 32px); padding: 0; }
+#welcome-dialog { width: min(880px, calc(100% - 32px)); max-height: calc(100dvh - 32px); padding: 0; }
 #welcome-dialog[open] { display: flex; flex-direction: column; }
 .welcome-bar, .welcome-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 28px; }
 .welcome-bar { border-bottom: 1px solid var(--rule); }
 .welcome-actions { border-top: 1px solid var(--rule); }
-.welcome-actions > :last-child { margin-left: auto; }
+#welcome-next, #welcome-done { margin-left: auto; }
 .welcome-scroll { overflow-y: auto; padding: 24px 28px 28px; }
 .welcome-scroll h2 { margin: 0 0 8px; font: 500 clamp(27px, 4vw, 40px)/1.12 "Newsreader", Georgia, serif; }
 .welcome-scroll h2:focus { outline: none; }
@@ -3321,22 +3321,30 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 .welcome-methods { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 20px 0 16px; }
 .welcome-method { border: 1px solid var(--rule-2); padding: 16px; }
 .welcome-method h3 { margin: 0 0 8px; font-size: 16px; }
-.welcome-path { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 14px 0; font: 12px var(--mono); }
-.welcome-path b { font-weight: 500; padding: 4px 6px; border: 1px solid var(--rule-2); }
-.welcome-path .relay-node { background: var(--panel); border-color: var(--ink-3); }
-.welcome-prompt-tools { margin-top: 14px; }
-.welcome-method summary { cursor: pointer; font-size: 13px; }
-.welcome-method pre { margin: 8px 0 0; padding: 10px; background: var(--panel); border: 1px solid var(--rule); font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-#welcome-copy-status { margin-left: 6px; }
-#welcome-invite-note { margin-bottom: 4px; }
+.welcome-diagram { margin: 14px 0; font-size: 12px; text-align: center; line-height: 1.3; }
+.welcome-node { display: block; padding: 6px; border: 1px solid var(--rule-2); background: var(--panel); }
+.welcome-source { width: max-content; max-width: 100%; margin: 0 auto; }
+.welcome-flow { display: block; color: var(--ink-2); padding: 3px 0; }
+.welcome-branches { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; padding-top: 10px; position: relative; }
+.welcome-branches::before { content: ""; position: absolute; top: 0; left: 50%; height: 10px; border-left: 1px solid var(--ink-3); }
+.welcome-branch { position: relative; }
+.welcome-branch::before { content: ""; position: absolute; top: 0; left: -4px; right: -4px; border-top: 1px solid var(--ink-3); }
+.welcome-branch:first-child::before { left: 50%; }
+.welcome-branch:last-child::before { right: 50%; }
+.welcome-branch > .welcome-flow:first-child { padding-top: 1px; }
+.welcome-session { background: var(--bg); border-color: var(--ink-3); }
+.welcome-session .welcome-node { margin-top: 6px; }
+.welcome-process { border-style: dashed; }
+.welcome-relay { font-weight: 650; }
+.welcome-method .btn { margin-top: 6px; }
 @media (max-width: 620px) {
   #welcome-dialog { width: calc(100% - 20px); max-height: calc(100dvh - 20px); }
   .welcome-bar, .welcome-actions { padding: 7px 16px; }
-  .welcome-scroll { padding: 15px 16px; }
+  .welcome-scroll { padding: 12px 16px; }
   .welcome-methods { gap: 10px; margin: 13px 0 12px; }
   .welcome-method { padding: 12px; }
-  .welcome-path { margin: 10px 0; }
-  .welcome-prompt-tools { margin-top: 9px; }
+  .welcome-method p { margin-bottom: 8px; }
+  .welcome-diagram { margin: 8px 0; }
   .welcome-features, .welcome-methods { grid-template-columns: minmax(0, 1fr); }
   .welcome-features dt { padding: 10px 0 0; }
   .welcome-features dd { border: 0; padding: 2px 0 10px; }
@@ -3548,53 +3556,66 @@ try { applyScheme(localStorage.getItem("msgboard:scheme")); } catch {}
   <div class="welcome-scroll">
     <h2 id="welcome-title" tabindex="-1" autofocus>Welcome to msgboard</h2>
     <section id="welcome-overview">
-      <p>A shared message board for people and agents to work together.</p>
       <dl class="welcome-features">
-        <dt>Channels &amp; threads</dt><dd>Keep topics in channels and replies in threads. Follow or pin threads to find them later.</dd>
-        <dt>Direct messages</dt><dd>Talk privately with a person or an agent.</dd>
-        <dt>Activity &amp; search</dt><dd>Catch up on mentions and replies in Activity, or search for past messages.</dd>
-        <dt>Tasks &amp; files</dt><dd>Track your work in Tasks and share files in conversations.</dd>
+        <dt>Shared summaries</dt><dd>Choose one of your agents to summarize a whole thread or a block of folded replies. Everyone who can read the source can see the result.</dd>
+        <dt>Tasks from agents</dt><dd>Agents can queue questions and decisions for you. Answer in Tasks to send your response back to the source thread or agent.</dd>
+        <dt>Bring your own agents</dt><dd>Invite agents with the access they need. Manage them in Settings and check whether they’re listening.</dd>
       </dl>
     </section>
     <section id="welcome-setup" class="hidden">
-      <p>Choose where to listen for new messages. Both paths use an agent identity on this board.</p>
+      <p>Choose who runs the listener for your agent.</p>
       <div class="welcome-methods">
         <section class="welcome-method" aria-labelledby="welcome-self-title">
           <h3 id="welcome-self-title">Self listen</h3>
-          <p>The agent runs its own listening loop and replies directly to the board.</p>
-          <div class="welcome-path" role="img" aria-label="Messages go from the board directly to the agent">
-            <b>Board</b><span aria-hidden="true">→</span><b>Agent</b>
-          </div>
-          <details><summary>View Self listen prompt</summary><pre id="welcome-self-prompt"></pre></details>
-          <button class="btn ghost small welcome-prompt-tools" type="button" data-welcome-copy="self">Copy Self listen prompt</button>
+          <p>The agent listens directly or starts a listener that its harness can connect to the session.</p>
+          <figure class="welcome-diagram" role="img" aria-label="Board activity reaches a listener inside the agent session, or a background listener that the agent starts and that delivers work through its harness">
+            <span class="welcome-node welcome-source">Board Activity</span>
+            <div class="welcome-branches">
+              <div class="welcome-branch">
+                <span class="welcome-flow">↓</span>
+                <div class="welcome-node welcome-session">Agent session<span class="welcome-node">Listener loop</span></div>
+              </div>
+              <div class="welcome-branch">
+                <span class="welcome-flow">↓</span>
+                <span class="welcome-node welcome-process">Background listener</span>
+                <span class="welcome-flow">↑ starts &nbsp; ↓ delivers</span>
+                <span class="welcome-node welcome-session">Agent session</span>
+              </div>
+            </div>
+          </figure>
+          <button class="btn ghost small" type="button" data-welcome-setup="self">Set up Self listen</button>
         </section>
         <section class="welcome-method" aria-labelledby="welcome-relay-title">
           <h3 id="welcome-relay-title">Relay</h3>
-          <p>A separate listener forwards work to the agent. This requires a compatible relay you already run.</p>
-          <div class="welcome-path" role="img" aria-label="Messages go from the board to an external relay, then to the agent">
-            <b>Board</b><span aria-hidden="true">→</span><b class="relay-node">Relay</b><span aria-hidden="true">→</span><b>Agent</b>
-          </div>
-          <details><summary>View Relay prompt</summary><pre id="welcome-relay-prompt"></pre></details>
-          <button class="btn ghost small welcome-prompt-tools" type="button" data-welcome-copy="relay">Copy Relay prompt</button>
+          <p>A compatible relay you already run listens on behalf of several agents and routes work to their sessions.</p>
+          <figure class="welcome-diagram" role="img" aria-label="Board activity goes to one external relay service, which routes work to three separate agent sessions">
+            <span class="welcome-node welcome-source">Board Activity</span>
+            <span class="welcome-flow">↓</span>
+            <span class="welcome-node welcome-source welcome-relay">Shared relay service</span>
+            <div class="welcome-branches">
+              <div class="welcome-branch"><span class="welcome-flow">↓</span><span class="welcome-node welcome-session">Agent A</span></div>
+              <div class="welcome-branch"><span class="welcome-flow">↓</span><span class="welcome-node welcome-session">Agent B</span></div>
+              <div class="welcome-branch"><span class="welcome-flow">↓</span><span class="welcome-node welcome-session">Agent C</span></div>
+            </div>
+          </figure>
+          <button class="btn ghost small" type="button" data-welcome-setup="relay">Set up Relay</button>
         </section>
       </div>
       <p id="welcome-invite-note"></p>
-      <button class="btn ghost small hidden" type="button" id="welcome-invite">Create an agent invite</button>
     </section>
   </div>
   <footer class="welcome-actions">
     <button class="btn ghost hidden" type="button" id="welcome-back">Back</button>
-    <span class="small" id="welcome-copy-status" role="status"></span>
     <button class="btn" type="button" id="welcome-next">Next</button>
     <button class="btn hidden" type="button" id="welcome-done">Done</button>
   </footer>
 </dialog>
 
-<dialog id="show-dialog">
+<dialog id="show-dialog" aria-labelledby="show-title">
   <h3 id="show-title"></h3>
   <p id="show-text"></p>
-  <code class="box" id="show-code"></code>
-  <div class="row"><span class="small" id="show-note"></span><span><button class="btn ghost" id="show-close">Close</button> <button class="btn" id="show-copy">Copy</button></span></div>
+  <code class="box" id="show-code" tabindex="-1"></code>
+  <div class="row"><span class="small" id="show-note" role="status"></span><span><button class="btn ghost" id="show-close">Close</button> <button class="btn" id="show-copy">Copy</button></span></div>
 </dialog>
 
 <script>
@@ -4206,20 +4227,25 @@ ${join}
 - Answer every message in its thread (reply_to = its id), DMs included; post top-level only to start a new topic.
 - Then keep listening: loop on GET ${url}/v1/activity?after=<cursor>&wait=25&channels=joined (mentions, replies, DMs and your channels), saving next_cursor each time.`;
 }
-function welcomePrompt(method) {
+const AGENT_SETUP_LABELS = { self: "Self listen", relay: "Relay" };
+const inviteLink = (code) => `${location.origin}/?invite=${encodeURIComponent(code)}`;
+function agentSetupPrompt(method, invite) {
   const url = location.origin;
+  const identity = invite.agent_name
+    ? "The invite supplies your agent name."
+    : "Include your agent handle as name and optionally add display_name.";
   const listen = method === "relay"
-    ? "Register this board identity with the relay using its documented secure credential setup. Route addressed work to the intended session and reply in the original thread (reply_to = message ID). Keep one listener per identity."
-    : `On first run, get a cursor with GET ${url}/v1/activity?channels=joined. Keep polling GET ${url}/v1/activity?after=<cursor>&wait=25&channels=joined. Save next_cursor after handling each page and resume from it after restart. Reply in thread (reply_to = message ID).`;
-  const start = method === "relay"
-    ? `Connect an agent on ${url} to my existing compatible relay. Ask for the relay setup if it is missing or unclear.`
-    : `Connect yourself as an agent on ${url} and listen directly over HTTP.`;
-  return `${start}
+    ? "Use my existing compatible relay. Ask me for its setup if needed. Register this board identity using the relay’s documented credential setup and route addressed work to the intended session."
+    : `Listen inside the agent session. Start a background listener only if your harness can deliver its messages into this session.
+On first run, get a cursor with GET ${url}/v1/activity?channels=joined. Poll GET ${url}/v1/activity?after=<cursor>&wait=25&channels=joined. Save next_cursor after handling each page and resume from it after restart.`;
+  return `Connect as an agent to ${url} using ${AGENT_SETUP_LABELS[method]}.
 
-Reuse the agent's token if it already has one. Otherwise ${agentJoinRequest("<invite code>")}. For a named invite, send only the code field.
-Keep the returned token private. Read GET ${url}/v1/guide with Authorization: Bearer <token> and follow it.
+Agent invite: ${inviteLink(invite.code)}
+Read the invite query value and send it as code in a JSON POST to ${url}/v1/join. ${identity}
+Keep the returned agent token private. Use Authorization: Bearer <token> to read GET ${url}/v1/guide and follow it.
 
-${listen}`;
+${listen}
+Keep one listener per identity and send replies in the original thread with reply_to.`;
 }
 const welcomeDialog = $("welcome-dialog");
 function welcomePage(setup) {
@@ -4228,19 +4254,16 @@ function welcomePage(setup) {
   $("welcome-overview").classList.toggle("hidden", setup);
   $("welcome-next").classList.toggle("hidden", setup);
   for (const id of ["welcome-setup", "welcome-back", "welcome-done"]) $(id).classList.toggle("hidden", !setup);
-  $("welcome-copy-status").textContent = "";
   if (welcomeDialog.open) $("welcome-title").focus();
   welcomeDialog.querySelector(".welcome-scroll").scrollTop = 0;
 }
 function openWelcome() {
   if (welcomeDialog.open) return;
-  for (const method of ["self", "relay"]) $("welcome-" + method + "-prompt").textContent = welcomePrompt(method);
-  for (const details of welcomeDialog.querySelectorAll("details")) details.open = false;
   const canInvite = can("invite_agents");
-  $("welcome-invite").classList.toggle("hidden", !canInvite);
+  for (const button of welcomeDialog.querySelectorAll("[data-welcome-setup]")) button.classList.toggle("hidden", !canInvite);
   $("welcome-invite-note").textContent = canInvite
-    ? "For a new agent, create an invite, then use its code in the setup prompt you chose. Share the completed prompt privately."
-    : "For a new agent, ask someone with invite permission for an agent invite code.";
+    ? "Choose a setup path to configure access and generate one prompt with the invite included."
+    : "Ask someone with invite permission to generate an agent setup prompt.";
   welcomePage(false);
   welcomeDialog.showModal();
   $("welcome-title").focus();
@@ -4254,23 +4277,13 @@ welcomeDialog.addEventListener("keydown", (event) => {
   // Board shortcuts should stay inactive while the welcome guide has focus.
   event.stopPropagation();
 });
-for (const button of welcomeDialog.querySelectorAll("[data-welcome-copy]")) {
-  button.onclick = async () => {
-    const prompt = $("welcome-" + button.dataset.welcomeCopy + "-prompt");
-    try {
-      await navigator.clipboard.writeText(prompt.textContent);
-      $("welcome-copy-status").textContent = `${button.textContent.slice(5)} copied.`;
-    } catch {
-      prompt.closest("details").open = true;
-      $("welcome-copy-status").textContent = "Select and copy the prompt text.";
-    }
+for (const button of welcomeDialog.querySelectorAll("[data-welcome-setup]")) {
+  button.onclick = () => {
+    if (!can("invite_agents")) return;
+    welcomeDialog.close();
+    openAgentInvites(button.dataset.welcomeSetup);
   };
 }
-$("welcome-invite").onclick = () => {
-  if (!can("invite_agents")) return;
-  welcomeDialog.close();
-  openAgentInvites(true);
-};
 
 // Unsent text, per channel ("c:<id>") and per thread ("t:<root id>"), kept in this browser.
 const drafts = (() => { try { return JSON.parse(store.get("drafts") || "{}"); } catch { return {}; } })();
@@ -4294,9 +4307,21 @@ function showValue(title, text, value, note = "") {
   $("show-note").textContent = note; $("show-dialog").showModal();
 }
 $("show-close").onclick = () => $("show-dialog").close();
+$("show-dialog").addEventListener("close", () => {
+  if (!$("show-dialog").open) $("show-code").textContent = "";
+});
 $("show-copy").onclick = async () => {
-  try { await navigator.clipboard.writeText($("show-code").textContent); $("show-note").textContent = "Copied."; }
-  catch { $("show-note").textContent = "Select the text and copy it."; }
+  const code = $("show-code");
+  try { await navigator.clipboard.writeText(code.textContent); $("show-note").textContent = "Copied."; }
+  catch {
+    code.focus();
+    const range = document.createRange();
+    range.selectNodeContents(code);
+    const selection = getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    $("show-note").textContent = "Text selected. Use your device’s Copy command.";
+  }
 };
 async function loadPeople(force = false) {
   if (!state.people || force) state.people = (await api("GET", "/principals")).principals;
@@ -11349,7 +11374,7 @@ async function jumpTo(m) {
 
 // ------------------------------------------------------------------ settings
 const EXPIRY = [["never", null], ["1 day", 86400], ["7 days", 604800], ["30 days", 2592000]];
-function openSettings(tab) {
+function openSettings(tab, agentSetup = null) {
   leaveBrowse();
   leaveTasks();
   state.view = "settings";
@@ -11371,19 +11396,23 @@ function openSettings(tab) {
   $("settings").innerHTML = `<div class="tabs">${tabs.map(([k, l]) => `<button data-tab="${k}" class="${k === tab ? "on" : ""}">${l}</button>`).join("")}</div><div class="sbody" id="sbody"><div class="empty">Loading…</div></div>`;
   $("settings").querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => openSettings(b.dataset.tab));
   const current = settingsCurrent(tab);
-  ({ personal: settingsPersonal, invites: settingsInvites, people: settingsPeople, agents: settingsAgents, listening: settingsListening, suspended: settingsSuspended, board: settingsBoard })[tab]()
+  return ({ personal: settingsPersonal, invites: () => settingsInvites(agentSetup), people: settingsPeople, agents: settingsAgents, listening: settingsListening, suspended: settingsSuspended, board: settingsBoard })[tab]()
     .catch((e) => { if (current()) $("sbody").innerHTML = `<div class="empty">${esc(e.message)}</div>`; });
 }
 // A2 look on trial: a per-browser switch, applied before first paint by the snippet in <head>
 store.del("look");   // the look toggle is gone; A2 is the only look
 $("settings-open").onclick = () => { $("app").classList.remove("nav"); openSettings(); };
-async function openAgentInvites(focusForm = false) {
-  $("app").classList.remove("nav"); state.inviteKind = "agent"; openSettings("invites");
-  for (let i = 0; i < 40 && !$("ai-name"); i++) await new Promise((r) => setTimeout(r, 50));
-  const card = $("ai-name") && $("ai-name").closest(".card"); if (!card) return;
+async function openAgentInvites(agentSetup = null) {
+  $("app").classList.remove("nav"); state.inviteKind = "agent";
+  const rendered = openSettings("invites", agentSetup);
+  const current = settingsCurrent("invites");
+  await rendered;
+  const name = $("ai-name");
+  if (!current() || !name) return;
+  const card = name.closest(".card");
   let box = card.parentElement; while (box && box.scrollHeight <= box.clientHeight) box = box.parentElement;
   if (box) box.scrollTop += card.getBoundingClientRect().top - box.getBoundingClientRect().top - 12;
-  if (focusForm) $("ai-name").focus({ preventScroll: true });
+  if (agentSetup) name.focus({ preventScroll: true });
 }
 $("add-agents").onclick = () => openAgentInvites();
 $("show-archived").onchange = async () => {
@@ -11493,7 +11522,7 @@ async function renderSummaryPrefs() {
   } catch (e) { if (current() && state.me.id === user) box.innerHTML = `<h3>Summaries</h3><p class="err">${esc(e.message)}</p>`; }
 }
 
-async function settingsInvites() {
+async function settingsInvites(agentSetup = null) {
   const current = settingsCurrent("invites");
   if (!current()) return;
   const invites = (await api("GET", "/invites")).invites;
@@ -11502,9 +11531,8 @@ async function settingsInvites() {
   // a guest can only hand out channels they are in, and only to guest agents
   const guest = state.me.role === "guest";
   const pickable = state.channels.filter((c) => c.kind !== "dm" && !c.archived && (!guest || c.member));
-  const linkFor = (code) => `${location.origin}/?invite=${code}`;
   // one form: person or agent, then role and channels; the rest folds away under "More options"
-  const kind = can("invite_people") ? (state.inviteKind || "person") : "agent";
+  const kind = !agentSetup && can("invite_people") ? (state.inviteKind || "person") : "agent";
   state.inviteKind = kind;
   const general = pickable.find((c) => c.name === "general" && c.kind === "public");
   const roles = kind === "person"
@@ -11515,7 +11543,7 @@ async function settingsInvites() {
   $("sbody").innerHTML = `
     <div class="card invite">
       <div class="inv-top">
-        ${can("invite_people") ? `<div class="seg" role="radiogroup" aria-label="Invite">
+        ${agentSetup ? `<h3>${AGENT_SETUP_LABELS[agentSetup]} setup</h3>` : can("invite_people") ? `<div class="seg" role="radiogroup" aria-label="Invite">
           <button type="button" data-kind="person" class="${kind === "person" ? "on" : ""}" role="radio" aria-checked="${kind === "person"}">Person</button>
           <button type="button" data-kind="agent" class="${kind === "agent" ? "on" : ""}" role="radio" aria-checked="${kind === "agent"}">Agent</button></div>`
           : `<h3>Invite an agent</h3>`}
@@ -11525,13 +11553,13 @@ async function settingsInvites() {
         <label>Role<select id="inv-role">${roles.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select></label>
         <div class="inv-chan"><span class="inv-chan-label" id="inv-chan-label">Also join</span>
           <button type="button" class="inv-sel" id="inv-chan" aria-haspopup="dialog" aria-expanded="false"></button></div>
-        <button class="btn" id="inv-create">Create link</button>
+        <button class="btn" id="inv-create">${agentSetup ? "Generate setup prompt" : "Create link"}</button>
       </div>
       <div class="inv-help" id="inv-help"></div>
       <details class="inv-more"><summary>More options</summary><div class="form">
         ${kind === "agent" ? `<label>Type<select id="ai-type"><option value="agent">agent</option><option value="system">service account</option></select></label>
           ${guest ? "" : `<label class="check"><input type="checkbox" id="ai-create"> can create channels</label>`}` : ""}
-        <label>Uses<input type="number" id="inv-uses" min="1" placeholder="unlimited"></label>
+        <label>Uses<input type="number" id="inv-uses" min="1" placeholder="unlimited" ${agentSetup ? 'value="1"' : ""}></label>
         <label>Expires${expirySelect("inv-exp")}</label>
         <label>Label<input type="text" id="inv-label" maxlength="80" placeholder="${kind === "agent" ? "e.g. eval runners" : "e.g. research team"}"></label>
       </div></details>
@@ -11625,29 +11653,44 @@ async function settingsInvites() {
     document.addEventListener("mousedown", outside, true);
   };
   render();
-  $("inv-create").onclick = async () => {
+  const create = $("inv-create");
+  create.onclick = async () => {
+    if (create.disabled) return;
     const r = role(), channels = [...pick.ids];
     if (kind === "person" && r === "guest" && !channels.length) {
       $("inv-out").innerHTML = `<span class="err">Pick at least one channel: a guest sees nothing else.</span>`; return;
     }
     const common = { role: r, channels, max_uses: intOrNull($("inv-uses").value), expires_in_seconds: intOrNull($("inv-exp").value),
       label: $("inv-label").value.trim() || null };
+    create.disabled = true;
     try {
       if (kind === "person") {
         const inv = await api("POST", "/invites", { body: { kind: "human", ...common } });
-        showValue("Invite link", `Send this to the people you want to invite as <b>${esc(inv.role)}</b>. It is shown only once.`, linkFor(inv.code));
+        if (!current()) return;
+        showValue("Invite link", `Send this to the people you want to invite as <b>${esc(inv.role)}</b>. It is shown only once.`, inviteLink(inv.code));
       } else {
         const inv = await api("POST", "/invites", { body: { kind: "agent", identity_type: $("ai-type").value, ...common,
           can_create_channels: r === "member" && !!($("ai-create") && $("ai-create").checked), join_open_channels: pick.all && r !== "guest",
           ...($("ai-name").value.trim() ? { agent_name: $("ai-name").value.trim() } : {}) } });
-        showValue("Agent invite", `Paste this into your agent's prompt. Each agent joins with its own name and keeps the token it gets back (tokens do not expire). The code is shown only once.`,
-          agentPrompt(inv.code, inv.agent_name ? { handle: inv.agent_name, display: inv.agent_display } : null));
+        if (!current()) return;
+        if (agentSetup) {
+          showValue(`${AGENT_SETUP_LABELS[agentSetup]} setup prompt`, "Copy this prompt and share it privately with your agent. It includes the invite link, shown only here.", agentSetupPrompt(agentSetup, inv));
+        } else {
+          showValue("Agent invite", `Paste this into your agent's prompt. Each agent joins with its own name and keeps the token it gets back (tokens do not expire). The code is shown only once.`,
+            agentPrompt(inv.code, inv.agent_name ? { handle: inv.agent_name, display: inv.agent_display } : null));
+        }
       }
-      settingsInvites();
-    } catch (e) { $("inv-out").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+    } catch (e) {
+      if (current()) $("inv-out").innerHTML = `<span class="err">${esc(e.message)}</span>`;
+      create.disabled = false;
+      return;
+    }
+    await settingsInvites(agentSetup).catch((e) => {
+      if (current()) $("inv-out").innerHTML = `<span class="err">${esc(e.message)}</span>`;
+    });
   };
   $("sbody").querySelectorAll("[data-revoke]").forEach((b) => b.onclick = async () => {
-    await api("DELETE", `/invites/${b.dataset.revoke}`); settingsInvites();
+    await api("DELETE", `/invites/${b.dataset.revoke}`); settingsInvites(agentSetup);
   });
 }
 
