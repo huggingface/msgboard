@@ -312,6 +312,7 @@ def test_http_adapter_ack_race_shared_session_and_ambiguous_restart(env, tmp_pat
         _, other_token, _ = new_agent(env, "http-other", channel)
         posts = []
         ack_early = False
+        malformed_receipt = False
 
         async def boundary(request):
             if request.method == "GET":
@@ -327,6 +328,8 @@ def test_http_adapter_ack_race_shared_session_and_ambiguous_restart(env, tmp_pat
                 )
                 assert result.status_code == 200
                 return httpx.Response(200, json={"ok": True})
+            if malformed_receipt:
+                return httpx.Response(200, json=[])
             raise httpx.ReadTimeout("lost receipt", request=request)
 
         adapter = HTTPAdapter(
@@ -386,6 +389,28 @@ def test_http_adapter_ack_race_shared_session_and_ambiguous_restart(env, tmp_pat
             status = (await api.get("/v1/agents/" + other["id"], headers=admin)).json()
             assert status["delivered_total"] == status["handled_total"] == 1
             assert len(posts) == 2
+            env.op.post(channel, "@http-worker malformed receipt")
+            await relay.poll_once(aid)
+            ack_early = False
+            malformed_receipt = True
+            assert await relay.dispatch_once(aid)
+            unresolved = (
+                await api.get(
+                    f"/v1/agents/{aid}/deliveries?state=uncertain", headers=admin
+                )
+            ).json()["deliveries"]
+            assert len(unresolved) == 1
+            # A worker's explicit handling receipt resolves an ambiguous submit.
+            original = (await api.get("/v1/agents/" + aid, headers=admin)).json()
+            original["worker_token_file"] = str(
+                tmp_path / "relay" / "workers" / (aid + ".token")
+            )
+            handled = await api.post(
+                "/v1/deliveries/" + unresolved[0]["id"] + "/ack",
+                headers=await worker_for(original),
+                json={"status": "handled"},
+            )
+            assert handled.status_code == 200 and handled.json()["state"] == "handled"
 
     asyncio.run(check())
 

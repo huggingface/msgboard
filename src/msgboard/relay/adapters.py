@@ -39,7 +39,11 @@ class HTTPAdapter:
             try:
                 r = await client.get(target["status_url"])
                 r.raise_for_status()
-                if r.json().get("state") not in self.ready_states:
+                data = r.json()
+                if (
+                    not isinstance(data, dict)
+                    or data.get("state") not in self.ready_states
+                ):
                     return "busy", "session_busy"
             except (httpx.HTTPError, ValueError, TypeError):
                 return "busy", "session_status_unavailable"
@@ -76,9 +80,14 @@ class HTTPAdapter:
                     json={"text": text, "requestId": delivery["id"]},
                     headers={"Idempotency-Key": delivery["id"]},
                 )
-                if r.status_code == 409 and r.json().get("code") == "session_busy":
+                data = r.json()
+                if (
+                    r.status_code == 409
+                    and isinstance(data, dict)
+                    and data.get("code") == "session_busy"
+                ):
                     return "busy", "session_busy"
-                if r.is_success and r.json().get("ok") is True:
+                if r.is_success and isinstance(data, dict) and data.get("ok") is True:
                     return "accepted", None
             except (httpx.HTTPError, ValueError, TypeError):
                 pass
