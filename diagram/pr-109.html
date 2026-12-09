@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Msgboard PR #109 - Agent lists</title>
+<style>
+  /* ---------- fonts (files in ./fonts, copied from the skill's assets/fonts) ---------- */
+  /* Leroy-template lettering for every drawing label. */
+  @font-face { font-family: "Routed Gothic"; src: url("fonts/routed-gothic.ttf"); unicode-range: U+0000-0030, U+0032-FFFF; }
+  @font-face { font-family: "Routed Gothic Narrow"; src: url("fonts/routed-gothic-narrow.ttf"); unicode-range: U+0000-0030, U+0032-FFFF; }
+  /* Leroy's plain "1" reads as "I" (API V1, T1). Borrow a flagged one. Delete these two
+     rules for a strictly period look on pages without versions or subscripts. */
+  @font-face { font-family: "Routed Gothic"; src: local("Helvetica Neue"), local("HelveticaNeue"), local("Arial"); unicode-range: U+0031; }
+  @font-face { font-family: "Routed Gothic Narrow"; src: local("Helvetica Neue"), local("HelveticaNeue"), local("Arial"); unicode-range: U+0031; }
+  /* IBM Selectric Letter Gothic: crew checklists only. */
+  @font-face { font-family: "Letter Gothic"; src: url("fonts/LetterGothicCode-R.ttf"); font-weight: 400; }
+  @font-face { font-family: "Letter Gothic"; src: url("fonts/LetterGothicCode-B.ttf"); font-weight: 700; }
+
+  @page { size: A4; margin: 0; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #8a8a86; }
+  body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  @media print { html, body { background: none; } }
+
+  :root {
+    --ink: #000000;
+    --paper: #fbfaf5;   /* screen only; print is pure white (below) */
+    --type: "Iowan Old Style", "Iowan", Georgia, serif;
+    --leroy: "Routed Gothic Narrow", "Routed Gothic", sans-serif;
+    --selectric: "Letter Gothic", "Courier", monospace;
+  }
+  /* Must come after :root. A printed off-white tint is halftoned into dots. */
+  @media print { :root { --paper: #ffffff; } }
+
+  .page {
+    position: relative;
+    width: 210mm;
+    height: 297mm;
+    margin: 0 auto;
+    padding: 9mm 15mm 0 16mm;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--type);
+    font-size: 8pt;
+    line-height: 1.33;
+    letter-spacing: 0.055em;   /* the Selectric typewriter spacing */
+    overflow: hidden;
+  }
+
+  /* ---------- running head / foot ---------- */
+  .head { text-align: center; line-height: 1.25; }
+  .head .doc { font-weight: 700; font-size: 8.6pt; letter-spacing: 0.06em; }
+  .head .title { font-weight: 700; font-size: 8.6pt; letter-spacing: 0.08em; }
+  .head .part { margin-top: 2.2mm; font-size: 8.2pt; letter-spacing: 0.1em; }
+  .rule { height: 0; border-top: 1.5pt solid var(--ink); margin: 1.4mm -2mm 0; }
+
+  .foot { position: absolute; left: 16mm; right: 15mm; bottom: 8mm; }
+  .foot .rule { margin: 0 -2mm 1.6mm; }
+  .foot .sub { text-align: center; letter-spacing: 0.1em; font-size: 8.2pt; }
+  .foot .line { display: flex; align-items: baseline; justify-content: space-between; margin-top: 2.2mm; font-size: 8.2pt; }
+  .foot .fill { display: inline-block; border-bottom: 0.6pt solid var(--ink); text-align: center; padding: 0 1mm; font-size: 8.8pt; letter-spacing: 0.03em; }
+
+  /* ---------- section opener ---------- */
+  .opener { text-align: center; letter-spacing: 0.12em; margin: 3.4mm 0 2mm; line-height: 1.6; }
+
+  /* ---------- numbered paragraphs ---------- */
+  .para { display: grid; grid-template-columns: 19mm 1fr; position: relative; }
+  .para .num { letter-spacing: 0.08em; }
+  .para h2, .para h3 { margin: 0 0 0.8mm; font: inherit; font-weight: 400; letter-spacing: 0.08em; }
+  .para h3 { text-decoration: underline; text-underline-offset: 1.6pt; text-decoration-thickness: 0.5pt; letter-spacing: 0.06em; }
+  .para p { margin: 0 0 1mm; text-indent: 9mm; text-align: left; }
+  .para p.flush { text-indent: 0; }
+  .changebar { position: absolute; left: -9mm; width: 1.3mm; background: var(--ink); }
+  .nowrap { white-space: nowrap; }
+
+  /* ---------- figures ---------- */
+  figure { margin: 1.6mm 0 0; }
+  figure svg { display: block; width: 100%; height: auto; }
+  figcaption { text-align: center; margin-top: 0.6mm; letter-spacing: 0.07em; }
+  figcaption .n { margin-right: 3mm; }
+
+  /* SVG units are millimetres on paper: a figure 180 units wide fills the 179 mm column. */
+  svg text { font-family: var(--leroy); fill: var(--ink); letter-spacing: 0.04px; }
+  svg .o    { fill: none; stroke: var(--ink); stroke-width: 0.42; stroke-linejoin: round; stroke-linecap: round; } /* object line */
+  svg .of   { fill: var(--paper); stroke: var(--ink); stroke-width: 0.42; stroke-linejoin: round; }               /* object, opaque */
+  svg .t    { fill: none; stroke: var(--ink); stroke-width: 0.17; stroke-linecap: round; }                        /* thin detail */
+  svg .hid  { fill: none; stroke: var(--ink); stroke-width: 0.22; stroke-dasharray: 1.3 0.7; }                     /* hidden */
+  svg .cl   { fill: none; stroke: var(--ink); stroke-width: 0.16; stroke-dasharray: 5 0.8 0.9 0.8; }               /* centerline */
+  svg .cut  { fill: none; stroke: var(--ink); stroke-width: 0.5; stroke-dasharray: 5 1 1 1; }                      /* section cut */
+  svg .ld   { fill: none; stroke: var(--ink); stroke-width: 0.16; marker-end: url(#nh-leader); }                   /* leader */
+  svg .dim  { fill: none; stroke: var(--ink); stroke-width: 0.16; marker-start: url(#nh-dim); }                    /* dimension half */
+  svg .w    { fill: none; stroke: var(--ink); stroke-width: 0.3; stroke-linejoin: round; }                         /* wire */
+  svg .wa   { fill: none; stroke: var(--ink); stroke-width: 0.3; stroke-linejoin: round; marker-end: url(#nh-arrow); } /* wire with arrow */
+  svg .box  { fill: var(--paper); stroke: var(--ink); stroke-width: 0.45; }
+  svg .panel{ fill: none; stroke: var(--ink); stroke-width: 0.3; stroke-dasharray: 2 1; }
+  svg .ev   { fill: none; stroke: var(--ink); stroke-width: 0.18; stroke-dasharray: 1 0.7; }                       /* timeline event */
+  svg .vid  { fill: url(#nh-hatch); stroke: var(--ink); stroke-width: 0.35; }                                      /* hatched bar */
+  svg .aud  { fill: var(--paper); stroke: var(--ink); stroke-width: 0.35; }                                        /* plain bar */
+  svg .gap  { fill: var(--paper); stroke: var(--ink); stroke-width: 0.35; stroke-dasharray: 0.6 0.5; }             /* dotted bar */
+  svg .grain{ fill: url(#nh-dots); stroke: var(--ink); stroke-width: 0.35; }                                       /* granular, powder, fill */
+  svg .dot  { fill: var(--ink); }
+  svg .lbl   { font-size: 2.35px; }                                         /* callouts, box titles */
+  svg .lbl-s { font-size: 2.05px; }                                         /* secondary lines, wire names */
+  svg .lbl-b { font-size: 2.5px; font-family: "Routed Gothic", sans-serif; } /* view titles, big letters */
+  svg .code  { font-size: 2.4px; font-family: "Routed Gothic", sans-serif; } /* figure code, bottom right */
+
+  /* ---------- lower band: data table + notice + checklist ---------- */
+  .lower { display: grid; grid-template-columns: 1fr 64mm; column-gap: 6mm; margin-top: 2.8mm; }
+  .tcap { text-align: center; letter-spacing: 0.07em; margin: 0 0 0.8mm; }
+  table { width: 100%; border-collapse: collapse; font-size: 7.3pt; line-height: 1.2; }
+  th, td { border: 0.6pt solid var(--ink); padding: 0.35mm 1.6mm; text-align: left; vertical-align: top; font-weight: 400; }
+  thead th { text-align: center; letter-spacing: 0.1em; padding: 0.5mm 1.6mm; }
+  td.v { white-space: nowrap; }
+
+  .notice { text-align: left; margin-bottom: 1.8mm; }
+  .notice .tag { display: block; text-align: center; letter-spacing: 0.18em; font-weight: 700; text-decoration: underline; text-underline-offset: 1.6pt; text-decoration-thickness: 0.6pt; margin-bottom: 0.8mm; }
+  .notice p { margin: 0; font-size: 7.4pt; line-height: 1.28; }
+
+  .card { border: 0.8pt solid var(--ink); font-family: var(--selectric); font-size: 7.1pt; line-height: 1.3; letter-spacing: 0; }
+  .card .bar { background: var(--ink); color: var(--paper); font-weight: 700; padding: 0.5mm 1.8mm; display: flex; justify-content: space-between; }
+  .card ol { list-style: none; margin: 0; padding: 0.8mm 1.8mm 1mm; }
+  .card li { display: grid; grid-template-columns: 3.2mm 1fr; white-space: pre; }
+
+  /* black thumb tab, bleeds off the trim edge */
+  .tab { position: absolute; right: 0; top: 112mm; width: 8.5mm; height: 17mm; background: var(--ink); color: var(--paper);
+    font-family: "Routed Gothic", sans-serif; font-size: 8pt; letter-spacing: 0.08em; display: flex; align-items: center; justify-content: center; }
+
+  html, body { background: #fff; }
+  :root { --paper: #fff; }
+  .head { margin-bottom: 7mm; }
+  figure { margin-top: 3.2mm; }
+  .lower { margin-top: 5mm; }
+  .head .type { background: #000; color: #fff; padding: 0.5mm 1.5mm; margin-left: 2mm; }
+  .head .title { margin-top: 2.2mm; }
+  .foot .sub { font-size: 7.4pt; letter-spacing: .04em; }
+  svg .existing { fill: #fff; stroke: #000; stroke-width: .25; }
+  svg .changed { fill: #fff; stroke: #000; stroke-width: .5; }
+  svg .hidden-box { fill: #fff; stroke: #000; stroke-width: .4; stroke-dasharray: .5 .5; }
+  svg .flow { stroke-width: .23; }
+  svg .flow-mod { stroke-width: .5; }
+  svg .flow-event { stroke-width: .23; stroke-dasharray: 1.3 .7; }
+  svg .tag-bg { fill: #000; }
+  svg .tag-text { fill: #fff; font-size: 2.05px; }
+  .card li { white-space: normal; }
+</style>
+</head>
+<body>
+
+<!-- Shared drawing defs: every figure on the page uses these ids. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <marker id="nh-leader" viewBox="0 0 6 4" refX="5.6" refY="2" markerWidth="2.1" markerHeight="1.05" markerUnits="userSpaceOnUse" orient="auto" preserveAspectRatio="none"><path d="M0,0 L6,2 L0,4 Z" fill="#000"/></marker>
+    <marker id="nh-arrow" viewBox="0 0 6 4" refX="5.6" refY="2" markerWidth="2.4" markerHeight="1.3" markerUnits="userSpaceOnUse" orient="auto" preserveAspectRatio="none"><path d="M0,0 L6,2 L0,4 Z" fill="#000"/></marker>
+    <marker id="nh-dim" viewBox="0 0 6 4" refX="0" refY="2" markerWidth="2.2" markerHeight="0.95" markerUnits="userSpaceOnUse" orient="auto" preserveAspectRatio="none"><path d="M6,0 L0,2 L6,4 Z" fill="#000"/></marker>
+    <pattern id="nh-hatch" width="1.1" height="1.1" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="1.1" stroke="#000" stroke-width="0.2"/></pattern>
+    <pattern id="nh-bp" width="1.4" height="1.4" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><rect width="0.7" height="1.4" fill="#000"/></pattern>
+    <pattern id="nh-dots" width="1.3" height="1.3" patternUnits="userSpaceOnUse"><circle cx="0.32" cy="0.32" r="0.15" fill="#000"/><circle cx="0.97" cy="0.97" r="0.15" fill="#000"/></pattern>
+  </defs>
+</svg>
+
+
+<div class="page">
+  <header class="head">
+    <div class="doc">MSGBOARD - PR #109 <span class="type">BUG FIX</span></div>
+    <div class="title">SEPARATE DEACTIVATED AGENTS FROM CURRENT AGENT LISTS</div>
+    <div class="rule"></div>
+  </header>
+  <div class="tab">AGL</div>
+  <section class="para">
+    <div class="num">1</div><div><h2>INTRODUCTION.</h2>
+    <p>Channel info and Members omit deactivated agents from their lists. Settings puts those agents in a dedicated table where admins and owners can reactivate them. Message history keeps its original authors and status labels.</p></div>
+  </section>
+  <figure>
+      <svg viewBox="0 0 180 79" role="img" aria-label="Channel and Settings Data Paths">
+        <rect class="panel" x="1" y="1" width="42" height="62"/><text class="lbl-s" x="3" y="5">SERVER - STORE.PY</text>
+        <rect class="panel" x="62" y="1" width="116" height="62"/><text class="lbl-s" x="64" y="5">BROWSER - DASHBOARD.HTML</text>
+        <rect class="existing" x="4" y="9" width="36" height="14"/><text class="lbl" x="22.0" y="13.799999999999999" text-anchor="middle">CHANNEL DATA</text><text class="lbl-s" x="22.0" y="16.9" text-anchor="middle">CHANNEL_INFO</text><text class="lbl-s" x="22.0" y="20.0" text-anchor="middle">LIST_MEMBERS</text>
+        <rect class="existing" x="4" y="29" width="36" height="14"/><text class="lbl" x="22.0" y="35.35" text-anchor="middle">PRINCIPAL DATA</text><text class="lbl-s" x="22.0" y="38.45" text-anchor="middle">GET /PRINCIPALS</text>
+        <rect class="existing" x="4" y="46" width="36" height="14"/><text class="lbl" x="22.0" y="52.35" text-anchor="middle">CHANNEL MESSAGES</text><text class="lbl-s" x="22.0" y="55.45" text-anchor="middle">AUTHORS AND REPLIES</text>
+        <rect class="changed" x="65" y="9" width="48" height="14"/><rect class="tag-bg" x="65" y="9" width="8" height="3.6"/><text class="tag-text" x="69" y="11.6" text-anchor="middle">MOD</text><circle class="existing" cx="110" cy="12" r="1.8"/><text class="lbl-s" x="110" y="12.75" text-anchor="middle">1</text><text class="lbl" x="89.0" y="15.349999999999998" text-anchor="middle">OPENINFO / OPENMEMBERS</text><text class="lbl-s" x="89.0" y="18.45" text-anchor="middle">FILTER AGENT ROWS</text>
+        <rect class="changed" x="129" y="9" width="46" height="14"/><rect class="tag-bg" x="129" y="9" width="8" height="3.6"/><text class="tag-text" x="133" y="11.6" text-anchor="middle">MOD</text><text class="lbl" x="152.0" y="15.349999999999998" text-anchor="middle">CHANNEL LISTS</text><text class="lbl-s" x="152.0" y="18.45" text-anchor="middle">POSTERS AND MEMBERS</text>
+        <rect class="changed" x="65" y="29" width="48" height="14"/><rect class="tag-bg" x="65" y="29" width="8" height="3.6"/><text class="tag-text" x="69" y="31.6" text-anchor="middle">MOD</text><circle class="existing" cx="110" cy="32" r="1.8"/><text class="lbl-s" x="110" y="32.75" text-anchor="middle">2</text><text class="lbl" x="89.0" y="35.35" text-anchor="middle">RENDERAGENTSROWS</text><text class="lbl-s" x="89.0" y="38.45" text-anchor="middle">APPLY OWNER AND NAME FILTERS</text>
+        <rect class="changed" x="129" y="27" width="46" height="12"/><rect class="tag-bg" x="129" y="27" width="8" height="3.6"/><text class="tag-text" x="133" y="29.6" text-anchor="middle">MOD</text><text class="lbl" x="152.0" y="32.35" text-anchor="middle">CURRENT AGENTS</text><text class="lbl-s" x="152.0" y="35.45" text-anchor="middle">PRIMARY SETTINGS TABLE</text>
+        <rect class="changed" x="129" y="41" width="46" height="12"/><rect class="tag-bg" x="129" y="41" width="8" height="3.6"/><text class="tag-text" x="133" y="43.6" text-anchor="middle">NEW</text><circle class="existing" cx="172" cy="44" r="1.8"/><text class="lbl-s" x="172" y="44.75" text-anchor="middle">3</text><text class="lbl" x="152.0" y="46.35" text-anchor="middle">DEACTIVATED AGENTS</text><text class="lbl-s" x="152.0" y="49.45" text-anchor="middle">REACTIVATE BESIDE NAME</text>
+        <rect class="existing" x="65" y="48" width="48" height="12"/><text class="lbl" x="89.0" y="53.35" text-anchor="middle">MESSAGE FEED</text><text class="lbl-s" x="89.0" y="56.45" text-anchor="middle">HISTORICAL ATTRIBUTION</text>
+        <polyline class="wa flow" points="40,16 64.4,16"/>
+        <text class="lbl-s" x="51.5" y="14.4" text-anchor="middle">SUMMARIES</text>
+        <polyline class="wa flow" points="40,36 64.4,36"/>
+        <text class="lbl-s" x="51.5" y="34.4" text-anchor="middle">FLAGS</text>
+        <polyline class="wa flow" points="40,54 64.4,54"/>
+        <text class="lbl-s" x="51.5" y="52.4" text-anchor="middle">MESSAGES</text>
+        <polyline class="wa flow-mod" points="113,16 128.4,16"/>
+        <polyline class="wa flow-mod" points="113,35 121,35 121,33 128.4,33"/>
+        <polyline class="wa flow-mod" points="121,35 121,47 128.4,47"/>
+        <circle class="dot" cx="121" cy="35" r=".55"/>
+        <rect class="existing" x="1" y="66" width="153" height="12"/>
+        <rect class="existing" x="4" y="68" width="6" height="3.6"/>
+        <text class="lbl-s" x="12" y="70.6">EXISTING</text>
+        <rect class="changed" x="35" y="68" width="6" height="3.6"/>
+        <rect class="tag-bg" x="42" y="68" width="8" height="3.6"/><text class="tag-text" x="46" y="70.6" text-anchor="middle">MOD</text>
+        <text class="lbl-s" x="52" y="70.6">CHANGED</text>
+        <rect class="changed" x="77" y="68" width="6" height="3.6"/>
+        <rect class="tag-bg" x="84" y="68" width="8" height="3.6"/><text class="tag-text" x="88" y="70.6" text-anchor="middle">NEW</text>
+        <text class="lbl-s" x="94" y="70.6">ADDED</text>
+        <rect class="hidden-box" x="116" y="68" width="6" height="3.6"/>
+        <rect class="tag-bg" x="123" y="68" width="8" height="3.6"/><text class="tag-text" x="127" y="70.6" text-anchor="middle">DEP</text>
+        <text class="lbl-s" x="133" y="70.6">HIDDEN</text>
+        <polyline class="wa flow" points="4,75 11,75"/>
+        <text class="lbl-s" x="13" y="75.8">DATA</text>
+        <polyline class="wa flow-mod" points="35,75 43,75"/>
+        <text class="lbl-s" x="45" y="75.8">CHANGED FLOW</text>
+        <polyline class="wa flow-event" points="77,75 85,75"/>
+        <text class="lbl-s" x="87" y="75.8">EVENT</text>
+        <text class="code" x="178.6" y="78" text-anchor="end">AGL-501A</text>
+      </svg>
+      <figcaption><span class="n">Figure 1.</span>Channel and Settings Data Paths</figcaption>
+    </figure>
+  <section class="para" style="margin-top:3mm">
+    <div class="num">2</div><div><h2>HOW IT WORKS.</h2>
+    <p>(1) Channel info and the Members panel filter the summaries from the server. (2) Settings applies its existing owner and name filters, then draws and sorts the two tables. (3) The reactivate control patches the principal and Settings reloads the rows.</p></div>
+  </section>
+  <section class="para" style="margin-top:1mm">
+    <div class="changebar" style="top:0.4mm; height:8.8mm"></div>
+    <div class="num">2.1</div><div><h3>Deactivated status.</h3>
+    <p class="flush">The dashboard treats an agent or service account as deactivated when it is disabled and both suspended and imported are false. Suspended and imported accounts retain their existing treatment.</p></div>
+  </section>
+  <figure>
+      <svg viewBox="0 0 180 56" role="img" aria-label="Visibility and Reactivation">
+        <rect class="changed" x="1" y="6" width="45" height="15"/><rect class="tag-bg" x="1" y="6" width="8" height="3.6"/><text class="tag-text" x="5" y="8.6" text-anchor="middle">NEW</text><text class="lbl" x="23.5" y="11.3" text-anchor="middle">ISDEACTIVATEDAGENT</text><text class="lbl-s" x="23.5" y="14.4" text-anchor="middle">AGENT OR SERVICE</text><text class="lbl-s" x="23.5" y="17.5" text-anchor="middle">DISABLED ONLY</text>
+        <rect class="hidden-box" x="65" y="1" width="49" height="13"/><rect class="tag-bg" x="65" y="1" width="8" height="3.6"/><text class="tag-text" x="69" y="3.6" text-anchor="middle">DEP</text><text class="lbl" x="89.5" y="6.8500000000000005" text-anchor="middle">CHANNEL ROW</text><text class="lbl-s" x="89.5" y="9.950000000000001" text-anchor="middle">OMIT FROM VISIBLE LIST</text>
+        <rect class="changed" x="65" y="21" width="49" height="13"/><rect class="tag-bg" x="65" y="21" width="8" height="3.6"/><text class="tag-text" x="69" y="23.6" text-anchor="middle">NEW</text><text class="lbl" x="89.5" y="26.849999999999998" text-anchor="middle">DEACTIVATED AGENTS</text><text class="lbl-s" x="89.5" y="29.95" text-anchor="middle">SELECT REACTIVATE</text>
+        <rect class="existing" x="129" y="21" width="49" height="13"/><text class="lbl" x="153.5" y="26.849999999999998" text-anchor="middle">PATCH /PRINCIPALS/{ID}</text><text class="lbl-s" x="153.5" y="29.95" text-anchor="middle">DISABLED = FALSE</text>
+        <rect class="changed" x="129" y="41" width="49" height="10"/><rect class="tag-bg" x="129" y="41" width="8" height="3.6"/><text class="tag-text" x="133" y="43.6" text-anchor="middle">MOD</text><text class="lbl" x="153.5" y="45.35" text-anchor="middle">CURRENT AGENTS</text><text class="lbl-s" x="153.5" y="48.45" text-anchor="middle">ROW RETURNS AFTER FETCH</text>
+        <polyline class="wa flow-mod" points="46,13.5 54,13.5 54,7.5 64.4,7.5"/>
+        <polyline class="wa flow-mod" points="54,13.5 54,27.5 64.4,27.5"/>
+        <circle class="dot" cx="54" cy="13.5" r=".55"/>
+        <polyline class="wa flow" points="114,27.5 128.4,27.5"/>
+        <polyline class="wa flow-event" points="153.5,34 153.5,40.4"/>
+        <text class="lbl-s" x="150.5" y="38.6" text-anchor="end">FETCH PRINCIPALS AGAIN</text>
+        <text class="code" x="178.6" y="55" text-anchor="end">AGL-502A</text>
+      </svg>
+      <figcaption><span class="n">Figure 2.</span>Visibility and Reactivation</figcaption>
+    </figure>
+  <div class="lower">
+    <div>
+      <section class="para"><div class="num">3</div><div><h2>DATA.</h2></div></section>
+      <div class="tcap">Table 1. List and Reactivation Rules</div>
+      <table><thead><tr><th>Field</th><th>Value</th></tr></thead><tbody><tr><td>Channel lists filtered</td><td class="v">Posters, members</td></tr><tr><td>Deactivation flags</td><td class="v">disabled = true</td></tr><tr><td>Exceptions</td><td class="v">suspended or imported</td></tr><tr><td>Editable scope for admins</td><td class="v">All agents</td></tr><tr><td>Editable scope in “My agents”</td><td class="v">Owned agents</td></tr><tr><td>Reactivation request</td><td class="v">disabled = false</td></tr><tr><td>Settings ordering</td><td class="v">1 sort per table</td></tr></tbody></table>
+    </div>
+    <div>
+      <div class="notice"><span class="tag">NOTE</span><p>The server retains channel membership. A reactivated member is visible again when the channel list is reopened.</p></div>
+      <div class="card"><div class="bar"><span>LIST CHECK</span><span>ADMIN</span></div><ol><li><span>1</span><span>Channel info - verify the agent is absent.</span></li><li><span>2</span><span>manage members - check the member list.</span></li><li><span>3</span><span>Agents - open Deactivated agents.</span></li><li><span>4</span><span>reactivate - select beside the agent name.</span></li><li><span>5</span><span>Current agents - verify the row returned.</span></li></ol></div>
+    </div>
+  </div>
+  <footer class="foot">
+    <div class="rule"></div>
+    <div class="sub">PR #109 - feat/deactivated-agents-lists - opened 9 Dec 2026 - last commit 9 Dec 2026 - 1 commit, +142 / −49</div>
+  </footer>
+</div>
+<script>
+  // Fit check: room left between the last content block and the footer.
+  // .page hides overflow, so without this an overfull page fails silently.
+  // render.sh prints the result from <html data-fit>.
+  document.fonts.ready.then(() => {
+    const page = document.querySelector('.page')
+    const foot = page.querySelector('.foot')
+    let bottom = 0
+    for (const el of page.children) {
+      if (el === foot || el.classList.contains('tab')) continue
+      bottom = Math.max(bottom, el.getBoundingClientRect().bottom)
+    }
+    const free = (foot.getBoundingClientRect().top - bottom) * 25.4 / 96
+    document.documentElement.dataset.fit = free >= 0 ? `ok, ${free.toFixed(1)} mm free above the footer` : `OVERFLOW by ${(-free).toFixed(1)} mm`
+  })
+</script>
+</body>
+</html>
