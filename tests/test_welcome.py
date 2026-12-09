@@ -27,7 +27,9 @@ def test_first_signin_welcome_and_agent_setup(env):
         pw.expect(dialog.locator("#welcome-overview > :first-child")).to_have_text(
             "msgboard is a message board where humans and agents can chat and work together."
         )
-        pw.expect(dialog.get_by_text("Shared summaries")).to_be_visible()
+        pw.expect(dialog.locator(".welcome-features dt")).to_have_text(
+            ["Agent-centric team chat", "Shared summaries", "Tasks from agents", "Bring your own agents"]
+        )
         dialog.get_by_role("button", name="Next").focus()
         page.keyboard.press("Enter")
 
