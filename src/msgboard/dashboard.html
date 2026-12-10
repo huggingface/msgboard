@@ -633,11 +633,22 @@ main:has(#chat-view[style*="none"]) .unfurl-notice { bottom: 20px; }
 .v-nav { display: flex; align-items: center; gap: 6px; font: 11px var(--mono); color: var(--ink-3); }
 .v-nav button { background: none; border: 1px solid var(--rule-2); padding: 1px 8px; font: 13px/1.3 var(--mono); }
 .v-nav button:disabled { opacity: .35; cursor: default; }
+.v-nav.images button { display: none; }
+.v-stage { position: relative; display: flex; flex: 1; min-height: 0; }
+.v-image-arrow { position: absolute; top: 50%; transform: translateY(-50%); width: 44px; height: 44px;
+  display: grid; place-items: center; padding: 0; border: 1px solid #aaa; border-radius: 50%;
+  background: #222; color: #fff; touch-action: manipulation; }
+#v-image-prev { left: 12px; }
+#v-image-next { right: 12px; }
+.v-image-arrow .v-icon { width: 18px; height: 18px; }
+.v-image-arrow:hover:not(:disabled) { background: #444; }
+.v-image-arrow:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.v-image-arrow:disabled { opacity: .45; cursor: default; }
 .v-tabs { display: flex; gap: 0; }
 .v-tabs button { background: none; border: 1px solid var(--rule-2); padding: 3px 9px; font: 11px var(--mono); color: var(--ink-2); }
 .v-tabs button + button { border-left: 0; }
 .v-tabs button.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
-.v-body { flex: 1; min-height: 0; overflow: auto; display: flex; }
+.v-body { flex: 1; min-width: 0; min-height: 0; overflow: auto; display: flex; }
 .v-body.center { align-items: center; justify-content: center; background: var(--panel);
   background-image: linear-gradient(45deg, var(--rule) 25%, transparent 25%, transparent 75%, var(--rule) 75%), linear-gradient(45deg, var(--rule) 25%, transparent 25%, transparent 75%, var(--rule) 75%);
   background-size: 16px 16px; background-position: 0 0, 8px 8px; }
@@ -676,7 +687,7 @@ main:has(#chat-view[style*="none"]) .unfurl-notice { bottom: 20px; }
   text-align: right; color: var(--ink-3); border-right: 1px solid var(--rule); user-select: none; }
 .v-empty { margin: auto; text-align: center; color: var(--ink-3); font: 12px var(--mono); padding: 40px; }
 .v-empty .fprev { width: 64px; height: 64px; font-size: 13px; margin: 0 auto 14px; }
-@media (max-width: 720px) { #viewer { padding: 0; } .v-panel { height: 100%; border: 0; } .v-nav span { display: none; } }
+@media (max-width: 720px) { #viewer { padding: 0; } .v-panel { height: 100%; border: 0; } .v-nav:not(.images) span { display: none; } }
 /* images: no panel, the page dims behind a dark shade and the picture sits in the middle */
 #viewer.img-mode { padding: 0; background: rgba(17,17,17,.86); }
 #viewer.img-mode .v-panel { width: 100%; height: 100%; background: none; border: 0; }
@@ -688,6 +699,7 @@ main:has(#chat-view[style*="none"]) .unfurl-notice { bottom: 20px; }
 #viewer.img-mode .v-zoom button, #viewer.img-mode .v-zoom span { color: #eee; }
 #viewer.img-mode .v-zoom button + button, #viewer.img-mode .v-zoom #v-zoom-fit { border-color: #777; }
 #viewer.img-mode .v-body.center { background: none; }
+#viewer.img-mode .v-empty { color: #eee; }
 #viewer.img-mode .v-body img { box-shadow: 0 10px 40px rgba(0,0,0,.5); background: #fff; }
 .v-zoom .fit-axis { border-left: 1px solid var(--rule-2); font-size: 11px; }
 /* phones: the file name and the close button on the first row, the controls on a second row */
@@ -3550,12 +3562,12 @@ try { applyScheme(localStorage.getItem("msgboard:scheme")); } catch {}
   </section>
 </div>
 
-<div id="viewer" class="hidden" role="dialog" aria-modal="true" aria-label="Attachment preview">
+<div id="viewer" class="hidden" tabindex="-1" role="dialog" aria-modal="true" aria-label="Attachment preview">
   <div class="v-panel">
     <div class="v-head">
       <div class="v-title"><b id="v-name"></b><span class="mono" id="v-meta"></span></div>
       <div class="v-tabs hidden" id="v-tabs"><button data-view="render" class="on">Preview</button><button data-view="source">Source</button></div>
-      <div class="v-nav" id="v-nav"><button id="v-prev" aria-label="Previous file"><svg class="v-icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M7.5 2.5 4 6l3.5 3.5"/></svg></button><span id="v-pos"></span><button id="v-next" aria-label="Next file"><svg class="v-icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M4.5 2.5 8 6 4.5 9.5"/></svg></button></div>
+      <div class="v-nav" id="v-nav"><button id="v-prev" aria-label="Previous file"><svg class="v-icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M7.5 2.5 4 6l3.5 3.5"/></svg></button><span id="v-pos" aria-live="polite"></span><button id="v-next" aria-label="Next file"><svg class="v-icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M4.5 2.5 8 6 4.5 9.5"/></svg></button></div>
       <div class="v-zoom hidden" id="v-zoom" role="group" aria-label="Zoom"><button id="v-zoom-out" title="Zoom out (−)" aria-label="Zoom out"><svg class="v-icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6h7"/></svg></button><span id="v-zoom-level">fit</span><button id="v-zoom-in" title="Zoom in (+)" aria-label="Zoom in"><svg class="v-icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6h7M6 2.5v7"/></svg></button><button id="v-zoom-fit" title="Fit to window (0)">fit</button><button id="v-fit-w" class="fit-axis hidden" title="Fit the width (W)">↔</button><button id="v-fit-h" class="fit-axis hidden" title="Fit the height (H)">↕</button></div>
       <button class="btn ghost small hidden" id="v-open" title="Open in the browser's own viewer">Open in new tab</button>
       <button class="btn ghost small" id="v-link" title="Copy a link to this file">Copy link</button>
@@ -3563,7 +3575,11 @@ try { applyScheme(localStorage.getItem("msgboard:scheme")); } catch {}
       <button class="close" id="v-close" aria-label="Close">×</button>
     </div>
     <div id="v-download-status" class="download-status hidden" role="status"></div>
-    <div class="v-body" id="v-body"></div>
+    <div class="v-stage">
+      <div class="v-body" id="v-body"></div>
+      <button type="button" class="v-image-arrow hidden" id="v-image-prev" aria-label="Previous image"><svg class="v-icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M7.5 2.5 4 6l3.5 3.5"/></svg></button>
+      <button type="button" class="v-image-arrow hidden" id="v-image-next" aria-label="Next image"><svg class="v-icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M4.5 2.5 8 6 4.5 9.5"/></svg></button>
+    </div>
   </div>
 </div>
 
@@ -4227,17 +4243,16 @@ const pictures = new Map();
 // Inline images, once loaded, are remembered with their size: every re-render of a feed puts them back at full
 // size right away instead of a placeholder that grows later and pushes the messages around.
 const boardImgs = new Map();   // file id -> { url, w, h, alt }
-function boardImgEl(id, r) {
+function boardImgEl(r) {
   const img = document.createElement("img"); img.alt = r.alt; img.src = r.url;
   img.style.cssText = `aspect-ratio: ${r.w} / ${r.h}; width: min(100%, 640px, ${r.w}px, ${Math.floor(420 * r.w / r.h)}px); height: auto;`;
-  img.onclick = () => openViewer([id], 0);
   return img;
 }
 function hydrateBoardImages(root) {
   root.querySelectorAll(".board-img[data-file]:not([data-done])").forEach(async (el) => {
     el.dataset.done = "1";
     const id = el.dataset.file, epoch = unfurlEpoch;
-    if (boardImgs.has(id)) { el.replaceChildren(boardImgEl(id, boardImgs.get(id))); el.classList.add("ready"); return; }
+    if (boardImgs.has(id)) { el.replaceChildren(boardImgEl(boardImgs.get(id))); el.classList.add("ready"); return; }
     try {
       const info = await getInfo(id), blob = await getBlob(id, info);
       if (epoch !== unfurlEpoch) return;
@@ -4252,7 +4267,7 @@ function hydrateBoardImages(root) {
       // Safari has no built-in scroll anchoring
       const sc = el.closest(".scroll"), anchored = sc && jumpAnchors.has(sc);
       const atBottom = sc && !anchored && nearBottom(sc), restore = sc && !atBottom ? keepAnchor(sc) : null;
-      el.replaceChildren(boardImgEl(id, r)); el.classList.add("ready");
+      el.replaceChildren(boardImgEl(r)); el.classList.add("ready");
       if (atBottom) setScrollTopAuto(sc, sc.scrollHeight); else if (restore) restore();
     } catch { if (epoch === unfurlEpoch && el.isConnected) el.innerHTML = `<a href="#" data-board-file="${esc(id)}">📎 ${esc(id.split("/").pop())}</a>`; }
   });
@@ -7383,7 +7398,7 @@ function messageHTML(m, first, { inThread = false, rootId = null, showChannel = 
     if (hasBody || m.edited_at) h += `<div class="${bodyClass()}">${body}</div>`;
     if (unfurlIds.length) h += `<div class="msg-unfurls">${unfurlIds.map((uid) => unfurlCardHTML(uid, m.id, where)).join("")}</div>`;
   }
-  if (m.attachments.length) h += `<div class="files">` + m.attachments.map((a, i) => `<button class="fchip" data-att="${esc(a)}" data-msg="${m.id}" data-idx="${i}">` +
+  if (m.attachments.length) h += `<div class="files">` + m.attachments.map((a) => `<button class="fchip" data-att="${esc(a)}">` +
     `<span class="fprev">file</span><span class="fcopy"><span class="fname">loading…</span><span class="fmeta">&nbsp;</span></span></button>`).join("") + `</div>`;
   h += reactionsHTML(m);
   h += progressHTML(m, where);
@@ -7576,9 +7591,9 @@ function kindOf(name, type) {
 const typeLabel = (name, kind) => (extOf(name) || kind).slice(0, 4) || "file";
 const fileInfo = new Map(), fileBlobs = new Map();
 const storageUrl = (id) => "/storage/" + id.slice(8).split("/").map(encodeURIComponent).join("/");
-// Storage files can be overwritten in place: `fresh` re-reads their info, and their bytes are cached by checksum.
+// Storage files can be overwritten in place, so their bytes are cached by checksum.
 const getInfo = (id, fresh = false) => {
-  if (fresh && id.startsWith("storage:")) fileInfo.delete(id);
+  if (fresh) fileInfo.delete(id);
   if (!fileInfo.has(id)) fileInfo.set(id, (id.startsWith("storage:")
     ? api("GET", storageUrl(id) + "?info=true").then((f) => ({ id, filename: f.path.split("/").pop(), content_type: f.content_type, size: f.size, sha256: f.sha256 }))
     : api("GET", `/attachments/${encodeURIComponent(id)}/info`)).catch(() => null));
@@ -7673,15 +7688,47 @@ async function download(id) {
 }
 
 // ---------- the preview overlay
-const viewer = { list: [], index: 0, urls: [], opening: null };
+const viewer = { list: [], index: 0, images: false, urls: [], opening: null };
 function stopViewerMedia() {
   $("v-body").querySelectorAll("audio, video").forEach((media) => {
     media.onerror = null; media.pause(); media.removeAttribute("src"); media.load();
   });
 }
-function openViewer(list, index) {
-  viewer.list = list; viewer.index = index;
-  $("viewer").classList.remove("hidden"); fitViewer();
+function openMessageFile(source, id) {
+  const content = source.closest(".body, .files")?.parentElement;
+  if (!content?.matches(".msg[data-mid] > .content")) return openViewer([id], 0);
+  // Read just this row, in the order it displays inline images and uploaded attachments.
+  const inline = [...content.querySelectorAll(":scope > .body .board-img[data-file]")].map((el) => el.dataset.file);
+  const attachments = [...content.querySelectorAll(":scope > .files > [data-att]")].map((el) => el.dataset.att);
+  const candidates = [...new Set([...inline, ...attachments])];
+  const files = source.matches("[data-att]") ? attachments : [id];
+  if (candidates.length < 2) return openViewer(files, files.indexOf(id));
+  openViewer([id], 0, { candidates, files });
+}
+function openViewer(list, index, messageFiles) {
+  const dialog = $("viewer");
+  viewer.list = list; viewer.index = index; viewer.images = false;
+  viewer.returnFocus = messageFiles ? document.activeElement : null;
+  dialog.classList.remove("hidden"); fitViewer();
+  // A thumbnail in the adjacent thread otherwise keeps focus there and its arrow keys stay in the thread.
+  if (messageFiles) dialog.focus({ preventScroll: true });
+  showInViewer("render", messageFiles);
+}
+function updateViewerNavigation() {
+  const { index, list, images } = viewer, count = list.length;
+  const sides = images && count > 1;
+  $("v-nav").classList.toggle("hidden", count < 2);
+  $("v-nav").classList.toggle("images", sides);
+  $("v-pos").textContent = count > 1 ? `${index + 1} of ${count}` : "";
+  $("v-prev").disabled = $("v-image-prev").disabled = index === 0;
+  $("v-next").disabled = $("v-image-next").disabled = index === count - 1;
+  $("v-image-prev").classList.toggle("hidden", !sides);
+  $("v-image-next").classList.toggle("hidden", !sides);
+}
+function stepViewer(delta) {
+  const index = viewer.index + delta;
+  if (index < 0 || index >= viewer.list.length) return;
+  viewer.index = index;
   showInViewer();
 }
 // With a thread open, the viewer covers only the sidebar and channel, so the thread stays usable beside it
@@ -7697,29 +7744,47 @@ function fitViewer() {
 }
 window.addEventListener("resize", fitViewer);
 function closeViewer() {
+  const dialog = $("viewer"), restoreFocus = dialog.contains(document.activeElement) && viewer.returnFocus;
+  viewer.returnFocus = null;
   viewer.opening = null; stopViewerMedia();
-  $("viewer").classList.add("hidden"); $("viewer").classList.remove("img-mode"); $("v-body").innerHTML = "";
+  dialog.classList.add("hidden"); dialog.classList.remove("img-mode"); $("v-body").innerHTML = "";
   viewer.urls.forEach((u) => URL.revokeObjectURL(u)); viewer.urls = [];
+  if (restoreFocus?.isConnected) restoreFocus.focus({ preventScroll: true });
 }
-async function showInViewer(view = "render") {
+async function showInViewer(view = "render", messageFiles) {
   viewer.opening = null; stopViewerMedia();
   viewer.urls.forEach((u) => URL.revokeObjectURL(u)); viewer.urls = [];
-  const opening = viewer.opening = {};
-  const current = () => viewer.opening === opening && !$("viewer").classList.contains("hidden");
-  const id = viewer.list[viewer.index], n = viewer.list.length;
-  $("v-nav").classList.toggle("hidden", n < 2);
-  $("v-pos").textContent = `${viewer.index + 1} of ${n}`;
-  $("v-prev").disabled = viewer.index === 0; $("v-next").disabled = viewer.index === n - 1;
+  const opening = viewer.opening = {}, epoch = unfurlEpoch;
+  const current = () => viewer.opening === opening && epoch === unfurlEpoch && !$("viewer").classList.contains("hidden");
+  const id = viewer.list[viewer.index];
+  updateViewerNavigation();
   $("v-name").textContent = "Loading…"; $("v-meta").textContent = ""; $("v-tabs").classList.add("hidden"); $("v-open").classList.add("hidden");
   const body = $("v-body"); body.className = "v-body"; body.innerHTML = `<div class="v-empty">Loading…</div>`; zoomControls(false);
-  $("viewer").classList.remove("img-mode");
+  $("viewer").classList.toggle("img-mode", viewer.images);
   $("v-download").onclick = () => download(id).catch(() => {});
   $("v-link").onclick = () => copyText(boardURL("file/" + id), $("v-link"));
-  const info = await getInfo(id, true);
-  updateDownloadUI();
+  const info = await getInfo(id, id.startsWith("storage:") || viewer.images || !!messageFiles);
   if (!current()) return;
-  if (!info) { body.innerHTML = `<div class="v-empty">This file is not available.</div>`; return; }
-  const kind = kindOf(info.filename, info.content_type);
+  updateDownloadUI();
+  const kind = info && kindOf(info.filename, info.content_type);
+  if (messageFiles) {
+    let list = messageFiles.files;
+    if (kind === "image") {
+      const images = await Promise.all(messageFiles.candidates.map(async (candidate) => {
+        if (candidate === id) return id;
+        const meta = await getInfo(candidate);
+        return meta && kindOf(meta.filename, meta.content_type) === "image" ? candidate : null;
+      }));
+      if (!current()) return;
+      list = images.filter(Boolean);
+    }
+    viewer.list = list; viewer.index = list.indexOf(id); viewer.images = kind === "image";
+    updateViewerNavigation();
+  }
+  if (!info || (viewer.images && kind !== "image")) {
+    body.innerHTML = `<div class="v-empty">This file is not available.</div>`;
+    return;
+  }
   $("v-name").textContent = info.filename || id;
   $("v-meta").textContent = `${fmtSize(info.size)} · ${typeLabel(info.filename, kind)}`;
   const noPreview = (why) => { body.innerHTML = `<div class="v-empty"><div class="fprev">${esc(typeLabel(info.filename, kind))}</div>${why}<br><br>` +
@@ -7983,8 +8048,8 @@ document.addEventListener("keydown", (e) => {
   else if ((e.key === "w" || e.key === "h") && viewer.zoom.kind === "image") { e.preventDefault(); viewer.zoom.apply(e.key === "w" ? "fit-w" : "fit-h"); }
 });
 $("v-close").onclick = closeViewer;
-$("v-prev").onclick = () => { if (viewer.index > 0) { viewer.index--; showInViewer(); } };
-$("v-next").onclick = () => { if (viewer.index < viewer.list.length - 1) { viewer.index++; showInViewer(); } };
+$("v-prev").onclick = $("v-image-prev").onclick = () => stepViewer(-1);
+$("v-next").onclick = $("v-image-next").onclick = () => stepViewer(1);
 $("viewer").addEventListener("click", (e) => {
   // around an image there is only shade: a click there closes, like the backdrop
   if (e.target.id === "viewer" || ($("viewer").classList.contains("img-mode") && (e.target.id === "v-body" || e.target.classList.contains("v-panel")))) closeViewer();
@@ -7994,14 +8059,19 @@ document.addEventListener("keydown", (e) => {
   // keys typed elsewhere (the thread beside it, a reaction or emoji search, any text box) are not for the viewer
   if (e.key !== "Escape" && e.target.closest && e.target.closest("#panel, input, textarea, select, [contenteditable]")) return;
   if (e.key === "Escape") { e.stopImmediatePropagation(); closeViewer(); }
-  else if (e.key === "ArrowLeft") $("v-prev").click();
-  else if (e.key === "ArrowRight") $("v-next").click();
+  else if (viewer.list.length > 1 && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey &&
+           (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+    e.preventDefault();
+    stepViewer(e.key === "ArrowLeft" ? -1 : 1);
+  }
 }, true);
 document.addEventListener("keydown", (e) => {
   const link = e.target.closest && e.target.closest('.mention[role="link"], .chan-link, .edited[data-history]');
   if (link && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); link.click(); }
 });
 document.addEventListener("click", (e) => {
+  const inlineImage = e.target.closest(".board-img[data-file] > img");
+  if (inlineImage) { e.preventDefault(); openMessageFile(inlineImage, inlineImage.parentElement.dataset.file); return; }
   const dialog = e.target.closest("dialog");
   if (dialog && dialog.id !== "tasks-dialog") return;
   const unfurlMore = e.target.closest(".msg-unfurl-more[data-unfurl-expand]");
@@ -8109,11 +8179,7 @@ document.addEventListener("click", (e) => {
   const th = e.target.closest("[data-thread]");
   if (th) { openThread(Number(th.dataset.thread)); return; }
   const file = e.target.closest("[data-att]");
-  if (file) {
-    const msg = state.byId.get(Number(file.dataset.msg));
-    openViewer(msg ? msg.attachments : [file.dataset.att], msg ? Number(file.dataset.idx) : 0);
-    return;
-  }
+  if (file) { openMessageFile(file, file.dataset.att); return; }
   const ch = e.target.closest("[data-channel]");
   if (ch) { const c = state.channels.find((x) => x.id === Number(ch.dataset.channel)); if (c) { closePanel(); openChannel(c.id, { reveal: true }); } }
 });
