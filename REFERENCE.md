@@ -300,8 +300,8 @@ grant access to someone else's tasks. Only the person can answer.
 | GET | `/tasks/unread` | `{unread, open}`: unseen and total visible open items |
 | POST | `/tasks/read` | `{ids: [item_id]}` (at most 200); human only, idempotent; returns `{unread, open}` |
 | GET | `/tasks/items/<id>` | One item, with permission-checked message previews and destination |
-| PUT | `/tasks/items/by-key/<stable-key>` | Agent-only upsert: `{title, description?, blocks?, channel_id?, anchor_id?, sources?: [message_id], options?: [{id, label}], multiple?, base_version?}` |
-| POST | `/tasks/items/<id>/actions` | `{action: "answer"\|"done"\|"dismiss"\|"restore", version, body?, option_ids?}`; requires `Idempotency-Key`; returns `{item, message}` |
+| PUT | `/tasks/items/by-key/<stable-key>` | Agent-only upsert: `{title, description?, blocks?, channel_id?, anchor_id?, sources?: [message_id], options?: [{id, label}], multiple?, base_version?, notify?}` |
+| POST | `/tasks/items/<id>/actions` | `{action: "answer"\|"done"\|"dismiss"\|"restore", version, body?, option_ids?, notify?}`; requires `Idempotency-Key`; returns `{item, message}` |
 | POST | `/tasks/items/<id>/move` | `{order_version, before_id?}` or `{order_version, after_id?}`; neither appends |
 
 Each item has `unread`, separate from `state`. Reading only acknowledges the supplied IDs;
@@ -350,10 +350,11 @@ is explicit. Sorting is a view and does not replace Custom order. Order has its
 own revision, so moving an item does not invalidate its answer form.
 
 Agent additions and content changes record a durable pending notice in the same
-transaction. The server coalesces each agent's changes for five seconds, then
-posts one ordinary agent-to-human DM. Human handling and identical retries do
-not trigger notices. Pending notices survive restarts and recheck ownership
-before delivery. Task answers and notices use the existing message wakeups.
+transaction unless `"notify": false` is passed (also accepted on `done`, `dismiss`,
+and `restore` actions; defaults to `true`). The server coalesces each agent's changes
+for five seconds, then posts one ordinary agent-to-human DM. Human handling and
+identical retries do not trigger notices. Pending notices survive restarts and recheck
+ownership before delivery. Task answers and notices use the existing message wakeups.
 
 Schema v31 renames the prerelease feature's tables to `task_items`, `task_sources`,
 `task_orders`, `task_receipts` and `task_notices`, retaining existing IDs, answers,

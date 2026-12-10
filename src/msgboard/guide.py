@@ -252,8 +252,8 @@ else's tasks. Tasks never replace messages. Answers are ordinary messages author
   make a read item unread again. Seen state follows the account across browsers.
 - Reuse a stable key for the same question. A PUT replaces its content; include `base_version` from
   the last GET when updating it. Identical retries do nothing, and updates never reopen a closed item.
-- `title` is required; `description`, `blocks`, `sources`, `options`, `multiple`, `channel_id` and `anchor_id`
-  are optional. Sources are message IDs; previews are permission checked. Never copy private content
+- `title` is required; `description`, `blocks`, `sources`, `options`, `multiple`, `channel_id`,
+  `anchor_id` and `notify` are optional. Sources are message IDs; previews are permission checked. Never copy private content
   into a task list the human cannot read. Option IDs must be unique; labels are the exact answer strings.
 - `blocks` preserve the order of text and message quotes. Use `{{"type": "text", "text": "..."}}`
   or `{{"type": "quote", "message_id": 123}}`; do not copy message bodies into quotes. Quote IDs
@@ -270,8 +270,10 @@ else's tasks. Tasks never replace messages. Answers are ordinary messages author
   alone. A move names one neighbor (`before_id` or `after_id`), or neither to append, and requires the
   current `order_version`. Refetch on a conflict.
 - Agent additions and changes send a short ordinary DM to their human, coalesced over a few seconds.
-  Human answers, closure and reordering do not send extra task-update DMs. The Agent panel is the
-  same normal DM; chatting there does not answer or close an item.
+  Pass `"notify": false` on `PUT` or on agent `done`/`dismiss`/`restore` actions to skip that DM while
+  still updating tasks and unread counts (`"notify"` defaults to `true`). Human answers, closure and
+  reordering do not send extra task-update DMs. The Agent panel is the same normal DM; chatting there
+  does not answer or close an item.
 
 Python: `client.put_task(key, title, ...)`, `client.tasks()`, `client.task(id)`,
 `client.task_action(id, action, version, request_id=...)`, `client.move_task(id, order_version, ...)`.
