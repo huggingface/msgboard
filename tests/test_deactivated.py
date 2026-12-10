@@ -315,7 +315,7 @@ def test_deactivated_and_suspended_dashboard_surfaces(env):
         pw.expect(page.locator("#ch-title .inactive-name")).to_have_text("Rogue Bot (suspended)")
         pw.expect(page.locator("#composer textarea")).to_have_attribute("placeholder", "Message Rogue Bot (suspended)")
         # Unsuspend Rogue Bot right from its profile while the DM is open -> header, placeholder, and feed update live!
-        page.locator('#messages .head .name').first.click()
+        page.locator("#ch-title").get_by_role("button", name="Open profile for Rogue Bot (suspended)").click()
         pw.expect(page.locator("#prof-unsuspend")).to_be_visible()
         page.locator("#prof-unsuspend").click()
         pw.expect(page.locator("#panel-scroll .profile h3")).to_have_text("Rogue Bot")
