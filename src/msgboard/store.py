@@ -843,9 +843,9 @@ def list_channel_groups(conn, p: Principal) -> dict:
 
 def move_channel_to_group(conn, p: Principal, group_id: str, channel_id: int, now: float) -> tuple[dict, dict | None]:
     """Atomically put one channel into one existing sidebar group, taking it out of any other.
-    A person arranges their own groups; an agent arranges its owner's, never anyone else's, and the
-    owner gets a DM from it. Groups are never created, renamed or removed here, and the channel
-    must be readable by both the caller and the owner. Returns the result and the DM posted, if any."""
+    A person arranges their own groups; an agent arranges its owner's, never anyone else's (no DM
+    to the owner, who sees the move). Groups are never created, renamed or removed here, and the channel
+    must be readable by both the caller and the owner. Returns the result and None (no message)."""
     owner = _groups_owner(conn, p)
     if not p.is_human and not p.may_post:
         raise forbidden("read-only agents cannot arrange channel groups")
@@ -870,12 +870,7 @@ def move_channel_to_group(conn, p: Principal, group_id: str, channel_id: int, no
         conn.execute("UPDATE principals SET prefs = ? WHERE id = ?", (json.dumps(prefs), owner.id))
         audit(conn, p.id, "channel_groups.move", f"principal:{owner.id}",
               {"channel_id": channel_id, "group_id": group_id}, now)
-        if not p.is_human:
-            dm, _ = open_dm(conn, p, owner.id, now)
-            body = f'I moved #{ch["name"]} into your sidebar group "{target["name"]}".'
-            normalized, digest = normalize_payload(dm["id"], {"body": body})
-            message, _ = post_message(conn, p, dm["id"], f"#group-move:{owner.id}:{prefs['channel_groups_rev']}",
-                                      normalized, digest, now)
+        # No DM to the owner: Thomas sees the move in his sidebar (10/12, "je vois le résultat moi même").
     return {"channel_id": channel_id, "group_id": group_id, "group_name": target["name"], "moved": moved}, message
 
 
