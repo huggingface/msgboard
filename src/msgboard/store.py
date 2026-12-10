@@ -354,8 +354,10 @@ def set_trusted_user(conn, p: Principal, target_id: int, trusted: bool, now: flo
         if cur.rowcount:
             audit(conn, p.id, "ping_trust.trust", f"principal:{p.id}", {"trusted_id": target_id}, now)
     else:
-        _principal_row(conn, target_id)
-        _check_visible(conn, p, target_id)
+        if type(target_id) is not int or not 0 < target_id <= (1 << 63) - 1:
+            raise bad_request("user id must be a positive integer")
+        # Allow removing your own trust row even if the user left your visible directory;
+        # always return the same response so untrust never reveals whether an invisible id exists.
         cur = conn.execute(
             "DELETE FROM trusted_users WHERE owner_id = ? AND trusted_id = ?",
             (p.id, target_id),

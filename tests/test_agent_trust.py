@@ -209,12 +209,29 @@ def test_ping_trust_permissions_privacy_validation_and_lifecycle(env):
     #    - Non-admins cannot change board-wide agent_ping_trust_default.
     assert _status(alice.update_settings, agent_ping_trust_default="trusted") == 403
 
-    # 3. Guest visibility boundary: guest cannot probe hidden user IDs (404), CAN trust visible users.
+    # 3. Guest visibility boundary: adding invisible users is rejected (404), while untrusting
+    #    one's own trust row works idempotently even after shared visibility ends without leaking existence.
     assert _status(guest.trust_user, bob_id["id"]) == 404
-    assert _status(guest.untrust_user, bob_id["id"]) == 404
+    hidden_untrust = guest.untrust_user(bob_id["id"])
+    missing_untrust = guest.untrust_user(999999)
+    assert hidden_untrust["trusted"] is False and missing_untrust["trusted"] is False
+    assert hidden_untrust["ping_trust"] == missing_untrust["ping_trust"]
     guest.set_ping_trust(mode="trusted")
     guest.trust_user(alice_id["id"])
     assert [m["id"] for m in alice.post(priv["id"], "@gina-bot visible trusted")["mentions"]] == [g1_id["id"]]
+
+    # Regression: trust a visible user, lose shared visibility, then untrust still succeeds and stops delivery.
+    env.op.add_member(priv["id"], carol_id["id"])
+    env.op.add_member(pub["id"], g1_id["id"])
+    guest.trust_user(carol_id["id"])
+    assert [m["id"] for m in carol.post(pub["id"], "@gina-bot while trusted")["mentions"]] == [g1_id["id"]]
+    env.op.remove_member(priv["id"], carol_id["id"])
+    assert carol_id["id"] not in {u["id"] for u in guest.people()}
+    assert carol_id["id"] not in {u["id"] for u in guest.ping_trust()["trusted_users"]}
+    assert _status(guest.trust_user, carol_id["id"]) == 404
+    assert guest.untrust_user(carol_id["id"])["trusted"] is False
+    assert carol.post(pub["id"], "@gina-bot after untrust")["mentions"] == []
+    assert guest.untrust_user(carol_id["id"])["trusted"] is False
 
     # 4. Invalid inputs leave state unchanged.
     before_trust = alice.ping_trust()
@@ -227,6 +244,7 @@ def test_ping_trust_permissions_privacy_validation_and_lifecycle(env):
         lambda: alice.trust_user(alice_id["id"]),
         lambda: alice.trust_user(a1_id["id"]),
         lambda: alice.trust_user(999999),
+        lambda: alice.untrust_user(0),
         lambda: alice.update_identity(a1_id["id"], listen_to_everyone="yes"),
     ):
         assert _status(bad) in (400, 404)
