@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS outbox (
 );
 CREATE INDEX IF NOT EXISTS pending_outbox ON outbox(agent,state,seq);
 CREATE TABLE IF NOT EXISTS requests (key TEXT PRIMARY KEY, digest TEXT NOT NULL, agent TEXT NOT NULL REFERENCES agents(id));
+CREATE TABLE IF NOT EXISTS migration_imports (key TEXT PRIMARY KEY, digest TEXT NOT NULL, agent TEXT NOT NULL REFERENCES agents(id));
 CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, agent TEXT NOT NULL,
  kind TEXT NOT NULL, delivery TEXT, at REAL NOT NULL);
 """
@@ -106,6 +107,8 @@ class Store:
             self.db.execute("PRAGMA journal_mode=WAL")
             self.db.execute("PRAGMA foreign_keys=ON")
             self.db.executescript(SCHEMA)
+            if "legacy_wake" not in {r[1] for r in self.db.execute("PRAGMA table_info(agents)")}:
+                self.db.execute("ALTER TABLE agents ADD COLUMN legacy_wake TEXT")
             with self.write() as db:
                 for row in db.execute(
                     "SELECT id,agent,adapter FROM deliveries WHERE state='dispatching'"

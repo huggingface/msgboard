@@ -89,6 +89,15 @@ class HTTPAdapter:
                 "Keep replies in the original thread.\n"
                 + json.dumps(preview, ensure_ascii=False)
             )
+            if target.get("worker_guide_file"):
+                text += "\nYour scoped relay handling guide and helper configuration: " + target["worker_guide_file"] + ". Read it before handling; retain your existing task brief."
+            if target.get("board_token_file"):
+                text += "\nYour own board token (for normal history, files and tasks, no new listener): " + target["board_token_file"]
+            text += (
+                f"\nExplicit ACK: POST {relay_url}/v1/deliveries/{delivery['id']}/ack with JSON {{\"status\":\"handled\"}} using ONLY your worker credential. "
+                f"Reply: POST {relay_url}/v1/agents/{delivery['agent_id']}/messages with channel_id, reply_to, body, delivery_id and a stable Idempotency-Key; inspect returned outbox id until posted before ACK. "
+                f"Reactions: PUT/DELETE {relay_url}/v1/deliveries/{delivery['id']}/reactions/<emoji>. ACK is separate from a reaction."
+            )
             try:
                 r = await client.post(
                     target["prompt_url"],
@@ -116,6 +125,9 @@ class LauncherAdapter(HTTPAdapter):
         sender_session: str,
         sessions: dict[str, str],
         *,
+        worker_guides: dict[str, str] | None = None,
+        board_token_files: dict[str, str] | None = None,
+        resume_stopped: bool = False,
         headers: dict | None = None,
         transport=None,
     ):
@@ -139,19 +151,22 @@ class LauncherAdapter(HTTPAdapter):
                 + urlencode(
                     {
                         "from": sender_session,
-                        "state": "waiting,idle",
+                        "state": "waiting,idle,stopped" if resume_stopped else "waiting,idle",
                         "timeout": 20,
                         "settle": 15,
                     }
                 ),
                 "prompt_url": path + "/prompt?" + urlencode({"from": sender_session}),
                 "target_id": target_id,
+                "worker_guide_file": (worker_guides or {}).get(ref),
+                "board_token_file": (board_token_files or {}).get(ref),
             }
         super().__init__(
             targets,
             headers={**(headers or {}), "X-AM-Request": "1"},
             transport=transport,
             status_timeout=35,
+            ready_states=("waiting", "idle", "stopped") if resume_stopped else ("waiting", "idle"),
         )
 
     def readiness(self, data, target):

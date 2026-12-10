@@ -910,3 +910,54 @@ def test_launcher_adapter_waits_attributes_and_checks_receipts(env, tmp_path):
                 )
 
     asyncio.run(check())
+
+
+def test_paused_legacy_import_preserves_policy_cursor_and_uncertainty(env, tmp_path):
+    async def check():
+        channel = env.op.create_channel("migration", private=True)["id"]
+        identity, token, agent = new_agent(env, "migrating", channel)
+        _, _, peer = new_agent(env, "peer", channel)
+        old = env.op.post(channel, "@migrating old queued input")
+        ambiguous = env.op.post(channel, "@migrating possibly submitted input")
+        messages = agent.read(channel)["messages"]
+        old_source = next(m for m in messages if m["id"] == old["id"])
+        ambiguous_source = next(m for m in messages if m["id"] == ambiguous["id"])
+        async with running(env, tmp_path / "relay") as (relay, api, admin):
+            reg, _ = await register(api, admin, env, token, enabled=False,
+                listen={"mode": "joined"}, legacy_wake={"human_only_channels": [channel]},
+                start={"mode": "after", "message_id": 0})
+            worker = await worker_for(reg)
+            assert not reg["enabled"] and not await relay.poll_once(reg["id"])
+            path = f"/v1/agents/{reg['id']}/import"
+            payload = {"cursor": ambiguous["id"], "queued": [old_source], "uncertain": [ambiguous_source], "evidence": "quiesced legacy listener snapshot"}
+            h = {**admin, "If-Match": '"1"', "Idempotency-Key": "migration-import"}
+            assert (await api.post(path, json=payload, headers=worker)).status_code == 403
+            imported = await api.post(path, json=payload, headers=h)
+            assert imported.status_code == 200, imported.text
+            assert imported.json()["uncertain"] == 1
+            assert (await api.post(path, json=payload, headers=h)).status_code == 200
+            assert (await api.post(path, json={**payload, "cursor": 0}, headers=h)).status_code == 409
+            # Resume doesn't replay ambiguous input or bypass its handling barrier.
+            patch = await api.patch(f"/v1/agents/{reg['id']}", json={"enabled": True}, headers={**admin, "If-Match": '"2"'})
+            assert patch.status_code == 200
+            assert (await api.post(f"/v1/agents/{reg['id']}/next", headers=worker)).status_code == 204
+            rows = (await api.get(f"/v1/agents/{reg['id']}/deliveries", headers=admin)).json()["deliveries"]
+            ambiguous_delivery = next(d for d in rows if d["message_id"] == ambiguous["id"])
+            assert (await api.post(f"/v1/deliveries/{ambiguous_delivery['id']}/resolve", json={"resolution": "handled", "evidence": "verified prior handling"}, headers=admin)).status_code == 200
+            queued = await pull(api, reg["id"], worker)
+            assert queued["message_id"] == old["id"]
+            await api.post(f"/v1/deliveries/{queued['id']}/ack", json={"status": "handled"}, headers=worker)
+            human = env.op.post(channel, "ordinary human channel post")
+            own = agent.post(channel, "my own update")
+            other = peer.post(channel, "ordinary agent chatter")
+            addressed = peer.post(channel, "@migrating explicit question")
+            assert await relay.poll_once(reg["id"])
+            items = (await api.get(f"/v1/agents/{reg['id']}/deliveries", headers=admin)).json()["deliveries"]
+            states = {d["message_id"]: d["state"] for d in items}
+            assert states[human["id"]] == states[addressed["id"]] == "queued"
+            assert states.get(own["id"]) in (None, "observed")
+            assert states[other["id"]] == "observed"
+            # The cursor already covers the imported items; later polls never duplicate them.
+            assert len([d for d in items if d["message_id"] == old["id"]]) == 1
+            assert (await api.post(path, json={**payload, "evidence": "another import"}, headers={**h, "If-Match": '"3"', "Idempotency-Key": "active-import"})).status_code == 409
+    asyncio.run(check())

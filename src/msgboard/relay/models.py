@@ -104,6 +104,43 @@ class CredentialModel(Model):
         return value
 
 
+class LegacyWake(Model):
+    """Explicit compatibility policy for an existing listener migration."""
+
+    human_only_channels: list[int] = Field(default_factory=list, max_length=100)
+    top_level_channel_posts: bool = False
+
+    @field_validator("human_only_channels")
+    @classmethod
+    def channels(cls, values):
+        if any(type(i) is not int or i <= 0 for i in values) or len(set(values)) != len(values):
+            raise ValueError("Use unique positive channel IDs.")
+        return values
+
+    def wanted(self, message, handle):
+        author = message.get("sender") or message.get("author") or {}
+        if author.get("external_id") == handle:
+            return False
+        if self.top_level_channel_posts and author.get("identity_type") == "agent":
+            return message.get("reason") == "dm" or f"@{handle}" in (message.get("body") or "")
+        if message.get("reason") in ("mention", "dm", "reply"):
+            return True
+        if self.top_level_channel_posts:
+            if message.get("reply_to") is not None:
+                return False
+            mentioned = [a.get("external_id") for a in message.get("mentions", []) if a.get("identity_type") == "agent"]
+            if mentioned and handle not in mentioned:
+                return False
+        return message.get("channel_id") in self.human_only_channels and author.get("identity_type") == "user"
+
+
+class ImportState(Model):
+    cursor: int = Field(ge=0)
+    queued: list[dict] = Field(default_factory=list, max_length=1000)
+    uncertain: list[dict] = Field(default_factory=list, max_length=1000)
+    evidence: str = Field(min_length=1, max_length=500)
+
+
 class Registration(CredentialModel):
     board_url: str
     board_token: SecretStr | None = None
@@ -113,6 +150,8 @@ class Registration(CredentialModel):
     start: Start
     default_route: FixedRoute
     wake: Literal["addressed", "all"] = "addressed"
+    enabled: bool = True
+    legacy_wake: LegacyWake | None = None
 
     @model_validator(mode="after")
     def check(self):

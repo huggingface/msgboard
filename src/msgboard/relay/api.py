@@ -8,7 +8,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 
 from ..errors import ApiError
-from .models import Ack, AgentPatch, Outgoing, Registration, Resolution
+from .models import Ack, AgentPatch, ImportState, Outgoing, Registration, Resolution
 
 
 class BodyLimit:
@@ -164,6 +164,12 @@ def create_relay_app(relay, *, run_workers=True):
     @app.get("/v1/agents/{agent_id}")
     async def agent(agent_id: str, who=auth):
         agent_access(who, agent_id)
+        return status(agent_id)
+
+    @app.post("/v1/agents/{agent_id}/import")
+    async def import_state(agent_id: str, data: ImportState, if_match: str | None = Header(None), idempotency_key: str | None = Header(None), who=auth):
+        control(who, manage=True)
+        await relay.import_state(agent_id, data, if_match, key(idempotency_key))
         return status(agent_id)
 
     @app.patch("/v1/agents/{agent_id}")

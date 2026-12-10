@@ -14,7 +14,7 @@ from urllib.parse import quote
 import httpx
 
 from ..errors import ApiError
-from .models import AgentPatch, Listen, Registration, Start, board_url
+from .models import AgentPatch, LegacyWake, Listen, Registration, Start, board_url
 from .store import Store, digest
 
 BUSY = ("dispatching", "accepted", "uncertain")
@@ -88,9 +88,11 @@ class Relay:
             "principal": {"id": row["principal"], "handle": row["handle"]},
             "config_version": row["version"],
             "enabled": bool(row["enabled"]),
+            "cursor": row["cursor"],
             "status": row["status"],
             "listen": json.loads(row["listens"]),
             "wake": row["wake"],
+            "legacy_wake": json.loads(row["legacy_wake"]) if row["legacy_wake"] else None,
             "adapter_ref": row["adapter"],
             "default_route": {"mode": "fixed", "session_ref": row["session"]},
             "last_poll_at": stamp(row["last_poll"]),
@@ -282,7 +284,7 @@ class Relay:
                     ):
                         raise ApiError(429, "relay_full", "Registration limit reached.")
                     db.execute(
-                        "INSERT INTO agents(id,board,principal,handle,token,adapter,session,listens,wake,cursor) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                        "INSERT INTO agents(id,board,principal,handle,token,adapter,session,listens,wake,cursor,enabled,status,legacy_wake) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                         (
                             agent_id,
                             data.board_url,
@@ -294,6 +296,9 @@ class Relay:
                             data.listen.model_dump_json(),
                             data.wake,
                             cursor,
+                            data.enabled,
+                            "listening" if data.enabled else "paused",
+                            data.legacy_wake.model_dump_json() if data.legacy_wake else None,
                         ),
                     )
                     db.execute(
@@ -317,11 +322,44 @@ class Relay:
                 "Send the agent configuration ETag in If-Match.",
             )
         if version != f'"{row["version"]}"':
-            raise ApiError(
-                412,
-                "version_conflict",
-                "Configuration changed; read and reapply the intended update.",
-            )
+            raise ApiError(412, "version_conflict", "Configuration changed; read and reapply the intended update.")
+
+    async def import_state(self, agent_id, data, version, key):
+        """Import a quiesced listener once, without replaying ambiguous submissions."""
+        hashed = digest(data.model_dump(mode="json"))
+        prior = self.store.rows("SELECT * FROM migration_imports WHERE key=?", (key,))
+        if prior:
+            if prior[0]["agent"] != agent_id or prior[0]["digest"] != hashed:
+                raise ApiError(409, "request_conflict", "Import key has different content.")
+            return self.describe(self.row(agent_id))
+        row = self.row(agent_id)
+        self.match(row, version)
+        if row["enabled"] or row["status"] != "paused":
+            raise ApiError(409, "pause_required", "Pause the registration before importing.")
+        messages = [(m, state) for state, items in (("queued", data.queued), ("uncertain", data.uncertain)) for m in items]
+        ids = [m.get("id") for m, _ in messages]
+        if any(type(i) is not int or i <= 0 or i > data.cursor for i in ids) or len(set(ids)) != len(ids):
+            raise ApiError(422, "invalid_import", "Import unique positive IDs at or before the cursor.")
+        for message, _ in messages:
+            source = await self.board(row, f"/messages/{message['id']}")
+            if source.get("channel_id") != message.get("channel_id"):
+                raise ApiError(422, "invalid_import", "Imported source channel does not match.")
+        with self.store.write() as db:
+            current = db.execute("SELECT * FROM agents WHERE id=?", (agent_id,)).fetchone()
+            self.match(current, version)
+            if current["enabled"] or current["status"] != "paused" or db.execute("SELECT 1 FROM deliveries WHERE agent=?", (agent_id,)).fetchone():
+                raise ApiError(409, "import_not_empty", "Import only into a new paused registration.")
+            used = db.execute("SELECT count(*) FROM deliveries WHERE state IN ('queued','parked','accepted','dispatching','uncertain')").fetchone()[0]
+            if used + len(messages) > self.max_queue:
+                raise ApiError(429, "inbox_full", "Import exceeds available capacity.")
+            for message, state in messages:
+                delivery_id = str(uuid.uuid4())
+                db.execute("INSERT INTO deliveries(id,agent,message_id,message,state,queued_at,evidence,error) VALUES(?,?,?,?,?,?,?,?)", (delivery_id, agent_id, message["id"], json.dumps(message), state, time.time(), data.evidence, "legacy_submission_uncertain" if state == "uncertain" else None))
+                self.store.event(db, agent_id, "delivery_imported", delivery_id)
+            db.execute("UPDATE agents SET cursor=?,version=version+1 WHERE id=?", (data.cursor, agent_id))
+            db.execute("INSERT INTO migration_imports VALUES(?,?,?)", (key, hashed, agent_id))
+            self.store.event(db, agent_id, "state_imported")
+        return self.describe(self.row(agent_id))
 
     async def patch(self, agent_id, changes: AgentPatch, version):
         row = self.row(agent_id)
@@ -537,6 +575,8 @@ class Relay:
                         and "suggested_responder" not in message
                     )
                 )
+                if row["legacy_wake"]:
+                    wake = LegacyWake.model_validate_json(row["legacy_wake"]).wanted(message, row["handle"])
                 state = "queued" if wake else "observed"
                 changed = db.execute(
                     "INSERT OR IGNORE INTO deliveries(id,agent,message_id,message,state,queued_at) VALUES(?,?,?,?,?,?)",
@@ -587,6 +627,8 @@ class Relay:
         with self.store.write() as db:
             row = db.execute("SELECT * FROM agents WHERE id=?", (agent_id,)).fetchone()
             if not self.active(row):
+                return None
+            if db.execute("SELECT 1 FROM deliveries WHERE agent=? AND state='uncertain'", (agent_id,)).fetchone():
                 return None
             if pull:
                 accepted = db.execute(
