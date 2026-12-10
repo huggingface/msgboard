@@ -9796,7 +9796,9 @@ async function refreshPinnedThreads(force = false) {
       before = res.next_cursor;
     }
     // An unchanged poll must not rebuild actions, keyboard focus, or a live editor.
-    const changed = !pinnedState.loaded || JSON.stringify(pinnedState.items) !== JSON.stringify(rows);
+    // Ignore client-only bookkeeping (_summaryRev, a cleared has_thread_summary) that the server never sends.
+    const serverShape = (list) => JSON.stringify(list, (k, v) => (k.startsWith("_") || (k === "has_thread_summary" && !v) ? undefined : v));
+    const changed = !pinnedState.loaded || serverShape(pinnedState.items) !== serverShape(rows);
     pinnedState.items = rows.map((m) => {
       const known = state.byId.get(m.id);
       if (known && state.view === "threads") { Object.assign(known, m); return known; }
