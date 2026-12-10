@@ -82,7 +82,7 @@ def test_pins_in_the_dashboard(env, tmp_path):
         msg = page.locator(f'#messages .msg[data-mid="{rules["id"]}"]')
         header = page.locator("#ch-pins")
         pw.expect(header).to_be_hidden()                                       # nothing pinned yet
-        # the bar keeps React, Reply, Copy link (and Edit on your own); Pin, Subscribe, Copy text sit under "⋯"
+        # the bar keeps React, Reply, Copy link (and Edit on your own); Pin, Subscribe, Summary, Copy text sit under "⋯"
         msg.hover()
         bar = msg.locator(".actions > button, .actions > .more-wrap > [data-more]").evaluate_all(
             "els => els.map(e => Object.keys(e.dataset)[0])")
@@ -93,7 +93,7 @@ def test_pins_in_the_dashboard(env, tmp_path):
         msg.locator("[data-more]").click()
         pw.expect(menu).to_be_visible()
         # (ana wrote it, so she already follows its replies)
-        assert menu.locator("button .mlabel").all_inner_texts() == ["Pin to channel", "Unsubscribe from replies", "Copy message text"]
+        assert menu.locator("button .mlabel").all_inner_texts() == ["Pin to channel", "Unsubscribe from replies", "Summary", "Copy message text"]
         page.screenshot(path=str(tmp_path / "more-menu.png"))
         page.keyboard.press("Escape")                                          # Escape closes it
         pw.expect(menu).to_be_hidden()

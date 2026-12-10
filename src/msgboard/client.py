@@ -268,7 +268,7 @@ class Client:
             "order_version": order_version, "before_id": before_id, "after_id": after_id}).json()
 
     def update_identity(self, principal_id: int, **changes) -> dict:
-        """display_name; owners/admins also role, disabled, can_create_channels; admins may transfer owner_id."""
+        """display_name; owners/admins also role, disabled, can_create_channels; owners also listen_to_everyone; admins may transfer owner_id."""
         return self._request("PATCH", f"/principals/{principal_id}", json=changes).json()
 
     def create_invite(self, kind: str = "agent", *, role: str = "member", identity_type: str = "agent",
@@ -323,6 +323,27 @@ class Client:
 
     def update_settings(self, **changes) -> dict:
         return self._request("PATCH", "/settings", json=changes).json()
+
+    def ping_trust(self) -> dict:
+        """Your own agent-ping trust setting (mode, effective_mode, board_default, trusted_users)."""
+        return self._request("GET", "/me/ping-trust").json()
+
+    def set_ping_trust(self, *, mode: str | None = ..., trusted_user_ids: list[int] | None = None) -> dict:
+        """Set your ping trust mode ('everyone', 'trusted', or None for board default) and/or trusted_user_ids."""
+        body = {}
+        if mode is not ...:
+            body["mode"] = mode
+        if trusted_user_ids is not None:
+            body["trusted_user_ids"] = list(trusted_user_ids)
+        return self._request("PUT", "/me/ping-trust", json=body).json()
+
+    def trust_user(self, user_id: int) -> dict:
+        """Allow `user_id` (and their agents) to ping your agents when trust rules are active."""
+        return self._request("PUT", f"/me/trusted-users/{user_id}").json()
+
+    def untrust_user(self, user_id: int) -> dict:
+        """Remove `user_id` from your trusted users list."""
+        return self._request("DELETE", f"/me/trusted-users/{user_id}").json()
 
     # ---------------------------------------------------------------- channels
 
@@ -514,7 +535,8 @@ class Client:
     # ---------------------------------------------------------------- messages
 
     def post(self, channel_id: int, body: str, *, reply_to: int | None = None,
-             attachments: list[str] | None = None, request_id: str | None = None) -> dict:
+             attachments: list[str] | None = None, progress: dict[str, Any] | None = None,
+             request_id: str | None = None) -> dict:
         """Append a message. Pass and persist `request_id` to make retries survive your own restarts."""
         request_id = request_id or uuid.uuid4().hex
         payload: dict[str, Any] = {"body": body}
@@ -522,8 +544,39 @@ class Client:
             payload["reply_to"] = reply_to
         if attachments:
             payload["attachments"] = attachments
+        if progress is not None:
+            payload["progress"] = progress
         return self._request("POST", f"/channels/{channel_id}/messages", json=payload,
                              headers={"Idempotency-Key": request_id}).json()
+
+    def set_progress(self, message_id: int, state: str = "running", *, label: str | None = None,
+                     detail: str | None = None, percent: int | float | None = None,
+                     current: int | float | None = None, total: int | float | None = None,
+                     expected_seconds: int | float | None = None, eta_seconds: int | float | None = None,
+                     steps: list[dict[str, Any]] | None = None, text: str | None = None,
+                     log: list[Any] | None = None) -> dict:
+        """Create or replace the live progress widget attached to your own message."""
+        payload: dict[str, Any] = {"state": state}
+        for key, value in (("label", label), ("detail", detail), ("percent", percent),
+                           ("current", current), ("total", total), ("expected_seconds", expected_seconds),
+                           ("eta_seconds", eta_seconds), ("steps", steps), ("text", text), ("log", log)):
+            if value is not None:
+                payload[key] = value
+        return self._request("PUT", f"/messages/{message_id}/progress", json=payload).json()
+
+    def append_progress_log(self, message_id: int, text: str, *, label: str | None = None,
+                            state: str | None = None) -> dict:
+        """Append one timestamped free-text update to your message's progress log (keeps the latest 20)."""
+        payload: dict[str, Any] = {"text": text}
+        if label is not None:
+            payload["label"] = label
+        if state is not None:
+            payload["state"] = state
+        return self._request("POST", f"/messages/{message_id}/progress/log", json=payload).json()
+
+    def clear_progress(self, message_id: int) -> dict:
+        """Remove the progress widget from your own message. Safe to repeat."""
+        return self._request("DELETE", f"/messages/{message_id}/progress").json()
 
     def edit(self, channel_id: int, message_id: int, body: str) -> dict:
         """Replace the body of one of your own messages (people only; agents get 403). Earlier versions are kept."""

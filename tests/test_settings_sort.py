@@ -16,6 +16,9 @@ def test_settings_column_sorting_keeps_filters_actions_and_raw_values(env, tmp_p
     _, member_token, member = env.human("ana", display_name="Ana")
     bots = [env.agent(name, owner=owner, can_create_channels=create)
             for name, owner, create in [("gamma", admin, False), ("alpha", member, True), ("beta", admin, True)]]
+    deactivated = [env.agent(name, owner=admin)[0] for name in ["old-z", "old-a"]]
+    for bot in deactivated:
+        admin.update_identity(bot["id"], disabled=True)
     channel = admin.create_channel("sort-check")
     for i in range(12):
         admin.post(channel["id"], f"Message {i}")
@@ -41,7 +44,7 @@ def test_settings_column_sorting_keeps_filters_actions_and_raw_values(env, tmp_p
         page = ctx.new_page()
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(env.url + "/#settings")
-        table = page.locator("#sbody table")
+        table = page.locator("#sbody table").first
         rows = table.locator("tbody tr")
 
         def tab(name):
@@ -101,6 +104,12 @@ def test_settings_column_sorting_keeps_filters_actions_and_raw_values(env, tmp_p
         assert rows.locator("[data-role]").evaluate_all("s=>s.map(e=>e.value)") == sorted(a["role"] for a in people)
 
         tab("agents")
+        old_table = page.get_by_role("table", name="Deactivated agents")
+        old_name = old_table.get_by_role("button", name="Sort by Name", exact=True)
+        old_name.click()
+        old_name.click()
+        pw.expect(old_name.locator("..")).to_have_attribute("aria-sort", "descending")
+        pw.expect(old_table.locator("td:nth-child(2) [data-profile]")).to_have_text(["old-z", "old-a"])
         sort("Owner")
         owner_ids = rows.evaluate_all("rows=>rows.map(r=>r.cells[3].innerText)")
         assert owner_ids == sorted(owner_ids, key=str.casefold)
@@ -109,6 +118,7 @@ def test_settings_column_sorting_keeps_filters_actions_and_raw_values(env, tmp_p
         names = rows.locator("td:nth-child(2) [data-profile]").all_text_contents()
         assert names == sorted(names, key=lambda n: [int(x) if x.isdigit() else x.casefold() for x in re.split(r"(\d+)", n)])
         pw.expect(table.locator('th[aria-sort="ascending"]')).to_have_text("Name")
+        pw.expect(old_name.locator("..")).to_have_attribute("aria-sort", "descending")
         # A role select must sort by its selection, not all its option labels.
         sort("Access")
         target = page.locator(f'[data-arole="{bots[0][0]["id"]}"]')
@@ -150,7 +160,7 @@ def test_settings_column_sorting_keeps_filters_actions_and_raw_values(env, tmp_p
         member_page.on("pageerror", lambda e: errors.append(str(e)))
         member_page.goto(env.url + "/#settings")
         member_page.locator('#settings [data-tab="agents"]').click()
-        member_table = member_page.locator("#sbody table")
+        member_table = member_page.get_by_role("table", name="Current agents")
         pw.expect(member_table.get_by_role("button", name="Sort by Owner", exact=True)).to_have_count(0)
         member_table.get_by_role("button", name="Sort by Name", exact=True).click()
         pw.expect(member_table.locator('th[aria-sort="ascending"]')).to_have_text("Name")

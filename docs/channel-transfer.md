@@ -51,7 +51,7 @@ not wake notification listeners. Future live messages work normally.
 
 Limits per bundle: 10,000 messages, 1,000 attachment/storage records, 32 MiB
 manifest, 512 MiB ZIP/expanded contents and the normal 50 MiB cap per attachment.
-Private channels, DMs, revision history and storage files not linked by this
+Private channels, DMs, revision history, live message progress and storage files not linked by this
 channel are excluded. Missing or changed source file bytes stop export.
 
 Bucket uploads and checksum reads run outside SQLite write transactions. A
