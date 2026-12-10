@@ -724,7 +724,7 @@ SCHEMA_V38 = """
 -- v38: live progress widget attached to a message (1:1, author-owned, updated in place via edit_rev).
 CREATE TABLE message_progress (
     message_id    INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
-    state         TEXT NOT NULL CHECK (state IN ('running', 'done', 'failed')),
+    state         TEXT NOT NULL CHECK (state IN ('running', 'done', 'failed', 'cancelled')),
     payload_json  TEXT NOT NULL,
     started_at    REAL NOT NULL,
     updated_at    REAL NOT NULL,

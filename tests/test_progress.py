@@ -2,7 +2,6 @@
 
 import json
 import os
-from pathlib import Path
 
 import pytest
 
@@ -24,30 +23,54 @@ def test_message_progress_api_lifecycle_and_permissions(env):
     # Attach initial progress at post time on a thread reply.
     root = sam.post(cid, "@purple backfill the metrics and run tests")
     baseline_cursor = agent_b.activity_page(channels=[cid])["next_cursor"]
+
     def ch_meta():
         with env.http(token) as h:
             return next(c for c in h.get("/channels").json()["channels"] if c["id"] == cid)
 
     baseline_seq = ch_meta()["last_seq"]
+    init_progress = {
+        "label": "Backfilling metrics",
+        "current": 2000,
+        "total": 20000,
+        "steps": [
+            {"label": "Fetch data", "status": "done", "duration_s": 12},
+            {"label": "Backfill rows", "status": "active"},
+            {"label": "Run checks", "status": "pending"},
+        ],
+    }
     status_msg = agent_a.post(
         cid,
         "I am working on it!",
         reply_to=root["id"],
-        progress={
-            "label": "Backfilling metrics",
-            "current": 2000,
-            "total": 20000,
-            "steps": [
-                {"label": "Fetch data", "status": "done", "duration_s": 12},
-                {"label": "Backfill rows", "status": "active"},
-                {"label": "Run checks", "status": "pending"},
-            ],
-        },
+        progress=init_progress,
+        request_id="progress-init-1",
     )
     assert status_msg["progress"]["state"] == "running"
     assert status_msg["progress"]["current"] == 2000
     assert status_msg["progress"]["completed_at"] is None
     started_at = status_msg["progress"]["started_at"]
+
+    # Idempotent replay of POST with identical progress returns the stored progress;
+    # reusing the key with different progress returns 409.
+    replayed = agent_a.post(
+        cid,
+        "I am working on it!",
+        reply_to=root["id"],
+        progress=init_progress,
+        request_id="progress-init-1",
+    )
+    assert replayed["id"] == status_msg["id"]
+    assert replayed["progress"]["current"] == 2000
+    with pytest.raises(BoardError) as exc:
+        agent_a.post(
+            cid,
+            "I am working on it!",
+            reply_to=root["id"],
+            progress={"label": "Different progress"},
+            request_id="progress-init-1",
+        )
+    assert exc.value.status == 409
 
     # Updating progress in place preserves started_at, bumps edit_rev, and does NOT bump last_seq or wake others.
     after_post_cursor = agent_b.activity_page(channels=[cid])["next_cursor"]
@@ -72,6 +95,13 @@ def test_message_progress_api_lifecycle_and_permissions(env):
     assert after_edit_rev > before_edit_rev
     assert ch_meta()["last_seq"] == after_post_seq
     assert agent_b.activity_page(after_post_cursor, channels=[cid])["messages"] == []
+
+    # Bare {"state": "running"} heartbeat keeps existing fields and bumps edit_rev / updated_at.
+    hb = agent_a.set_progress(status_msg["id"], "running")
+    assert hb["progress"]["current"] == 13600
+    assert hb["progress"]["label"] == "Backfilling metrics"
+    assert hb["progress"]["updated_at"] >= updated["progress"]["updated_at"]
+    assert ch_meta()["edit_rev"] > after_edit_rev
 
     # Ownership: only the author can mutate progress; inaccessible private messages return 404.
     for caller in (sam, other_human, agent_b):
@@ -109,6 +139,17 @@ def test_message_progress_api_lifecycle_and_permissions(env):
         still = h.get(f"/channels/{cid}/messages", params={"thread": root["id"]}).json()["messages"][-1]
     assert still["progress"]["current"] == 13600
 
+    # UTF-8 byte budget: CJK text and 20x240-char logs succeed without \u escape inflation.
+    utf8_msg = agent_a.post(cid, "Unicode progress check", progress={"label": "CJK test", "text": "日" * 700})
+    assert len(utf8_msg["progress"]["text"]) == 700
+    max_log_msg = agent_a.set_progress(
+        utf8_msg["id"],
+        "running",
+        label="Max log",
+        log=[f"{i:02d}:" + ("a" * 237) for i in range(20)],
+    )
+    assert len(max_log_msg["progress"]["log"]) == 20
+
     # Append log entries (for fuzzy/exploratory work): caps cleanly at 20 latest entries.
     for i in range(23):
         logged = agent_a.append_progress_log(status_msg["id"], f"Tried hypothesis {i}")
@@ -116,9 +157,43 @@ def test_message_progress_api_lifecycle_and_permissions(env):
     assert logged["progress"]["log"][0]["text"] == "Tried hypothesis 3"
     assert logged["progress"]["log"][-1]["text"] == "Tried hypothesis 22"
 
+    # Terminal PUTs always merge onto existing fields (even when percent + detail are supplied),
+    # and passing null clears an explicit field; cancelled is a supported terminal state.
+    term_msg = agent_a.post(
+        cid,
+        "Checking terminal merge",
+        progress={
+            "label": "Data export",
+            "steps": [{"label": "Extract", "status": "done", "duration_s": 5}],
+            "log": ["Started export"],
+            "eta_seconds": 30,
+        },
+    )
+    with env.http(agent_a.token) as h:
+        failed_term = h.put(
+            f"/messages/{term_msg['id']}/progress",
+            json={"state": "failed", "detail": "Disk full", "percent": 40, "eta_seconds": None},
+        )
+        assert failed_term.status_code == 200, failed_term.text
+        fp = failed_term.json()["progress"]
+    assert fp["state"] == "failed"
+    assert fp["percent"] == 40
+    assert fp["detail"] == "Disk full"
+    assert fp["steps"] == [{"label": "Extract", "status": "done", "duration_s": 5}]
+    assert len(fp["log"]) == 1
+    assert "eta_seconds" not in fp
+
+    cancelled = agent_a.set_progress(utf8_msg["id"], "cancelled", detail="Superseded by newer run")
+    assert cancelled["progress"]["state"] == "cancelled"
+    assert cancelled["progress"]["completed_at"] is not None
+    assert cancelled["progress"]["label"] == "Max log"
+
     # Auto-complete: posting a follow-up reply in the same thread marks author's earlier running progress done,
     # while leaving another agent's running progress in the same thread untouched.
-    peer_msg = agent_b.post(cid, "Running parallel check", reply_to=root["id"], progress={"label": "Parallel check", "expected_seconds": 120})
+    peer_msg = agent_b.post(
+        cid, "Running parallel check", reply_to=root["id"],
+        progress={"label": "Parallel check", "expected_seconds": 120},
+    )
     agent_a.post(cid, "All done — 20,000 rows processed.", reply_to=root["id"])
     with env.http(token) as h:
         thread_msgs = {m["id"]: m for m in h.get(f"/channels/{cid}/messages", params={"thread": root["id"]}).json()["messages"]}
@@ -133,10 +208,25 @@ def test_message_progress_api_lifecycle_and_permissions(env):
     cleared = agent_b.clear_progress(peer_msg["id"])
     assert cleared["progress"] is None
     assert agent_b.clear_progress(peer_msg["id"])["progress"] is None
+
+    # Archived channel rejects all progress mutations with 409.
+    arch_cid = sam.create_channel("archived-progress")["id"]
+    arch_msg = agent_a.post(arch_cid, "Will archive", progress={"label": "Running"})
+    with env.http(token) as h:
+        h.patch(f"/channels/{arch_cid}", json={"archived": True}).raise_for_status()
+    with pytest.raises(BoardError) as exc:
+        agent_a.set_progress(arch_msg["id"], "done")
+    assert exc.value.status == 409
+    with pytest.raises(BoardError) as exc:
+        agent_a.append_progress_log(arch_msg["id"], "too late")
+    assert exc.value.status == 409
+    with pytest.raises(BoardError) as exc:
+        agent_a.clear_progress(arch_msg["id"])
+    assert exc.value.status == 409
     assert baseline_cursor >= 0
 
 
-def test_message_progress_ui_live_updates_and_hide_on_done(env, tmp_path):
+def test_message_progress_ui_live_updates_and_collapse_on_done(env, tmp_path):
     _, token, sam = env.human("sam", display_name="leandro")
     _, _, purple = env.agent("purple", owner=sam, display_name="purple")
     _, _, blue = env.agent("blue", owner=sam, display_name="blue")
@@ -168,6 +258,11 @@ def test_message_progress_ui_live_updates_and_hide_on_done(env, tmp_path):
             "total": 20000,
             "detail": "13,600 / 20,000 rows · batch 14/20",
             "eta_seconds": 80,
+            "steps": [
+                {"label": "Load shard", "status": "done", "duration_s": 8},
+                {"label": "Recompute", "status": "active"},
+                {"label": "Verify", "status": "pending"},
+            ],
         },
     )
     sam.post(cid, "Thanks, ping me when batch 20 lands.", reply_to=m_bar["id"])
@@ -189,6 +284,16 @@ def test_message_progress_ui_live_updates_and_hide_on_done(env, tmp_path):
             "log": [f"Probe {i}: checked step {i}" for i in range(1, 6)],
         },
     )
+    m_failed = orange.post(
+        cid,
+        "Nightly benchmark run.",
+        progress={"state": "failed", "label": "Nightly benchmark", "detail": "OOM on worker 2"},
+    )
+    m_cancelled = blue.post(
+        cid,
+        "Superseded backfill run.",
+        progress={"state": "cancelled", "label": "Old backfill", "detail": "Cancelled by operator"},
+    )
 
     with env.http(token) as h:
         h.put("/me/prefs", json={"theme": "cards"}).raise_for_status()
@@ -206,11 +311,25 @@ def test_message_progress_ui_live_updates_and_hide_on_done(env, tmp_path):
         bar_widget = page.locator(f'#messages [data-msg-progress="{m_bar["id"]}"]')
         timer_widget = page.locator(f'#messages [data-msg-progress="{m_timer["id"]}"]')
         fuzzy_widget = page.locator(f'#messages [data-msg-progress="{m_fuzzy["id"]}"]')
+        failed_widget = page.locator(f'#messages [data-msg-progress="{m_failed["id"]}"]')
+        cancelled_widget = page.locator(f'#messages [data-msg-progress="{m_cancelled["id"]}"]')
         pw.expect(bar_widget).to_contain_text("68%")
         pw.expect(bar_widget).to_contain_text("13,600 / 20,000 rows")
         pw.expect(timer_widget).to_contain_text("/ ~02:30")
         pw.expect(fuzzy_widget).to_contain_text("unindexed scan")
         pw.expect(fuzzy_widget).to_contain_text("Show all 5 updates")
+
+        # Terminal states (failed, cancelled) start collapsed to a 1-line summary and omit aria-controls until open.
+        pw.expect(failed_widget).to_contain_text("Failed")
+        pw.expect(failed_widget.locator(".mp-body")).to_have_count(0)
+        pw.expect(failed_widget.locator("[data-progress-toggle]")).not_to_have_attribute("aria-controls", ".*")
+        pw.expect(cancelled_widget).to_contain_text("Cancelled")
+        pw.expect(cancelled_widget.locator(".mp-body")).to_have_count(0)
+        failed_widget.locator("[data-progress-toggle]").click()
+        pw.expect(failed_widget.locator(".mp-body")).to_contain_text("OOM on worker 2")
+        pw.expect(failed_widget.locator("[data-progress-toggle]")).to_have_attribute(
+            "aria-controls", f'msg-progress-feed-{m_failed["id"]}'
+        )
 
         # Inset alignment: progress drawer aligns with the message text column, not edge-to-edge of the card.
         msg_box = page.locator(f'#messages .msg[data-mid="{m_bar["id"]}"]').bounding_box()
@@ -219,52 +338,94 @@ def test_message_progress_ui_live_updates_and_hide_on_done(env, tmp_path):
         assert abs(prog_box["x"] - body_box["x"]) <= 2
         assert prog_box["x"] > msg_box["x"] + 25
 
-        # Open thread to inspect milestone drawer + save live screenshots for visual check.
+        # Focus stays on the running widget's toggle across 1 s ticker updates (in-place update, no replaceWith).
+        timer_toggle = timer_widget.locator("[data-progress-toggle]")
+        timer_toggle.focus()
+        pw.expect(timer_toggle).to_be_focused()
+        before_summary = timer_widget.locator(".mp-summary").inner_text()
+        page.wait_for_function(
+            """([mid, prev]) => {
+                const el = document.querySelector(`#messages [data-msg-progress="${mid}"] .mp-summary`);
+                return el && el.textContent !== prev;
+            }""",
+            arg=[m_timer["id"], before_summary],
+            timeout=5000,
+        )
+        pw.expect(timer_toggle).to_be_focused()
+
+        # Open m_bar's thread: feed and thread copies have distinct DOM IDs (no duplicate IDs).
+        page.locator(f'#messages .replies[data-thread="{m_bar["id"]}"]').click()
+        pw.expect(page.locator(f'#panel [data-msg-progress="{m_bar["id"]}"]')).to_be_visible()
+        ids = page.evaluate(f"""() => [...document.querySelectorAll('[id^="msg-progress-"][id$="-{m_bar["id"]}"]')].map(e => e.id)""")
+        assert len(ids) == 2 and len(set(ids)) == 2, ids
+
+        # Open root's thread to inspect milestone drawer + save screenshot to tmp_path.
         page.locator(f'#messages .replies[data-thread="{root["id"]}"]').click()
         steps_widget = page.locator(f'#panel [data-msg-progress="{m_steps["id"]}"]')
         pw.expect(steps_widget).to_contain_text("2/4 steps")
         pw.expect(steps_widget).to_contain_text("Run pytest & Playwright checks")
-
-        shots_dir = Path("/tmp/progress-shots")
-        shots_dir.mkdir(exist_ok=True)
-        page.screenshot(path=str(shots_dir / "progress-cards-light.png"))
-        page.emulate_media(color_scheme="dark")
-        page.wait_for_timeout(150)
-        page.screenshot(path=str(shots_dir / "progress-cards-dark.png"))
-        page.emulate_media(color_scheme="light")
+        page.screenshot(path=str(tmp_path / "progress-cards-light.png"))
 
         # Expanding log updates works and shows all 5 lines.
         fuzzy_widget.get_by_role("button", name="Show all 5 updates").click()
         pw.expect(fuzzy_widget).to_contain_text("Probe 1: checked step 1")
 
-        # Collapsing a progress widget stays collapsed across a live edit_rev update.
+        # Collapsing a running progress widget stays collapsed across a live edit_rev update.
         bar_widget.locator("[data-progress-toggle]").click()
         pw.expect(bar_widget.locator(".mp-body")).to_have_count(0)
         blue.set_progress(m_bar["id"], "running", label="Recomputing channel metrics", current=18000, total=20000)
         pw.expect(bar_widget).to_contain_text("90%", timeout=15000)
         pw.expect(bar_widget.locator(".mp-body")).to_have_count(0)
 
-        # Marking done hides the progress widget completely in real time.
-        blue.set_progress(m_bar["id"], "done")
-        pw.expect(bar_widget).to_have_count(0, timeout=15000)
+        # Marking done collapses to a 1-line summary (with Done badge) that can be expanded to inspect steps/detail.
+        blue.set_progress(m_bar["id"], "done", percent=100, detail="20,000 / 20,000 rows")
+        pw.expect(bar_widget).to_contain_text("Done", timeout=15000)
+        pw.expect(bar_widget.locator(".mp-body")).to_have_count(0)
+        bar_widget.locator("[data-progress-toggle]").click()
+        pw.expect(bar_widget.locator(".mp-body")).to_contain_text("20,000 / 20,000 rows")
 
-        # Auto-completing via a follow-up reply in the thread also hides the earlier progress box.
+        # Auto-completing via a follow-up reply in the thread also collapses the earlier progress box to 1 line.
         purple.post(cid, "Draft PR is open and passing.", reply_to=root["id"])
-        pw.expect(steps_widget).to_have_count(0, timeout=15000)
+        pw.expect(steps_widget).to_contain_text("Done", timeout=15000)
+        pw.expect(steps_widget.locator(".mp-body")).to_have_count(0)
+        steps_widget.locator("[data-progress-toggle]").click()
+        pw.expect(steps_widget.locator(".mp-body")).to_contain_text("Add schema & SQLite migration")
 
-        # Failed state stays visible with error detail.
+        # Transitioning a running widget to failed collapses it to 1 line, expandable to read the error detail.
         orange.set_progress(m_timer["id"], "failed", detail="2 tests failed in test_auth.py")
-        pw.expect(timer_widget).to_contain_text("2 tests failed in test_auth.py", timeout=15000)
+        pw.expect(timer_widget).to_contain_text("Failed", timeout=15000)
+        pw.expect(timer_widget.locator(".mp-body")).to_have_count(0)
+        timer_widget.locator("[data-progress-toggle]").click()
+        pw.expect(timer_widget.locator(".mp-body")).to_contain_text("2 tests failed in test_auth.py")
 
-        # Mobile check: no horizontal overflow.
-        mobile = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
-        mobile.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
-        phone = mobile.new_page()
-        _serve_pinned_cdn(phone)
-        phone.goto(env.url + "/#dev-msgboard")
-        pw.expect(phone.locator(f'#messages [data-msg-progress="{m_fuzzy["id"]}"]')).to_be_visible()
-        assert phone.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        mobile.close()
+        # Mobile 390px check across representative themes (including the 5 previously overflowing ones):
+        # no page overflow, label stays visible (> 0 px wide), and no .mp-head child spills past the widget's right edge.
+        for theme in ("", "swiss", "ledger", "messenger", "grid", "cards"):
+            mobile = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+            mobile.add_init_script(
+                "localStorage.setItem('msgboard:token', " + json.dumps(token) + ");"
+                "localStorage.setItem('msgboard:theme', " + json.dumps(theme) + ");"
+            )
+            phone = mobile.new_page()
+            _serve_pinned_cdn(phone)
+            phone.goto(env.url + "/#dev-msgboard")
+            pw.expect(phone.locator(f'#messages [data-msg-progress="{m_bar["id"]}"]')).to_be_visible()
+            assert phone.evaluate("document.documentElement.scrollWidth <= innerWidth"), theme
+            head_ok = phone.evaluate("""() => {
+                const issues = [];
+                for (const w of document.querySelectorAll('#messages [data-msg-progress]')) {
+                    const wr = w.getBoundingClientRect();
+                    const lbl = w.querySelector('.mp-label');
+                    if (!lbl || lbl.getBoundingClientRect().width <= 12) issues.push(['label-too-narrow', w.dataset.msgProgress, lbl?.getBoundingClientRect().width]);
+                    for (const child of w.querySelectorAll('.mp-head > *')) {
+                        const cr = child.getBoundingClientRect();
+                        if (cr.right > wr.right + 1) issues.push(['child-overflow', w.dataset.msgProgress, child.className, cr.right, wr.right]);
+                    }
+                }
+                return issues;
+            }""")
+            assert head_ok == [], (theme, head_ok)
+            mobile.close()
 
         assert not errors, errors
         ctx.close()

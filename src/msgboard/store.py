@@ -1846,15 +1846,34 @@ def _attach_pins(conn, messages: list[dict], viewer: Principal | None = None) ->
     _attach_progress(conn, messages)
 
 
-PROGRESS_STATES = ("running", "done", "failed")
+PROGRESS_STATES = ("running", "done", "failed", "cancelled")
+PROGRESS_TERMINAL_STATES = ("done", "failed", "cancelled")
 PROGRESS_STEP_STATUSES = ("done", "active", "pending")
 PROGRESS_MAX_STEPS = 20
 PROGRESS_MAX_LOG = 20
-PROGRESS_MAX_BYTES = 4096
+PROGRESS_MAX_BYTES = 8192
 PROGRESS_ALLOWED_KEYS = frozenset({
     "state", "label", "detail", "percent", "current", "total",
     "expected_seconds", "eta_seconds", "steps", "text", "log",
 })
+
+
+def _encode_progress(fields: dict) -> str:
+    return json.dumps(fields, separators=(",", ":"), sort_keys=True, ensure_ascii=False)
+
+
+def _trim_and_encode_progress(fields: dict) -> str:
+    """Serialize progress as compact UTF-8 JSON, trimming oldest log lines if needed to fit PROGRESS_MAX_BYTES."""
+    encoded = _encode_progress(fields)
+    if len(encoded.encode("utf-8")) > PROGRESS_MAX_BYTES and isinstance(fields.get("log"), list):
+        log = list(fields["log"])
+        while len(encoded.encode("utf-8")) > PROGRESS_MAX_BYTES and len(log) > 1:
+            log.pop(0)
+            fields["log"] = log
+            encoded = _encode_progress(fields)
+    if len(encoded.encode("utf-8")) > PROGRESS_MAX_BYTES:
+        raise ApiError(413, "too_large", f"progress payload exceeds {PROGRESS_MAX_BYTES} bytes")
+    return encoded
 
 
 def _num(val: Any, name: str, *, lo: float = 0, hi: float | None = None, gt: float | None = None) -> int | float:
@@ -1958,9 +1977,7 @@ def normalize_progress(payload: Any, *, now: float | None = None, allow_state_on
             clean_log.append({"text": etext.strip(), "at": eat})
         if clean_log:
             fields["log"] = clean_log
-    encoded = json.dumps(fields, separators=(",", ":"), sort_keys=True).encode()
-    if len(encoded) > PROGRESS_MAX_BYTES:
-        raise ApiError(413, "too_large", f"progress payload exceeds {PROGRESS_MAX_BYTES} bytes")
+    _trim_and_encode_progress(fields)
     return state, fields
 
 
@@ -2123,19 +2140,28 @@ def post_message(conn, p: Principal, channel_id: int, request_id: str, normalize
         if joined.rowcount:
             audit(conn, p.id, "channel.add_member", f"channel:{channel_id}", {"principal_id": p.id}, now)
     _record_mentions(conn, channel, cur.lastrowid, normalized["body"], p.id)
+    out_progress = None
     if normalized.get("progress") is not None:
         pinfo = normalized["progress"]
         pstate = pinfo["state"]
         pfields = dict(pinfo["fields"])
         if "log" in pfields:
             pfields["log"] = [{"text": e["text"], "at": now if e.get("at") is None else e["at"]} for e in pfields["log"]]
-        completed_at = now if pstate in ("done", "failed") else None
+        encoded = _trim_and_encode_progress(pfields)
+        completed_at = now if pstate in PROGRESS_TERMINAL_STATES else None
         conn.execute(
             """INSERT INTO message_progress (message_id, state, payload_json, started_at, updated_at, completed_at)
                VALUES (?, ?, ?, ?, ?, ?)""",
-            (cur.lastrowid, pstate, json.dumps(pfields, separators=(",", ":"), sort_keys=True), now, now, completed_at),
+            (cur.lastrowid, pstate, encoded, now, now, completed_at),
         )
-    if thread_id is not None:
+        out_progress = {
+            **pfields,
+            "state": pstate,
+            "started_at": now,
+            "updated_at": now,
+            "completed_at": completed_at,
+        }
+    if thread_id is not None and conn.execute("PRAGMA user_version").fetchone()[0] >= 37:
         # Auto-complete earlier running progress from the same author in this thread so forgotten bars never stick.
         prior_running = [r[0] for r in conn.execute(
             """SELECT mp.message_id FROM message_progress mp
@@ -2157,7 +2183,7 @@ def post_message(conn, p: Principal, channel_id: int, request_id: str, normalize
     out = _message_json(row)
     _attach_mentions(conn, [out], p)
     _attach_reactions(conn, [out], p.id, p)
-    _attach_progress(conn, [out])
+    out["progress"] = out_progress
     return out, True
 
 
@@ -2761,17 +2787,19 @@ def set_progress(conn, p: Principal, channel_id: int, message_id: int, payload: 
         raise conflict("channel_archived", "channel is archived")
     state, fields = normalize_progress(payload, now=now)
     existing = conn.execute("SELECT * FROM message_progress WHERE message_id = ?", (message_id,)).fetchone()
-    if existing is not None and state in ("done", "failed") and not fields:
-        # Shorthand {"state": "done"} or {"state": "failed"} preserves existing metadata.
-        fields = json.loads(existing["payload_json"]) if existing["payload_json"] else {}
-    elif existing is not None and state in ("done", "failed") and set(payload) <= {"state", "detail", "label"}:
-        # Preserve steps/counts/log when finishing with a short final label or error detail.
+    if existing is not None and state in PROGRESS_TERMINAL_STATES:
+        # Terminal PUTs always merge onto existing fields so steps, label and log stay inspectable;
+        # passing null explicitly clears a field.
         prev = json.loads(existing["payload_json"]) if existing["payload_json"] else {}
+        for k, v in payload.items():
+            if k != "state" and v is None:
+                prev.pop(k, None)
         prev.update(fields)
         fields = prev
-    encoded = json.dumps(fields, separators=(",", ":"), sort_keys=True)
-    if len(encoded.encode()) > PROGRESS_MAX_BYTES:
-        raise ApiError(413, "too_large", f"progress payload exceeds {PROGRESS_MAX_BYTES} bytes")
+    elif existing is not None and state == "running" and not fields and set(payload) <= {"state"}:
+        # Bare {"state": "running"} heartbeat preserves existing metadata and refreshes updated_at.
+        fields = json.loads(existing["payload_json"]) if existing["payload_json"] else {}
+    encoded = _trim_and_encode_progress(fields)
     started_at = existing["started_at"] if existing is not None else now
     completed_at = None if state == "running" else (existing["completed_at"] if existing is not None and existing["completed_at"] is not None and existing["state"] == state else now)
     changed = (existing is None or existing["state"] != state or existing["payload_json"] != encoded)
@@ -2846,13 +2874,7 @@ def append_progress_log(conn, p: Principal, channel_id: int, message_id: int, pa
     log.append({"text": text.strip(), "at": now})
     log = log[-PROGRESS_MAX_LOG:]
     fields["log"] = log
-    # Drop oldest log entries if total JSON would exceed PROGRESS_MAX_BYTES.
-    while len(json.dumps(fields, separators=(",", ":"), sort_keys=True).encode()) > PROGRESS_MAX_BYTES and len(log) > 1:
-        log.pop(0)
-        fields["log"] = log
-    encoded = json.dumps(fields, separators=(",", ":"), sort_keys=True)
-    if len(encoded.encode()) > PROGRESS_MAX_BYTES:
-        raise ApiError(413, "too_large", f"progress payload exceeds {PROGRESS_MAX_BYTES} bytes")
+    encoded = _trim_and_encode_progress(fields)
     started_at = existing["started_at"] if existing is not None else now
     completed_at = None if state == "running" else (existing["completed_at"] if existing is not None and existing["completed_at"] is not None and existing["state"] == state else now)
     if existing is None:
