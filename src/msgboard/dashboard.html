@@ -11392,11 +11392,15 @@ function renderActivity() {
     } catch (e) { $("act-read-all").disabled = false; alert("Could not mark as read: " + e.message); }
   };
   // clamped to whole lines; "Show more" only where something is hidden
-  $("activity").querySelectorAll(".act").forEach((el) => {
+  // Batch layout reads before DOM writes so revealing buttons does not thrash style/layout across rows.
+  const clamped = [...$("activity").querySelectorAll(".act")].map((el) => {
     const body = el.querySelector(".body"), more = el.querySelector(".more");
-    if (body.scrollHeight > body.clientHeight + 2) more.classList.remove("hidden");
-    more.onclick = (e) => { e.stopPropagation(); const open = body.classList.toggle("clamp"); more.textContent = open ? "Show more" : "Show less"; };
+    return [body, more, body.scrollHeight > body.clientHeight + 2];
   });
+  for (const [body, more, overflow] of clamped) {
+    if (overflow) more.classList.remove("hidden");
+    more.onclick = (e) => { e.stopPropagation(); const open = body.classList.toggle("clamp"); more.textContent = open ? "Show more" : "Show less"; };
+  }
   $("activity").querySelectorAll("[data-act-msg]").forEach((el) => el.onclick = (e) => {
     if (e.target.closest(".mention, .chan-link, a, .more")) return;   // those go to their own place
     const it = items.find((x) => (x.m || x.g.message).id === Number(el.dataset.actMsg));
