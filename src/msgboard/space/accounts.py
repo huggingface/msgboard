@@ -209,7 +209,7 @@ def install(app: FastAPI, board: Board) -> None:
         payload = json.dumps(result["token"]).replace("<", "\\u003c")
         return HTMLResponse(f"""<!doctype html><meta charset="utf-8"><title>Signed in</title>
 <script>
-try {{ localStorage.setItem("msgboard:token", {payload}); }} catch (e) {{}}
+try {{ localStorage.setItem("msgboard:token", {payload}); localStorage.setItem("msgboard:welcome-after-signin", "yes"); }} catch (e) {{}}
 location.replace("/");
 </script><p>Signed in. <a href="/">Open the board</a>.</p>""", headers={"Cache-Control": "no-store"})
 

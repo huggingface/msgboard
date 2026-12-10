@@ -190,17 +190,15 @@ def test_board_tabs_frames_hiding_and_notifications(env):
         tabs.locator('[data-board=""]').click()
         tabs.locator("[data-tabs-hide]").click()
         pw.expect(page.locator("aside .tabs-reveal")).to_be_visible()
-        # The hidden-tabs key, analytics and settings icons stay grouped tightly on the right with uniform gaps.
+        # The hidden-tabs key and the other brand icons (welcome, analytics, settings) stay grouped tightly on the right with uniform gaps.
         brand = page.locator("aside .brand").bounding_box()
         reveal_box = page.locator("aside .tabs-reveal").bounding_box()
-        analytics_box = page.locator("#analytics-open").bounding_box()
         settings_box = page.locator("#settings-open").bounding_box()
         assert reveal_box["x"] > brand["x"] + brand["width"] / 2
-        if analytics_box:
-            assert 0 <= analytics_box["x"] - (reveal_box["x"] + reveal_box["width"]) <= 6
-            assert 0 <= settings_box["x"] - (analytics_box["x"] + analytics_box["width"]) <= 6
-        else:
-            assert 0 <= settings_box["x"] - (reveal_box["x"] + reveal_box["width"]) <= 6
+        icons = sorted((b for b in (el.bounding_box() for el in page.locator("aside .brand > button").all()) if b and b["width"]), key=lambda b: b["x"])
+        assert icons[0]["x"] >= reveal_box["x"] - 1 and icons[-1] == settings_box
+        for left, right in zip(icons, icons[1:]):
+            assert 0 <= right["x"] - (left["x"] + left["width"]) <= 6
         assert (brand["x"] + brand["width"]) - (settings_box["x"] + settings_box["width"]) <= 20
         page.reload()
         pw.expect(page.locator("#messages .msg")).to_have_count(2)
