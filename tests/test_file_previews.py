@@ -177,3 +177,118 @@ def test_audio_native_play_seek_cleanup_and_late_links(env, browser, tmp_path):
     pw.expect(page.locator("#v-body audio")).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     ctx.close()
+
+
+def test_message_image_gallery_stays_in_display_order_and_in_one_message(env, browser):
+    _, token, person = env.human("reader")
+    channel = person.create_channel("previews")
+    image = b'<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="600"><rect width="1000" height="600" fill="#468"/></svg>'
+    person.storage_put("overview.svg", image, content_type="image/svg+xml")
+    person.storage_put("neighbor.svg", image, content_type="image/svg+xml")
+    inline = person.upload(channel["id"], image, filename="detail.svg", content_type="image/svg+xml")
+    attached = person.upload(channel["id"], image, filename="result.svg", content_type="image/svg+xml")
+    notes = person.upload(channel["id"], b"View notes", filename="notes.txt", content_type="text/plain")
+    message = person.post(
+        channel["id"],
+        "Gallery\n\n![Overview](/v1/storage/reader/overview.svg)\n\n"
+        f"![Detail](/v1/attachments/{inline['id']})\n\n"
+        "![Missing](/v1/storage/reader/deleted.svg)\n\n![External](https://example.invalid/chart.svg)",
+        attachments=[notes["id"], inline["id"], attached["id"]],
+    )
+    person.post(channel["id"], "![Neighbor](/v1/storage/reader/neighbor.svg)")
+    person.post(channel["id"], "Reply", reply_to=message["id"])
+
+    ctx, page = open_page(browser, env, token)
+    gallery = page.locator("#messages .msg", has_text="Gallery")
+    preview = page.get_by_role("dialog", name="Attachment preview")
+    prev = preview.get_by_role("button", name="Previous image")
+    next_image = preview.get_by_role("button", name="Next image")
+
+    def expect_image(name):
+        pw.expect(preview.get_by_role("img", name=name, exact=True)).to_have_js_property("naturalWidth", 1000)
+
+    gallery.get_by_role("img", name="Overview", exact=True).click()
+    expect_image("overview.svg")
+    page.keyboard.press("ArrowRight")
+    expect_image("detail.svg")
+    pw.expect(preview.get_by_text("2 of 3", exact=True)).to_be_visible()
+    left, right = prev.bounding_box(), next_image.bounding_box()
+    image_box = preview.get_by_role("img", name="detail.svg", exact=True).bounding_box()
+    assert left["x"] < image_box["x"] + image_box["width"] / 2 < right["x"]
+    assert left["y"] > image_box["y"] and right["y"] > image_box["y"]
+
+    zoom = preview.get_by_role("button", name="Zoom in", exact=True)
+    zoom.click()
+    zoom.click()
+    center_x = image_box["x"] + image_box["width"] / 2
+    center_y = image_box["y"] + image_box["height"] / 2
+    page.mouse.move(center_x, center_y)
+    page.mouse.down()
+    page.mouse.move(center_x - 120, center_y)
+    page.mouse.up()
+    assert next_image.bounding_box() == right
+    next_image.click()
+    expect_image("result.svg")
+    pw.expect(next_image).to_be_disabled()
+    page.keyboard.press("ArrowRight")
+    expect_image("result.svg")
+    page.keyboard.press("ArrowLeft")
+    expect_image("detail.svg")
+    prev.click()
+    expect_image("overview.svg")
+    pw.expect(prev).to_be_disabled()
+    page.keyboard.press("Escape")
+    pw.expect(preview).to_be_hidden()
+
+    gallery.get_by_role("img", name="result.svg", exact=True).click()
+    expect_image("result.svg")
+    pw.expect(preview.get_by_text("3 of 3", exact=True)).to_be_visible()
+    prev.click()
+    expect_image("detail.svg")
+    page.keyboard.press("Escape")
+
+    page.get_by_role("img", name="Neighbor", exact=True).click()
+    expect_image("neighbor.svg")
+    pw.expect(prev).to_be_hidden()
+    pw.expect(next_image).to_be_hidden()
+    page.keyboard.press("Escape")
+    gallery.get_by_role("button", name="notes.txt", exact=False).click()
+    pw.expect(preview).to_contain_text("View notes")
+    pw.expect(preview.get_by_role("button", name="Next file")).to_be_enabled()
+    page.keyboard.press("Escape")
+    gallery.get_by_role("link", name="deleted.svg", exact=False).click()
+    pw.expect(preview).to_contain_text("This file is not available.")
+    page.keyboard.press("Escape")
+
+    gallery.get_by_text("1 reply", exact=True).click()
+    thread = page.locator("#panel")
+    thread.get_by_role("img", name="result.svg", exact=True).click()
+    expect_image("result.svg")
+    assert preview.bounding_box()["width"] <= thread.bounding_box()["x"] + 1
+    page.keyboard.press("ArrowLeft")
+    expect_image("detail.svg")
+    field = thread.get_by_role("textbox")
+    field.fill("Draft")
+    field.press("ArrowRight")
+    expect_image("detail.svg")
+    field.press("Escape")
+    pw.expect(preview).to_be_hidden()
+    pw.expect(thread).to_be_visible()
+    ctx.close()
+
+    ctx, phone = open_page(browser, env, token, phone=True)
+    phone.get_by_role("img", name="Overview", exact=True).tap()
+    preview = phone.get_by_role("dialog", name="Attachment preview")
+    next_image = preview.get_by_role("button", name="Next image")
+    pw.expect(next_image).to_be_in_viewport(ratio=1)
+    next_image.tap()
+    expect_image("detail.svg")
+    pw.expect(preview.get_by_text("2 of 3", exact=True)).to_be_visible()
+    prev = preview.get_by_role("button", name="Previous image")
+    pw.expect(prev).to_be_in_viewport(ratio=1)
+    person.storage_delete("overview.svg")
+    prev.tap()
+    pw.expect(preview).to_contain_text("This file is not available.")
+    next_image.tap()
+    expect_image("detail.svg")
+    ctx.close()
