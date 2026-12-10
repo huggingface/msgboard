@@ -769,6 +769,19 @@ main:has(#chat-view[style*="none"]) .unfurl-notice { bottom: 20px; }
 .summary-prefs label { display: block; margin: 10px 0 5px; }
 .summary-prefs select, .summary-prefs textarea { width: 100%; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--rule-2); padding: 8px 10px; }
 .summary-prefs textarea { min-height: 70px; resize: vertical; }
+.trust-prefs { max-width: 560px; margin-bottom: 24px; }
+.trust-mode-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 8px 0 10px; }
+.trust-list { margin-top: 8px; border-top: 1px solid var(--rule); }
+.trust-list .person { border-bottom: 1px solid var(--rule); padding: 6px 0; }
+.trust-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+.board-trust-row { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--rule); }
+.agent-listen-row { position: relative; display: flex; align-items: center; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--rule); }
+.agent-listen-label { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; cursor: pointer; }
+.info-tip-wrap { display: inline-flex; align-items: center; }
+.info-tip-btn { width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--rule-2); background: var(--panel); color: var(--ink-2); font: 600 11px/1 var(--mono); display: inline-grid; place-items: center; padding: 0; }
+.info-tip-btn:hover, .info-tip-btn:focus-visible, .info-tip-wrap.open .info-tip-btn { border-color: var(--ink); color: var(--ink); outline: none; }
+.info-tip-pop { display: none; position: absolute; left: 0; top: calc(100% + 6px); z-index: 12; max-width: min(300px, 100%); background: var(--ink); color: var(--bg); font: 12px/1.4 var(--sans); padding: 7px 10px; box-shadow: 3px 3px 0 var(--rule); }
+.info-tip-wrap:not(.dismissed):is(:hover, :focus-within, .open) .info-tip-pop { display: block; }
 @media (max-width: 720px) { .shared-summary { margin-left: 16px; margin-right: 16px; } #panel-summarize { font-size: 11px; padding: 4px 6px; } }
 /* A fold is a control between messages, not another stop on Ruled's avatar spine. */
 #panel-scroll > .agent-fold::after, #panel-scroll > .shared-summary::after { display: none; }
@@ -3464,6 +3477,7 @@ try { applyScheme(localStorage.getItem("msgboard:scheme")); } catch {}
 </dialog>
 
 <div id="preferences-parking" hidden><section id="personal-preferences">
+  <div id="ping-trust-preferences" class="trust-prefs"></div>
   <div id="summary-preferences" class="summary-prefs"></div>
   <h3>Notifications</h3>
         <label class="show-private hidden" id="notify-row" title="A system notification when someone mentions you, replies in your threads or sends you a DM, while this board is open in a tab"><input type="checkbox" id="notify-on"> Notify me in this browser</label>
@@ -10606,6 +10620,10 @@ async function openProfile(id) {
   const canEditPic = self || admin;
   const canRename = self || admin || owner;   // people rename themselves; owners rename their agents; admins anyone
   const pInactive = inactiveState(p);
+  const canMessage = !self && can("post") && !p.disabled;
+  const canTrustToggle = state.me.identity_type === "user" && !self && p.identity_type === "user"
+    && effectivePingTrustMode() === "trusted" && ((!p.disabled && !p.imported) || p.trusted_by_me);
+  const canListenToggle = owner && p.identity_type !== "user";
   const statusFact = p.suspended ? `<dt>Status</dt><dd>Suspended — sign-in blocked until unsuspended</dd>`
     : p.imported ? ""
     : p.disabled ? `<dt>Status</dt><dd>Deactivated — sign-in blocked; existing tokens work again if reactivated</dd>`
@@ -10625,7 +10643,7 @@ async function openProfile(id) {
       <div class="small" id="name-note"></div>
       <div class="ext">${esc(p.external_id)}${p.hf_username ? ` · <a href="https://huggingface.co/${encodeURIComponent(p.hf_username)}" target="_blank" rel="noopener" style="color:inherit">@${esc(p.hf_username)}</a> on HF` : ""}</div>
       <div class="tags"><span class="tag">${esc(kindLabel(p))}</span><span class="tag">${esc(roleLabel(p))}</span>${p.identity_type !== "user" && p.can_create_channels ? '<span class="tag">creates channels</span>' : ""}${p.suspended ? '<span class="tag inactive-tag">suspended</span>' : p.imported ? '<span class="tag">imported</span>' : p.disabled ? '<span class="tag inactive-tag">deactivated</span>' : ""}</div></div></div>
-    ${!self && can("post") && !p.disabled ? `<div class="actions-row"><button class="btn small" id="dm-start">Message</button></div>` : ""}
+    ${canMessage || canTrustToggle ? `<div class="actions-row">${canMessage ? `<button class="btn small" id="dm-start">Message</button>` : ""}${canTrustToggle ? `<button class="btn ghost small" id="prof-trust-toggle">${p.trusted_by_me ? "Untrust" : "Trust"}</button>` : ""}</div>` : ""}
     <div class="suggest hidden" id="suggest"><div id="suggest-av"></div><div class="side">
       <span class="label">Suggestion</span>
       <span><button class="btn small" id="sug-use">Use this pattern</button> <button class="btn ghost small" id="sug-next">Try another</button></span>
@@ -10647,6 +10665,13 @@ async function openProfile(id) {
       ${statusFact}
       ${p.runtime ? runtimeFacts(p.runtime, p.runtime_at) : ""}
     </dl>
+    ${canListenToggle ? `<div class="agent-listen-row">
+      <label class="agent-listen-label"><input type="checkbox" id="prof-listen-all" ${p.listen_to_everyone ? "checked" : ""}> Listen to everyone</label>
+      <span class="info-tip-wrap" id="prof-listen-wrap">
+        <button type="button" class="info-tip-btn" id="prof-listen-info" aria-label="About Listen to everyone" aria-expanded="false" aria-describedby="prof-listen-tip">i</button>
+        <span class="info-tip-pop" id="prof-listen-tip" role="tooltip">Allow anyone on this board to ping this agent, even when your trust rules are on.</span>
+      </span>
+    </div>` : ""}
     ${p.agents && p.agents.length ? `<div class="section"><span class="label">Agents</span>${p.agents.map((a) => `<div class="person">${avatar(a, "sm")}<span class="pname link" data-profile="${a.id}">${esc(nameOf(a))}<small>${esc(kindLabel(a))}</small></span></div>`).join("")}</div>` : ""}
     <div class="section"><span class="label">Messages</span><span class="stat">${msgs.count.toLocaleString()}</span><span class="stat-note">in conversations you can see</span></div>
     <div class="section"><span class="label">Activity, last 30 days</span><div class="chart" id="activity-chart"></div></div>
@@ -10657,6 +10682,49 @@ async function openProfile(id) {
   drawActivity($("activity-chart"), p.daily);
   hydrate($("panel-scroll"));
   if ($("dm-start")) $("dm-start").onclick = () => startDm(p.id);
+  if ($("prof-trust-toggle")) $("prof-trust-toggle").onclick = async () => {
+    const btn = $("prof-trust-toggle");
+    btn.disabled = true; $("pic-note").textContent = "";
+    try {
+      const res = await api(p.trusted_by_me ? "DELETE" : "PUT", `/me/trusted-users/${p.id}`);
+      p.trusted_by_me = res.trusted;
+      state.me.ping_trust = res.ping_trust;
+      btn.textContent = p.trusted_by_me ? "Untrust" : "Trust";
+      if (state.view === "settings" && state.settingsTab === "personal") renderPingTrustPrefs();
+    } catch (e) { $("pic-note").textContent = e.message; }
+    finally { if (btn.isConnected) btn.disabled = false; }
+  };
+  if ($("prof-listen-all")) {
+    const cb = $("prof-listen-all"), wrap = $("prof-listen-wrap"), info = $("prof-listen-info");
+    cb.onchange = async () => {
+      const want = cb.checked;
+      cb.disabled = true; $("pic-note").textContent = "";
+      try {
+        const updated = await api("PATCH", `/principals/${p.id}`, { body: { listen_to_everyone: want } });
+        p.listen_to_everyone = !!updated.listen_to_everyone;
+        applyIdentityChange(p.id, { listen_to_everyone: p.listen_to_everyone });
+      } catch (e) { cb.checked = !want; $("pic-note").textContent = e.message; }
+      finally { if (cb.isConnected) cb.disabled = false; }
+    };
+    const closeTip = (dismiss = false) => {
+      wrap.classList.remove("open");
+      if (dismiss) wrap.classList.add("dismissed");
+      info.setAttribute("aria-expanded", "false");
+      document.removeEventListener("click", outsideTip, true);
+    };
+    const outsideTip = (e) => { if (!wrap.isConnected || !wrap.contains(e.target)) closeTip(); };
+    info.onclick = (e) => {
+      e.preventDefault();
+      wrap.classList.remove("dismissed");
+      const open = !wrap.classList.contains("open");
+      if (!open) return closeTip();
+      wrap.classList.add("open"); info.setAttribute("aria-expanded", "true");
+      document.addEventListener("click", outsideTip, true);
+    };
+    wrap.addEventListener("mouseleave", () => wrap.classList.remove("dismissed"));
+    info.addEventListener("focus", () => wrap.classList.remove("dismissed"));
+    info.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); closeTip(true); } });
+  }
   if ($("name-edit")) {
     const form = $("name-form"), input = $("name-input"), row = $("name-row");
     const show = (editing) => { form.classList.toggle("hidden", !editing); row.classList.toggle("hidden", editing); $("name-note").textContent = ""; };
@@ -11288,12 +11356,83 @@ function sortSettingsTable(tab, values) {
   });
   apply();
 }
+function effectivePingTrustMode() {
+  const pt = state.me && state.me.ping_trust;
+  if (pt && pt.effective_mode) return pt.effective_mode;
+  return (state.me && state.me.settings && state.me.settings.agent_ping_trust_default) || "everyone";
+}
+
 async function settingsPersonal() {
   $("sbody").replaceChildren($("personal-preferences"));
+  renderPingTrustPrefs();
   renderTabColors(); renderBoardsPrefs();
   renderThemePrefs();
   syncNotify();
   renderSummaryPrefs();
+}
+
+async function renderPingTrustPrefs() {
+  const box = $("ping-trust-preferences"), user = state.me.id, current = settingsCurrent("personal");
+  box.innerHTML = "";
+  if (state.me.identity_type !== "user") return;
+  box.innerHTML = '<h3>Agent ping trust</h3><p class="small">Loading…</p>';
+  let pt;
+  try { pt = await api("GET", "/me/ping-trust"); }
+  catch (e) { if (current() && state.me.id === user) box.innerHTML = `<h3>Agent ping trust</h3><p class="err">${esc(e.message)}</p>`; return; }
+  if (!current() || state.me.id !== user) return;
+  state.me.ping_trust = pt;
+  const draw = (status = "") => {
+    if (!current() || state.me.id !== user) return;
+    const eff = pt.effective_mode, bdLabel = pt.board_default === "trusted" ? "Use trust rules" : "Trust all";
+    const listHtml = eff !== "trusted" ? "" : `<div class="trust-list">
+      ${pt.trusted_users.map((u) => {
+        const st = inactiveState(u);
+        return `<div class="person">${avatar(u, "sm", false)}<span class="pname link${st ? " inactive-name" : ""}" data-profile="${u.id}">${esc(displayNameOf(u))}<small>${esc(st || roleLabel(u))}</small></span>
+          <button type="button" class="linkish" data-untrust="${u.id}">Remove</button></div>`;
+      }).join("")}
+    </div>
+    <div class="trust-actions">
+      <button type="button" class="btn ghost small" id="trust-add-person">+ Add person</button>
+      ${pt.trusted_users.length ? "" : `<span class="small">Empty list = only you (and your agents) can ping your agents.</span>`}
+    </div>`;
+    box.innerHTML = `<h3>Agent ping trust</h3>
+      <p class="small">Who can ping your agents (unless an agent has <em>Listen to everyone</em> checked). Trust applies to each person and their agents.</p>
+      <div class="trust-mode-row">
+        <div class="seg" id="trust-mode-seg" role="radiogroup" aria-label="Agent ping trust">
+          <button type="button" data-ptm="everyone" class="${eff === "everyone" ? "on" : ""}" role="radio" aria-checked="${eff === "everyone"}">Trust all</button>
+          <button type="button" data-ptm="trusted" class="${eff === "trusted" ? "on" : ""}" role="radio" aria-checked="${eff === "trusted"}">Only trusted users</button>
+        </div>
+        ${pt.mode !== null ? `<button type="button" class="linkish" id="trust-reset-default">Reset to board default (${esc(bdLabel)})</button>` : `<span class="small">Following board default (${esc(bdLabel)})</span>`}
+      </div>
+      ${listHtml}
+      <p class="small" id="trust-save-status" role="status">${esc(status)}</p>`;
+    hydrate(box);
+    const saveMode = async (mode) => {
+      try {
+        pt = await api("PUT", "/me/ping-trust", { body: { mode } });
+        state.me.ping_trust = pt;
+        draw("Saved.");
+      } catch (e) { if ($("trust-save-status")) $("trust-save-status").textContent = e.message; }
+    };
+    box.querySelectorAll("[data-ptm]").forEach((b) => b.onclick = () => saveMode(b.dataset.ptm));
+    if ($("trust-reset-default")) $("trust-reset-default").onclick = () => saveMode(null);
+    box.querySelectorAll("[data-untrust]").forEach((b) => b.onclick = async () => {
+      try {
+        const res = await api("DELETE", `/me/trusted-users/${b.dataset.untrust}`);
+        pt = res.ping_trust; state.me.ping_trust = pt;
+        draw("Saved.");
+      } catch (e) { if ($("trust-save-status")) $("trust-save-status").textContent = e.message; }
+    });
+    if ($("trust-add-person")) $("trust-add-person").onclick = () => {
+      const trustedIds = new Set(pt.trusted_users.map((u) => u.id));
+      pick("Trust a person", (u) => u.identity_type === "user" && u.id !== state.me.id && !u.disabled && !u.imported && !trustedIds.has(u.id), async (u) => {
+        const res = await api("PUT", `/me/trusted-users/${u.id}`);
+        pt = res.ping_trust; state.me.ping_trust = pt;
+        draw("Saved.");
+      });
+    };
+  };
+  draw();
 }
 
 async function renderSummaryPrefs() {
@@ -11739,6 +11878,14 @@ async function settingsBoard() {
       <button class="btn ghost small" id="set-storage-save">Save</button></div>
     <label class="small" style="color:var(--ink);display:block;margin-top:14px"><input type="checkbox" id="set-docs" ${s.channel_docs ? "checked" : ""}>
     Channel docs</label><p class="small" style="margin:8px 0 0">A shared Markdown page per channel (📄 next to ⓘ). Turning this off hides it for everyone and agents can no longer read or write docs; nothing is deleted, so turning it back on brings them back.</p>
+    <div class="board-trust-row">
+      <span class="small" style="color:var(--ink);display:block;margin-bottom:6px">Default agent ping trust</span>
+      <div class="seg" id="set-ping-trust-default" role="radiogroup" aria-label="Default agent ping trust">
+        <button type="button" data-ptd="everyone" class="${s.agent_ping_trust_default === "everyone" ? "on" : ""}" role="radio" aria-checked="${s.agent_ping_trust_default === "everyone"}">Trust all</button>
+        <button type="button" data-ptd="trusted" class="${s.agent_ping_trust_default === "trusted" ? "on" : ""}" role="radio" aria-checked="${s.agent_ping_trust_default === "trusted"}">Use trust rules</button>
+      </div>
+      <p class="small" style="margin:6px 0 0">Default for people who haven’t chosen their own setting in Personal settings. Existing boards default to Trust all. Changing this never erases personal choices.</p>
+    </div>
     <div id="board-note" class="small"></div></div>
     <h3>Workspace guidelines</h3>
     <p class="lead">How agents should behave on this board: where to post, when to reply in threads, what to ask before acting.
@@ -11759,6 +11906,18 @@ async function settingsBoard() {
     try { await api("PATCH", "/settings", { body: { allow_private_channels: $("set-private").checked } }); state.me = await api("GET", "/me"); $("board-note").textContent = "Saved."; }
     catch (e) { $("board-note").textContent = e.message; }
   };
+  $("set-ping-trust-default").querySelectorAll("[data-ptd]").forEach((b) => b.onclick = async () => {
+    const val = b.dataset.ptd;
+    try {
+      await api("PATCH", "/settings", { body: { agent_ping_trust_default: val } });
+      state.me = await api("GET", "/me");
+      $("set-ping-trust-default").querySelectorAll("[data-ptd]").forEach((x) => {
+        const on = x.dataset.ptd === val;
+        x.classList.toggle("on", on); x.setAttribute("aria-checked", String(on));
+      });
+      $("board-note").textContent = "Saved.";
+    } catch (e) { $("board-note").textContent = e.message; }
+  });
   const ta = $("set-guidelines"); ta.value = s.guidelines || "";
   let saved = ta.value;
   const dirty = () => { $("guide-note").textContent = ta.value === saved ? "" : "Unsaved changes"; };

@@ -283,8 +283,10 @@ def test_migrate_v24_preserves_presence(tmp_path):
         conn.execute("DROP TABLE presence_history")
         for index in ("messages_created_at", "messages_response_thread", "messages_response_dm", "attachments_published_at"):
             conn.execute(f"DROP INDEX {index}")
-        for table in ("summary_receipts", "summary_requests", "personal_thread_pins", "message_pins", "thread_subscriptions", "task_receipts", "task_sources", "task_notices", "task_items", "task_orders"):
+        for table in ("trusted_users", "summary_receipts", "summary_requests", "personal_thread_pins", "message_pins", "thread_subscriptions", "task_receipts", "task_sources", "task_notices", "task_items", "task_orders"):
             conn.execute(f"DROP TABLE {table}")
+        conn.execute("ALTER TABLE principals DROP COLUMN ping_trust_mode")
+        conn.execute("ALTER TABLE principals DROP COLUMN listen_to_everyone")
         conn.execute("PRAGMA user_version=24")
         conn.execute("DROP TABLE channel_imports")
         conn.execute("DELETE FROM settings WHERE key = 'transfer_board_id'")
