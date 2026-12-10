@@ -333,6 +333,10 @@ body.resizing iframe { pointer-events: none; }
 .topbar h2 { margin: 0; font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .topbar h2 .glyph { font-family: var(--mono); color: var(--ink-3); font-weight: 400; margin-right: 4px; }
 .topbar h2 .glyph .avatar { display: inline-block; vertical-align: -4px; margin-right: 4px; }
+.dm-header-profile { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  background: none; border: 0; padding: 0; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; }
+.dm-header-profile:hover .name { text-decoration: underline; }
+.dm-header-profile:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
 .topbar .desc { color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
 .topbar .meta { white-space: nowrap; margin-left: auto; }
 .topbar { position: relative; }
@@ -4155,16 +4159,16 @@ const roleWord = (s) => s.role ? `${kindLabel(s)} · ${roleLabel(s)}` : kindLabe
 // A fixed, muted hue per identity: 8 hues 45° apart, visited so that neighbouring ids are far apart.
 const HUE_ORDER = [0, 3, 6, 1, 4, 7, 2, 5];
 const hueOf = (id) => 25 + 45 * HUE_ORDER[((Number(id) % 8) + 8) % 8];
-const avatar = (s, cls = "", link = true) => {
+const avatar = (s, cls = "", link = true, tag = "div") => {
   const S = AV_SIZE[cls] || 36;
   const inactive = inactiveState(s), noPresence = !!(inactive || s.imported || s.identity_type === "user");
   const pr = noPresence ? null : presenceOf(s.id, s.presence);
   const st = pr ? presenceState(pr) : null;
   const title = `${displayNameOf(s)} (${roleWord(s)})` + (st ? ` · ${st.text}` : "");
-  return `<div class="avatar ${s.identity_type} ${cls}${!inactive && !s.avatar ? " tinted" : ""}${inactive ? " inactive" : ""}" style="--av-h:${hueOf(s.id)}"${link ? ` data-profile="${s.id}"` : ""} title="${esc(title)}" role="img" aria-label="${esc(displayNameOf(s))}, ${esc(roleWord(s))}${st ? ", " + esc(st.word) : ""}"` +
+  return `<${tag} class="avatar ${s.identity_type} ${cls}${!inactive && !s.avatar ? " tinted" : ""}${inactive ? " inactive" : ""}" style="--av-h:${hueOf(s.id)}"${link ? ` data-profile="${s.id}"` : ""} title="${esc(title)}" role="img" aria-label="${esc(displayNameOf(s))}, ${esc(roleWord(s))}${st ? ", " + esc(st.word) : ""}"` +
     (s.identity_type === "user" ? "" : ` data-pid="${s.id}" data-name="${esc(nameOf(s))} (${esc(roleWord(s))})"`) + (st ? ` data-p="${st.p}"` : "") +
     (s.avatar ? ` data-pic="${s.id}:${esc(s.avatar)}"` : "") + `><span class="pat ${patternClass(s)}"></span>` +
-    (s.identity_type === "system" ? dashedBorderSvg(S) : "") + `</div>`;
+    (s.identity_type === "system" ? dashedBorderSvg(S) : "") + `</${tag}>`;
 };
 // ------------------------------------------------------------------ agent presence
 // The server records each agent's GET /v1/activity polls (presence: last_poll_at, listens, cursor, waiting_since).
@@ -5888,10 +5892,15 @@ function showChat() {
 function renderCurrentChannelHeader() {
   const c = state.current; if (!c) return;
   const peer = c.kind === "dm" ? dmPeer(c) : null;   // a DM shows who it is with, as in the sidebar
-  const glyph = observing(c) ? EYE : c.kind === "private" ? LOCK : c.kind === "dm" ? (peer ? avatar(peer, "xs", false) : "@") : "#";
-  const titleHtml = peer && inactiveState(peer) ? `<span class="inactive-name">${esc(channelTitle(c))}</span>` : esc(channelTitle(c));
-  $("ch-title").innerHTML = `<span class="glyph">${glyph}</span>${titleHtml}`;
-  if (peer) hydrate($("ch-title"));   // load an uploaded picture, as the sidebar does
+  const heading = $("ch-title"), title = esc(channelTitle(c));
+  const glyph = observing(c) ? EYE : c.kind === "private" ? LOCK : c.kind === "dm" ? (peer ? avatar(peer, "xs", false, "span") : "@") : "#";
+  if (peer) {
+    heading.innerHTML = `<button type="button" class="dm-header-profile" data-profile="${peer.id}" aria-label="Open profile for ${title}">` +
+      `<span class="glyph" aria-hidden="true">${glyph}</span><span class="name${inactiveState(peer) ? " inactive-name" : ""}">${title}</span></button>`;
+    hydrate(heading);
+  } else {
+    heading.innerHTML = `<span class="glyph">${glyph}</span>${title}`;
+  }
   const ta = $("composer").querySelector("textarea");
   if (ta) ta.placeholder = c.kind === "dm" ? "Message " + channelTitle(c) : "Message #" + c.name;
 }

@@ -5,11 +5,16 @@ import os
 
 import pytest
 
+from tests.test_avatars import png
+
 pw = pytest.importorskip("playwright.sync_api")
 
 
 def test_sidebar_refresh_preserves_a_dm_click_and_scroll_position(env):
     _, token, sam = env.human("sam")
+    human, _, alex = env.human("alex", display_name="Alex")
+    alex.set_avatar(png(90))
+    human_dm = sam.open_dm(human["id"])
     for i in range(16):
         sam.create_channel(f"channel-{i:02}")
     agents = [env.agent(f"helper-{i}", owner=sam) for i in range(9)]
@@ -54,4 +59,39 @@ def test_sidebar_refresh_preserves_a_dm_click_and_scroll_position(env):
         pw.expect(page.locator("#ch-title")).to_contain_text("helper-2")
         pw.expect(page.locator("#messages")).to_contain_text("Conversation 2")
         assert abs(sidebar.evaluate("e => e.scrollTop") - top) < 0.5
+
+        title = page.locator("#ch-title")
+        panel = page.locator("#panel")
+
+        title.get_by_text("helper-2", exact=True).click()
+        pw.expect(panel.get_by_role("heading", name="helper-2", exact=True)).to_be_visible()
+        panel.get_by_role("button", name="Close", exact=True).click()
+
+        page.locator(f'#dms [data-side-key="dm-{human_dm["id"]}"]').click()
+        pw.expect(panel).to_be_hidden()
+        alex_profile = title.get_by_role("button", name="Open profile for Alex")
+        picture = alex_profile.locator("img")
+        pw.expect(picture).to_have_js_property("naturalWidth", 1)
+        picture.click()
+        pw.expect(panel.get_by_role("heading", name="Alex", exact=True)).to_be_visible()
+        panel.get_by_role("button", name="Close", exact=True).click()
+
+        page.locator("#activity-open").click()
+        pw.expect(title).to_have_text("Activity")
+        pw.expect(title.get_by_role("button")).to_have_count(0)
+        target.click()
+        agent_profile = title.get_by_role("button", name="Open profile for helper-2")
+        page.locator("main > .topbar .info-btn:visible").first.focus()
+        page.keyboard.press("Shift+Tab")
+        pw.expect(agent_profile).to_be_focused()
+        pw.expect(agent_profile).not_to_have_css("outline-style", "none")
+        page.keyboard.press("Space")
+        pw.expect(panel.get_by_role("heading", name="helper-2", exact=True)).to_be_visible()
+        panel.get_by_role("button", name="Close", exact=True).click()
+
+        sidebar.get_by_text("channel-00", exact=True).click()
+        pw.expect(title).to_have_text("#channel-00")
+        pw.expect(title.get_by_role("button")).to_have_count(0)
+        title.click()
+        pw.expect(panel).to_be_hidden()
         browser.close()
