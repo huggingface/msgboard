@@ -128,6 +128,18 @@ def test_principal_summaries_flags_and_guest_scoping(env):
         expect_flags(posters["rogue-bot"], disabled=True, suspended=True)
         expect_flags(posters["legacy-bot"], disabled=True, suspended=False, imported=True)
 
+        # The presentation can hide a member and bring them back without removing the membership.
+        triage_id = s["triage"]["id"]
+        managed = {p["id"]: p for p in http.get("/principals").json()["principals"]}
+        expect_flags(managed[triage_id], disabled=True, suspended=False)
+        s["lewis_c"].update_identity(triage_id, disabled=False)
+        managed = {p["id"]: p for p in http.get("/principals").json()["principals"]}
+        expect_flags(managed[triage_id], disabled=False, suspended=False)
+        restored = {m["id"]: m for m in s["lewis_c"].members(cid)}[triage_id]
+        expect_flags(restored, disabled=False, suspended=False)
+        assert restored["added_at"] == members["triage-bot"]["added_at"]
+        s["lewis_c"].update_identity(triage_id, disabled=True)
+
     # Server-side open_dm still rejects disabled & suspended accounts.
     _, _, other_c = env.human("other", display_name="Other")
     for target in (s["triage"]["id"], s["rogue"]["id"], s["former"]["id"]):
@@ -252,18 +264,35 @@ def test_deactivated_and_suspended_dashboard_surfaces(env):
         assert dm_triage_btn.locator(".avatar.inactive").count() == 1
         assert dm_rogue_btn.locator(".avatar.inactive").count() == 1
 
+        dm_triage_btn.click()
+        pw.expect(page.locator("#messages")).to_contain_text("Triage DM history")
+        page.locator("#ch-info").click()
+        participants = page.locator(".info-pop .isec").filter(has_text="In this conversation")
+        pw.expect(participants.locator(".who")).to_have_count(2)
+        pw.expect(participants.locator(".who.inactive-row")).to_have_text("Triage Bot (deactivated)")
+        pw.expect(participants.locator(".who.inactive-row .avatar.inactive")).to_be_visible()
+        page.goto(env.url + "/#evals")
+        pw.expect(root_msg).to_be_visible()
+
         # 4. Channel Info & Channel Members.
         page.locator("#ch-info").click()
-        pw.expect(page.locator(".info-pop .who.inactive-row", has_text="Triage Bot (deactivated)").first).to_be_visible()
+        pw.expect(page.locator(".info-pop .isec").filter(has_text="Agents posting here")).to_contain_text("Blue")
+        pw.expect(page.locator(".info-pop .isec").filter(has_text="Agents posting here")).to_contain_text("Agents posting here · 3")
+        pw.expect(page.locator(".info-pop .isec").filter(has_text="Added as members")).to_contain_text("Added as members · 4")
+        pw.expect(page.locator(".info-pop .who", has_text="Triage Bot")).to_have_count(0)
         pw.expect(page.locator(".info-pop .who.inactive-row", has_text="Rogue Bot (suspended)").first).to_be_visible()
         page.locator("#info-members").click()
-        triage_member = page.locator("#panel-scroll .person.inactive-row", has_text="Triage Bot (deactivated)")
-        pw.expect(triage_member.locator(".pres")).to_have_text("agent · deactivated")
+        pw.expect(page.locator("#panel-scroll .person", has_text="Blue")).to_be_visible()
+        pw.expect(page.locator("#panel-scroll .person", has_text="Triage Bot")).to_have_count(0)
+        page.locator("#member-add").click()
+        page.locator("#pick-filter").fill("Triage Bot")
+        pw.expect(page.locator("#pick-list [data-pick]")).to_have_count(0)
+        page.locator("#pick-close").click()
         pw.expect(page.locator("#panel-scroll .person.inactive-row", has_text="Rogue Bot (suspended)").locator(".pres")).to_have_text("agent · suspended")
         pw.expect(page.locator("#panel-scroll .person.inactive-row", has_text="Former Member (deactivated)").locator(".pres")).to_have_text("person · deactivated")
 
         # 5. Profile panel: accurate status wording (no false "credentials revoked") & Message hidden (#1).
-        triage_member.locator(".avatar").click()
+        root_msg.locator("> .avatar").click()
         pw.expect(page.locator("#panel-scroll .profile h3.inactive-name")).to_have_text("Triage Bot (deactivated)")
         pw.expect(page.locator("#panel-scroll .profile .tags")).to_contain_text("deactivated")
         assert "disabled" not in page.locator("#panel-scroll .profile .tags").inner_text().lower()
@@ -314,18 +343,31 @@ def test_deactivated_and_suspended_dashboard_surfaces(env):
         # 8. Settings -> Agents, People, and Who's listening tab counts (#7).
         page.locator("#settings-open").click()
         page.locator('#settings [data-tab="agents"]').click()
-        triage_row = page.locator("#sbody tbody tr", has_text="triage-bot")
+        current_agents = page.get_by_role("table", name="Current agents")
+        deactivated_agents = page.get_by_role("table", name="Deactivated agents")
+        triage_row = deactivated_agents.get_by_role("row").filter(has_text="triage-bot")
+        pw.expect(current_agents).not_to_contain_text("triage-bot")
         pw.expect(triage_row).to_contain_text("deactivated")
         assert "removed" not in triage_row.inner_text().lower()
         pw.expect(triage_row.locator(f'[data-atoggle="{s["triage"]["id"]}"]')).to_have_text("reactivate")
-        pw.expect(page.locator("#sbody tbody tr", has_text="blue").locator(f'[data-atoggle="{s["blue"]["id"]}"]')).to_have_text("deactivate")
-        pw.expect(page.locator("#sbody tbody tr", has_text="rogue-bot")).to_contain_text("suspended")
-        pw.expect(page.locator("#sbody tbody tr", has_text="legacy-bot")).to_contain_text("imported")
+        pw.expect(current_agents.get_by_role("row").filter(has_text="blue").locator(f'[data-atoggle="{s["blue"]["id"]}"]')).to_have_text("deactivate")
+        pw.expect(current_agents.get_by_role("row").filter(has_text="rogue-bot")).to_contain_text("suspended")
+        pw.expect(current_agents.get_by_role("row").filter(has_text="legacy-bot")).to_contain_text("imported")
 
         triage_row.locator(f'[data-atoggle="{s["triage"]["id"]}"]').click()
-        pw.expect(triage_row.locator(f'[data-atoggle="{s["triage"]["id"]}"]')).to_have_text("deactivate")
+        active_triage = current_agents.get_by_role("row").filter(has_text="triage-bot")
+        pw.expect(active_triage.get_by_role("button", name="deactivate", exact=True)).to_be_visible()
+        pw.expect(deactivated_agents).to_be_hidden()
         pw.expect(page.locator("#dms button", has_text="Triage Bot (deactivated)")).to_have_count(0)
-        triage_row.locator(f'[data-atoggle="{s["triage"]["id"]}"]').click()
+        page.goto(env.url + "/#evals")
+        page.locator("#ch-info").click()
+        pw.expect(page.locator(".info-pop .who", has_text="Triage Bot")).to_have_count(2)
+        page.locator("#info-members").click()
+        pw.expect(page.locator("#panel-scroll .person", has_text="Triage Bot")).to_be_visible()
+        page.locator("#panel-close").click()
+        page.locator("#settings-open").click()
+        page.locator('#settings [data-tab="agents"]').click()
+        active_triage.get_by_role("button", name="deactivate", exact=True).click()
         pw.expect(triage_row.locator(f'[data-atoggle="{s["triage"]["id"]}"]')).to_have_text("reactivate")
         pw.expect(page.locator("#dms button", has_text="Triage Bot (deactivated)")).to_be_visible()
 
