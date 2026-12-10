@@ -842,6 +842,120 @@ def test_inactive_mentions_do_not_starve_a_shared_session(env, tmp_path, inactiv
     asyncio.run(check())
 
 
+def test_removed_adapter_does_not_stop_roster_control_or_other_listeners(env, tmp_path):
+    async def check():
+        channel = env.op.create_channel("removed-adapter")["id"]
+        _, token, _ = new_agent(env, "removed-push", channel)
+        _, pull_token, _ = new_agent(env, "healthy-pull", channel)
+        adapter = HTTPAdapter(
+            {"one": {"status_url": "http://session/status", "prompt_url": "http://session/prompt"}},
+            busy_mentions=True,
+            transport=httpx.MockTransport(lambda _request: httpx.Response(200, json={"state": "waiting", "ok": True})),
+        )
+        async with running(env, tmp_path / "relay", adapters={"old": adapter}) as (relay, api, admin):
+            old, _ = await register(api, admin, env, token, adapter_ref="old")
+            healthy, _ = await register(api, admin, env, pull_token, name="pull")
+            pending = env.op.post(channel, "@removed-push keep this queued")
+            await relay.poll_once(old["id"])
+            original = (await api.get(f"/v1/agents/{old['id']}/deliveries", headers=admin)).json()["deliveries"][0]
+        # The durable registrations outlive an operator configuration entry.
+        async with running(env, tmp_path / "relay", adapters={}, run_workers=True, poll_wait=0) as (relay, api, admin):
+            roster = await api.get("/v1/agents", headers=admin)
+            assert roster.status_code == 200
+            assert not next(a for a in roster.json()["agents"] if a["id"] == old["id"])["busy_mentions"]
+            source = env.op.post(channel, "@healthy-pull still listening")
+            async with asyncio.timeout(5):
+                while True:
+                    rows = (await api.get(f"/v1/agents/{healthy['id']}/deliveries", headers=admin)).json()["deliveries"]
+                    broken = (await api.get(f"/v1/agents/{old['id']}", headers=admin)).json()
+                    if rows and broken["status"] == "worker_failed":
+                        break
+                    await asyncio.sleep(.02)
+            assert not relay.stop.is_set() and broken["error_code"] == "unknown_adapter"
+            retained = (await api.get(f"/v1/agents/{old['id']}/deliveries", headers=admin)).json()["deliveries"][0]
+            assert retained["id"] == original["id"] and retained["message_id"] == pending["id"]
+            assert retained["state"] == "queued" and retained["attempts"] == 0
+            worker = await worker_for(healthy)
+            delivered = await pull(api, healthy["id"], worker)
+            assert delivered["message"]["id"] == source["id"]
+            ack = await api.post(f"/v1/deliveries/{delivered['id']}/ack", headers=worker, json={"status": "handled"})
+            assert ack.status_code == 200
+            removed = await api.delete(f"/v1/agents/{old['id']}", headers={**admin, "If-Match": f'"{broken["config_version"]}"'})
+            assert removed.status_code == 202 and removed.json()["status"] == "removed"
+            assert (await api.get("/v1/agents", headers=admin)).status_code == 200
+            assert not relay.stop.is_set()
+
+    asyncio.run(check())
+
+
+def test_busy_refusal_backs_off_each_delivery_without_delaying_new_mentions(env, tmp_path):
+    from msgboard.relay.adapters import LauncherAdapter
+
+    async def check():
+        channel = env.op.create_channel("busy-backoff")["id"]
+        _, token, _ = new_agent(env, "backoff-worker", channel)
+        posts, accept = [], set()
+
+        async def boundary(request):
+            if request.method == "GET":
+                return httpx.Response(200, json={"id": "session", "state": "working"})
+            payload = json.loads(request.content)
+            posts.append({**payload, "at": datetime.now().timestamp()})
+            if payload["requestId"] in accept:
+                return httpx.Response(200, json={"ok": True, "id": "session"})
+            return httpx.Response(409, json={"code": "codex-task-busy"})
+
+        adapter = LauncherAdapter("http://127.0.0.1:9000", "controller", {"one": "session"}, busy_mentions=True, transport=httpx.MockTransport(boundary))
+        options = {"adapters": {"managed": adapter}}
+        async with running(env, tmp_path / "relay", **options) as (relay, api, admin):
+            reg, _ = await register(api, admin, env, token, adapter_ref="managed")
+            aid = reg["id"]
+            async def rows():
+                return {r["message_id"]: r for r in (await api.get(f"/v1/agents/{aid}/deliveries", headers=admin)).json()["deliveries"]}
+            def due(item):
+                return datetime.fromisoformat(item["retry_at"]).timestamp()
+
+            old = env.op.post(channel, "@backoff-worker original request")
+            await relay.poll_once(aid)
+            assert await relay.dispatch_once(aid)
+            first = (await rows())[old["id"]]
+            assert first["state"] == "queued" and first["attempts"] == 1
+            assert due(first) >= posts[0]["at"] + 2
+            assert not await relay.dispatch_once(aid) and len(posts) == 1
+            env.op.edit(channel, old["id"], "@backoff-worker revised direction")
+            new = env.op.post(channel, "@backoff-worker a genuinely new mention")
+            await relay.poll_once(aid)
+            fresh = (await rows())[new["id"]]
+            accept.add(fresh["id"])
+            async with asyncio.timeout(5):
+                while (await rows())[new["id"]]["state"] != "accepted":
+                    await relay.dispatch_once(aid)
+                    await asyncio.sleep(.02)
+            accepted = (await rows())[new["id"]]
+            assert accepted["attempts"] == 1
+            worker = await worker_for(reg)
+            ack = await api.post(f"/v1/deliveries/{accepted['id']}/ack", headers=worker, json={"status": "handled"})
+            assert ack.status_code == 200
+            async with asyncio.timeout(5):
+                while (await rows())[old["id"]]["attempts"] < 2:
+                    await relay.dispatch_once(aid)
+                    await asyncio.sleep(.02)
+            delayed = (await rows())[old["id"]]
+            refusals = [p for p in posts if p["requestId"] == first["id"]]
+            assert len(refusals) == delayed["attempts"] == 2
+            assert "revised direction" in refusals[-1]["text"]
+            assert due(delayed) >= refusals[-1]["at"] + 4
+            assert delayed["state"] == "queued" and delayed["accepted_at"] is None
+            assert not await relay.dispatch_once(aid) and len(posts) == 3
+        async with running(env, tmp_path / "relay", **options) as (relay, api, admin):
+            current = (await api.get(f"/v1/agents/{aid}/deliveries", headers=admin)).json()["deliveries"]
+            retained = next(r for r in current if r["id"] == delayed["id"])
+            assert retained["retry_at"] == delayed["retry_at"] and retained["attempts"] == 2
+            assert not await relay.dispatch_once(aid) and len(posts) == 3
+
+    asyncio.run(check())
+
+
 def test_source_access_rechecked_before_delivery(env, tmp_path):
     async def check():
         channel = env.op.create_channel("private-work", private=True)["id"]

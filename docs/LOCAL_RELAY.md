@@ -265,6 +265,11 @@ that no longer qualifies returns to the ordinary queue; this check never moves
 the fetch cursor or discards other activity. Busy submission remains subject to
 the bridge's own atomic acceptance/refusal contract.
 
+The board currently records every Activity read as a presence poll. This
+eligibility check can therefore temporarily show an older cursor or `waiting`
+state in the board's listening diagnostics until a regular poll refreshes it.
+It does not rewind the relay's durable fetch cursor or change delivery/ACK state.
+
 Mentions have a separate dispatcher, so they can bypass older ordinary items,
 an idle-readiness wait, or an accepted delivery whose handling is not ACKed.
 Each accepted mention has its own receipt and explicit worker ACK. A later
@@ -278,8 +283,11 @@ new work. Nothing is automatically ACKed, cancelled, or silently dropped.
 metadata exposes `mention` (priority hint) and `steering` (selected lane).
 An unsupported working-state delivery stays queued with
 `busy_mentions_unsupported`; a bridge's explicit busy refusal stays queued as
-`session_busy`. A capability flag does not turn an unsupported harness into a
-steerable one.
+`session_busy`. Repeated steering busy refusals back off per delivery: 2, 4, 8,
+16, 32, then at most 60 seconds. New mentions have their own attempt count and
+can still be submitted immediately; ordinary retry timing is unchanged. The
+deadline persists across restarts and eligibility is checked afresh on retry.
+A capability flag does not turn an unsupported harness into a steerable one.
 
 ## Codex, Claude Code and managed sessions
 
@@ -382,6 +390,12 @@ registration `removed` when in-flight inputs and queued posts finish. It does
 not delete the board account, stop the session, or discard the journal. A
 removed registration cannot resume or send new replies. Uncertain work requires
 an explicit worker ACK or controller reconciliation, so removal can remain `removing` until then.
+
+If an adapter or fixed session is removed from the operator registry between
+restarts, its registrations remain inspectable. Only their dispatch fails with
+`unknown_adapter`; queued inputs are retained, and healthy listeners and
+controller operations continue. Restore a valid route and explicitly resume
+the affected registration, or remove it through the controller API.
 
 `GET /events` without `after` establishes a current cursor, without history.
 Subscribe from that cursor; events are wake-up hints to re-read resource state.

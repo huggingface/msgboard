@@ -95,7 +95,7 @@ class Relay:
             "legacy_wake": json.loads(row["legacy_wake"]) if row["legacy_wake"] else None,
             "strict_scope": bool(row["strict_scope"]),
             "adapter_ref": row["adapter"],
-            "busy_mentions": row["adapter"] != "pull" and self.adapters[row["adapter"]].busy_mentions,
+            "busy_mentions": self.supports_busy_mentions(row["adapter"]),
             "default_route": {"mode": "fixed", "session_ref": row["session"]},
             "last_poll_at": stamp(row["last_poll"]),
             "last_delivered_at": stamp(row["last_delivered"]),
@@ -171,6 +171,13 @@ class Relay:
                 "unknown_adapter",
                 "Select a session from the operator-configured adapter registry.",
             )
+
+    def supports_busy_mentions(self, adapter):
+        # The trusted registry can change between restarts while registrations
+        # and their queued work survive. A stale route is not a global failure.
+        return adapter != "pull" and bool(
+            getattr(self.adapters.get(adapter), "busy_mentions", False)
+        )
 
     async def board(
         self,
@@ -661,7 +668,7 @@ class Relay:
                 ).fetchone()
                 if accepted:
                     return accepted
-            capable = not pull and self.adapters[row["adapter"]].busy_mentions
+            capable = not pull and self.supports_busy_mentions(row["adapter"])
             delivery = db.execute(
                 "SELECT * FROM deliveries WHERE agent=? AND state='queued' AND retry_at<=? AND (? IS NULL OR mention=?) ORDER BY CASE WHEN ? THEN mention ELSE 0 END DESC,seq LIMIT 1",
                 (agent_id, time.time(), mentions_only if capable else None, mentions_only, capable),
@@ -773,9 +780,14 @@ class Relay:
         enabled = db.execute(
             "SELECT enabled FROM agents WHERE id=?", (row["agent"],)
         ).fetchone()[0]
+        delay = 2
+        if row["steering"] and error == "session_busy":
+            # Cool down only this refused input. A new mention has its own
+            # attempt count and can still be submitted immediately.
+            delay = min(60, 2 ** min(row["attempts"], 6))
         db.execute(
             "UPDATE deliveries SET state=?,error=?,retry_at=?,submission_started=0 WHERE id=?",
-            ("queued" if enabled else "parked", error, time.time() + 2, row["id"]),
+            ("queued" if enabled else "parked", error, time.time() + delay, row["id"]),
         )
 
     async def prepare_submission(self, agent, row, delivery, prepared_at, *, busy):
@@ -815,7 +827,7 @@ class Relay:
                 (row["adapter"], row["session"], row["id"], row["steering"]),
             ).fetchone():
                 return "session_busy"
-            if not row["steering"] and self.adapters[row["adapter"]].busy_mentions:
+            if not row["steering"] and self.supports_busy_mentions(row["adapter"]):
                 pending = db.execute(
                     "SELECT 1 FROM deliveries d JOIN agents a ON a.id=d.agent WHERE a.adapter=? AND a.session=? AND a.enabled=1 AND a.status IN ('listening','backoff','backpressure') AND d.mention=1 AND d.state='queued' AND d.retry_at<=?",
                     (row["adapter"], row["session"], time.time()),
@@ -837,6 +849,7 @@ class Relay:
         agent = self.row(agent_id)
         if agent["adapter"] == "pull":
             return False
+        self.validate_route(agent["adapter"], agent["session"])
         row = self.claim(agent_id, mentions_only=mentions_only)
         if row is None:
             return False
@@ -1111,7 +1124,7 @@ class Relay:
                 if kind == "poll":
                     changed = await self.poll_once(agent_id, wait=self.poll_wait)
                 elif kind in ("dispatch", "mentions"):
-                    capable = row["adapter"] != "pull" and self.adapters[row["adapter"]].busy_mentions
+                    capable = self.supports_busy_mentions(row["adapter"])
                     changed = await self.dispatch_once(agent_id, mentions_only=kind == "mentions" if capable else None)
                 else:
                     if not self.store.rows(
@@ -1131,7 +1144,7 @@ class Relay:
             while not self.stop.is_set():
                 for row in self.store.rows("SELECT * FROM agents"):
                     kinds = ["poll", "dispatch"] if self.active(row) else []
-                    if self.active(row) and row["adapter"] != "pull" and self.adapters[row["adapter"]].busy_mentions:
+                    if self.active(row) and self.supports_busy_mentions(row["adapter"]):
                         kinds.append("mentions")
                     if self.store.rows(
                         "SELECT 1 FROM outbox WHERE agent=? AND state='queued'",
@@ -1147,10 +1160,11 @@ class Relay:
                             and not old.cancelled()
                             and old.exception() is not None
                         ):
+                            error = old.exception()
                             with self.store.write() as db:
                                 db.execute(
-                                    "UPDATE agents SET status='worker_failed',error='internal_worker_error' WHERE id=?",
-                                    (row["id"],),
+                                    "UPDATE agents SET status='worker_failed',error=? WHERE id=?",
+                                    (error.code if isinstance(error, ApiError) else "internal_worker_error", row["id"]),
                                 )
                                 self.store.event(db, row["id"], "health_changed")
                             jobs.pop(key)
