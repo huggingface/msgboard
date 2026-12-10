@@ -1020,6 +1020,8 @@ def create_app(board: Board, dashboard: bool = True) -> FastAPI:
                                     body_dict(await _json_body(request, 32 * 1024)), key, time.time())
         if dm_id is not None:
             board.notifier.notify(dm_id)
+            if item["scope"] == "thread":
+                board.notifier.notify(channel_id)
             board.notifier.notify(ANY_CHANNEL)
         return item
 
@@ -1031,13 +1033,19 @@ def create_app(board: Board, dashboard: bool = True) -> FastAPI:
     @app.post("/v1/summary-requests/{summary_id}/result")
     async def summary_result(summary_id: int, request: Request):
         p = await authn(request)
-        return await db.write(summaries.result, p, summary_id,
-                              body_dict(await _json_body(request, 40 * 1024)), time.time())
+        item, notify_cid = await db.write(summaries.result, p, summary_id,
+                                          body_dict(await _json_body(request, 40 * 1024)), time.time())
+        if notify_cid is not None:
+            board.notifier.notify(notify_cid)
+        return item
 
     @app.delete("/v1/summary-requests/{summary_id}")
     async def cancel_summary(summary_id: int, request: Request):
         p = await authn(request)
-        return await db.write(summaries.cancel, p, summary_id, time.time())
+        out, notify_cid = await db.write(summaries.cancel, p, summary_id, time.time())
+        if notify_cid is not None:
+            board.notifier.notify(notify_cid)
+        return out
 
     @app.post("/v1/channels/{channel_id}/messages")
     async def post_message(channel_id: int, request: Request):

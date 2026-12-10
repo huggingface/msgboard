@@ -95,8 +95,8 @@ body.board-remote #app { display: none !important; }
 /* hidden: no bar at all; the same key sits with the sidebar's settings buttons (each board draws its own) */
 aside .brand .tabs-reveal { display: none; }
 body.tabs-hidden #board-tabs { display: none; }
-body.tabs-hidden aside .brand .tabs-reveal { display: grid; margin-left: auto; }
-.tabs-reveal .boards-ico { width: 13px; height: 13px; }
+body.tabs-hidden aside .brand .tabs-reveal { display: grid; }
+.tabs-reveal .boards-ico { width: 14px; height: 14px; }
 /* each theme's own tab look */
 [data-theme="swiss"] #board-tabs button { font-size: 12px; }
 [data-theme="ledger"] #board-tabs button { font: 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; }
@@ -145,9 +145,9 @@ body.tabs-hidden aside .brand .tabs-reveal { display: grid; margin-left: auto; }
 #app { --panel-w: 400px; }
 #app.with-panel { grid-template-columns: 248px minmax(0, 1fr) var(--panel-w); }
 aside { background: var(--panel); border-right: 1px solid var(--rule); display: flex; flex-direction: column; min-height: 0; }
-.brand { padding: 16px 12px 14px 16px; border-bottom: 1px solid var(--rule); display: flex; align-items: center; justify-content: space-between; }
-.brand b { font-size: 17px; letter-spacing: -.01em; font-weight: 700; }
-.brand button { background: none; border: 0; padding: 4px; color: var(--ink-3); display: grid; place-items: center; }
+.brand { padding: 16px 12px 14px 16px; border-bottom: 1px solid var(--rule); display: flex; align-items: center; gap: 2px; }
+.brand b { font-size: 17px; letter-spacing: -.01em; font-weight: 700; margin-right: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 8px; }
+.brand button { background: none; border: 0; padding: 4px; width: 26px; height: 26px; flex: none; color: var(--ink-3); display: grid; place-items: center; }
 .brand button:hover, .brand button.on { color: var(--ink); }
 .brand .gear { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.3; }
 .nav-scroll { flex: 1; overflow-y: auto; padding-bottom: 8px; }
@@ -782,7 +782,7 @@ main:has(#chat-view[style*="none"]) .unfurl-notice { bottom: 20px; }
 .info-tip-btn:hover, .info-tip-btn:focus-visible, .info-tip-wrap.open .info-tip-btn { border-color: var(--ink); color: var(--ink); outline: none; }
 .info-tip-pop { display: none; position: absolute; left: 0; top: calc(100% + 6px); z-index: 12; max-width: min(300px, 100%); background: var(--ink); color: var(--bg); font: 12px/1.4 var(--sans); padding: 7px 10px; box-shadow: 3px 3px 0 var(--rule); }
 .info-tip-wrap:not(.dismissed):is(:hover, :focus-within, .open) .info-tip-pop { display: block; }
-@media (max-width: 720px) { .shared-summary { margin-left: 16px; margin-right: 16px; } #panel-summarize { font-size: 11px; padding: 4px 6px; } }
+@media (max-width: 720px) { .shared-summary { margin-left: 16px; margin-right: 16px; } }
 /* A fold is a control between messages, not another stop on Ruled's avatar spine. */
 #panel-scroll > .agent-fold::after, #panel-scroll > .shared-summary::after { display: none; }
 @media (max-width: 720px) { .agent-fold { margin-left: 16px; margin-right: 16px; } }
@@ -846,7 +846,6 @@ main:has(#chat-view[style*="none"]) .unfurl-notice { bottom: 20px; }
 [data-look="a2"] .composer, [data-look="a2"] #panel .composer { border-top-color: var(--rule-2); }
 main:has(#composer .fmt-bar:not(.hidden)) .new-below,
 main:has(#chat-view:not([style*="none"])):has(#composer .fmt-bar:not(.hidden)) .unfurl-notice { bottom: calc(var(--composer-h, 145px) + 12px); }
-#analytics-open { margin-left: auto; margin-right: 2px; }   /* the icons sit together on the right */
 .tool { background: none; border: 0; padding: 0 2px; color: var(--ink-3); display: inline-grid; place-items: center; }
 .tool:hover, .tool[aria-expanded="true"] { color: var(--ink); }
 .tool svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.5; }
@@ -914,7 +913,6 @@ main:has(#chat-view:not([style*="none"])):has(#composer .fmt-bar:not(.hidden)) .
 .body .chan-link { font-weight: 600; cursor: pointer; text-decoration: underline dotted; text-decoration-thickness: 1px; text-underline-offset: 2px; }
 .body .chan-link:hover { text-decoration-style: solid; }
 .body .chan-link:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
-.msg.for-me { box-shadow: inset 2px 0 0 var(--ink); }
 .act { padding: 10px 24px; border-bottom: 1px solid var(--rule); cursor: pointer; display: grid; grid-template-columns: 36px minmax(0, 1fr); column-gap: 12px; }
 .act:hover { background: var(--hover); }
 .act .where { display: flex; gap: 8px; align-items: baseline; font: 11px var(--mono); color: var(--ink-3); margin-bottom: 2px; }
@@ -1462,7 +1460,7 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme] .body .mention { color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); text-decoration: none; padding: 0 3px; white-space: nowrap; }
 [data-theme] .body .mention.mine { background: var(--accent); color: var(--on-accent); }
 [data-theme] .body .mention.inactive { color: var(--ink-deact); background: none; }
-[data-theme] .msg.for-me, [data-theme] .msg.open-thread, [data-theme] .msg.pinned { box-shadow: inset 2px 0 0 var(--accent); }
+[data-theme] .msg.open-thread, [data-theme] .msg.pinned { box-shadow: inset 2px 0 0 var(--accent); }
 
 /* ---- Swiss: the standard look, set for reading. Larger text, a stepped grey scale, a grey sidebar. */
 @media (prefers-color-scheme: light) {
@@ -1803,12 +1801,6 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   box-shadow: inset 2px 0 0 var(--ink);
 }
 [data-theme="paper"] .msg.pinned:hover { background: var(--hover); }
-[data-theme="paper"] .msg.for-me {
-  background: color-mix(in srgb, var(--ink) 3.5%, transparent);
-  box-shadow: none;
-}
-[data-theme="paper"] .msg.for-me:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
-[data-theme="paper"] .msg.pinned.for-me { box-shadow: inset 2px 0 0 var(--ink); }
 [data-theme="paper"] .msg.open-thread {
   background: linear-gradient(to right, color-mix(in srgb, var(--accent) var(--paper-open-tint), transparent), transparent 85%);
   box-shadow: inset 2px 0 0 var(--accent);
@@ -2307,9 +2299,6 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   background: color-mix(in srgb, var(--accent) 4%, transparent);
   box-shadow: inset 3px 0 0 var(--accent);
 }
-[data-theme="grid"] #messages > .msg.for-me:not(.open-thread) {
-  box-shadow: inset 3px 0 0 var(--accent);
-}
 
 /* Message typography, hidden kind labels in message rows, code, tables, quotes, reactions */
 [data-theme="grid"] .msg .head .name { font-weight: 640; font-size: 13.5px; line-height: 20px; }
@@ -2689,7 +2678,6 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme="ruled"] .msg .body { font-size: 14.5px; line-height: 1.6; letter-spacing: -.003em; }
 [data-theme="ruled"] .msg.pinned { background: transparent; box-shadow: inset 2px 0 0 var(--rule-2); }
 [data-theme="ruled"] .pin-label { font: 500 10px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); margin: 0 0 4px; }
-[data-theme="ruled"] .msg.for-me { box-shadow: inset 2px 0 0 var(--accent); }
 
 /* sparing accent: links and mentions of others stay ink; mentions of you use accent text without a box */
 [data-theme="ruled"] .body a:not([data-board-file]) { color: var(--ink); text-decoration: underline; text-decoration-color: var(--rule-2); text-underline-offset: 2.5px; }
@@ -2734,13 +2722,6 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   border-color: var(--accent); border-width: 0 0 1.5px 1.5px; left: -30.75px; bottom: 11.25px;
 }
 [data-theme="ruled"] .msg.open-thread .replies b { color: var(--accent); text-decoration: none; }
-[data-theme="ruled"] .msg.open-thread .replies::before {
-  content: ""; order: 2; flex: 1; min-width: 14px; height: 1px; margin-left: 4px;
-  background: linear-gradient(90deg, var(--accent) 1px, transparent 1px) 0 0 / 4px 1px repeat-x;
-}
-[data-theme="ruled"] .msg.open-thread .replies::after {
-  content: "OPEN →"; order: 3; font: 600 10px/1 var(--mono); letter-spacing: .09em; color: var(--accent); white-space: nowrap;
-}
 
 /* hover actions: crisp border, flat surface */
 [data-theme="ruled"] .actions { background: var(--bg); border: 1px solid var(--rule-2); right: 28px; top: -8px; }
@@ -2876,6 +2857,9 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   height: 46px; min-height: 46px; padding: 0 12px 0 18px; gap: 10px;
   align-items: center; background: var(--card); border-bottom: 1px solid var(--hair);
 }
+[data-theme="cards"] .brand { padding: 0 10px 0 18px; gap: 2px; }
+[data-theme="cards"] .brand button:hover,
+[data-theme="cards"] .brand button.on { background: var(--well); color: var(--ink); }
 [data-theme="cards"] .brand b,
 [data-theme="cards"] .topbar h2 { font-weight: 600; font-size: 15px; letter-spacing: -.014em; }
 [data-theme="cards"] .topbar > h2,
@@ -2901,6 +2885,8 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 }
 [data-theme="cards"] .search-box input:focus { background: var(--card); border-color: var(--ink); }
 [data-theme="cards"] :is(.nav-scroll, .scroll) { scrollbar-gutter: auto; }
+[data-theme="cards"] aside .nav-scroll { scrollbar-width: none; }
+[data-theme="cards"] aside .nav-scroll::-webkit-scrollbar { display: none; }
 [data-theme="cards"] .nav-scroll { padding-bottom: 8px; }
 [data-theme="cards"] .navlist { padding: 0 8px; }
 [data-theme="cards"] #threads-nav,
@@ -3012,13 +2998,9 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme="cards"] .msg .pin-label {
   font: 500 10px/1.2 var(--mono); letter-spacing: .05em; text-transform: uppercase; color: var(--ink-3); margin-bottom: 4px;
 }
-/* no left-edge highlight bar anywhere: full border for mentions, quiet tint for pins */
+/* no left-edge highlight bar anywhere: quiet tint for pins; mentions highlight the @name inline */
 [data-theme="cards"] .msg.pinned { background: var(--card2); box-shadow: none; }
-[data-theme="cards"] .msg.for-me,
 [data-theme="cards"] .msg.open-thread { box-shadow: none; }
-[data-theme="cards"] :is(#panel, #search, .threads-item, #tasks-dm-messages) .msg.for-me {
-  box-shadow: inset 0 0 0 1.5px var(--mark);
-}
 [data-theme="cards"] .body code {
   font: 400 12.5px/1.3 var(--mono); background: var(--well); border: 1px solid var(--hair);
   border-radius: 3px; padding: 1px 4px;
@@ -3125,7 +3107,10 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   height: 47px; min-height: 47px; border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--sh2);
 }
 [data-theme="cards"] main > #chat-view > #scroll { padding: 10px 0 4px; }
-[data-theme="cards"] #messages { padding: 0 0 10px; }
+[data-theme="cards"] #messages { padding: 1px 2px 10px 2px; }
+@media (min-width: 1101px) {
+  [data-theme="cards"] #app.with-thread-panel #messages { padding-right: 26px; }
+}
 [data-theme="cards"] #messages > .older { margin: 2px 0 8px; padding: 0; }
 [data-theme="cards"] #messages > .day {
   display: inline-block; width: fit-content; margin: 12px 0 10px; padding: 5px 8px;
@@ -3145,13 +3130,16 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme="cards"] #messages > .msg > .avatar { width: var(--av); height: var(--av); }
 [data-theme="cards"] #messages > .msg + .msg { margin-top: 9px; }
 [data-theme="cards"] #messages > .msg:hover { background: var(--card); border-color: color-mix(in srgb, var(--line) 55%, var(--ink)); }
-[data-theme="cards"] #messages > .msg:has(+ .msg:not(.first)) {
+[data-theme="cards"] #messages > .msg:not(.open-thread):has(+ .msg:not(.first):not(.open-thread)) {
   border-bottom: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0; padding-bottom: 6px; box-shadow: none;
 }
-[data-theme="cards"] #messages > .msg:not(.first) {
+[data-theme="cards"] #messages > .msg:not(.first):not(.open-thread) {
   margin-top: 0; border-top: 0; border-top-left-radius: 0; border-top-right-radius: 0; padding-top: 4px;
 }
-[data-theme="cards"] #messages > .msg:not(.first):hover { background: var(--hover); border-color: var(--line); }
+[data-theme="cards"] #messages > .msg.open-thread + .msg:not(.first) {
+  margin-top: 9px; border-top: 1px solid var(--line); border-top-left-radius: var(--r); border-top-right-radius: var(--r); padding-top: 13px;
+}
+[data-theme="cards"] #messages > .msg:not(.first):not(.open-thread):hover { background: var(--hover); border-color: var(--line); }
 [data-theme="cards"] #messages > .msg .replies {
   display: flex; align-items: center; gap: 8px; height: 36px; max-width: none;
   margin: 13px calc(var(--pr) * -1) calc(var(--pb) * -1) calc((var(--pl) + var(--av) + var(--gap)) * -1);
@@ -3183,26 +3171,38 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   background: var(--card2); border-color: var(--line); box-shadow: var(--sh1);
 }
 [data-theme="cards"] #messages > .msg.pinned:hover { background: var(--card2); }
-[data-theme="cards"] #messages > .msg.for-me:not(.open-thread) {
-  border-color: var(--mark-edge); box-shadow: inset 0 0 0 1.5px var(--mark), var(--sh1);
-}
-[data-theme="cards"] #messages > .msg.for-me:not(.open-thread):hover { border-color: var(--mark-edge); }
-[data-theme="cards"] #messages > .msg.for-me:not(.open-thread)::before,
-[data-theme="cards"] #messages > .msg.for-me:not(.open-thread)::after { border-color: var(--mark-edge); }
 [data-theme="cards"] #messages > .msg.open-thread {
-  border: 1px solid var(--ink); box-shadow: inset 0 0 0 .5px var(--ink), var(--sh1);
+  --pl: 15px; --pr: 17px; --pb: 12px;
+  padding-top: 12px;
+  border: 2px solid var(--mark);
+  box-shadow: 0 0 0 1px var(--mark-edge), var(--sh1);
 }
+[data-theme="cards"] #messages > .msg.open-thread:hover { border-color: var(--mark); }
 [data-theme="cards"] #messages > .msg.open-thread:not(.pinned) { background: var(--card); }
 [data-theme="cards"] #messages > .msg.open-thread::before,
-[data-theme="cards"] #messages > .msg.open-thread::after { border-color: var(--ink); }
-[data-theme="cards"] #messages > .msg.open-thread .replies {
-  background: var(--mark); border-top-color: var(--ink); color: var(--mark-ink);
-}
-[data-theme="cards"] #messages > .msg.open-thread .replies b { color: var(--mark-ink); }
-[data-theme="cards"] #messages > .msg.open-thread .replies .when { color: var(--mark-ink); opacity: .68; }
-[data-theme="cards"] #messages > .msg.open-thread .replies::after {
-  content: "OPEN \2192"; margin-left: auto; flex: none; white-space: nowrap;
-  font: 600 10px/1 var(--mono); letter-spacing: .07em; text-transform: uppercase; color: var(--mark-ink);
+[data-theme="cards"] #messages > .msg.open-thread::after { border-color: var(--mark-edge); }
+[data-theme="cards"] #messages > .msg.open-thread:has(.replies)::before { top: calc(100% + 3px); }
+[data-theme="cards"] #messages > .msg.open-thread:has(.replies)::after { top: calc(100% + 7px); }
+[data-theme="cards"] #messages > .msg.open-thread .reply-summary-widget { border-radius: 0 0 calc(var(--r) - 2px) calc(var(--r) - 2px); }
+@media (min-width: 1101px) {
+  [data-theme="cards"] #app.with-thread-panel #messages > .msg.open-thread > .content::after {
+    content: "\203A";
+    position: absolute;
+    left: calc(100% + 6px);
+    top: 50%;
+    transform: translateY(-50%);
+    width: 16px;
+    height: 26px;
+    display: grid;
+    place-items: center;
+    border-radius: 4px;
+    background: var(--mark);
+    border: 1px solid var(--mark-edge);
+    color: var(--mark-ink);
+    font: 600 15px/1 var(--sans);
+    box-shadow: var(--sh1);
+    pointer-events: none;
+  }
 }
 [data-theme="cards"] main > #chat-view > .composer {
   margin-top: 8px; padding: 10px; background: var(--card2);
@@ -3276,6 +3276,7 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   [data-theme="cards"] .topbar .close { width: 32px; height: 32px; margin-top: 0; margin-right: 0; margin-bottom: 0; font-size: 20px; }
   [data-theme="cards"] #menu { border-radius: 3px; border-color: var(--line); }
   [data-theme="cards"] #messages > .msg { --pl: 12px; --pr: 14px; --pb: 12px; --av: 28px; --gap: 10px; padding: 12px var(--pr) var(--pb) var(--pl); }
+  [data-theme="cards"] #messages > .msg.open-thread { --pl: 11px; --pr: 13px; --pb: 11px; padding-top: 11px; }
   [data-theme="cards"] #panel .msg { padding: 12px 14px; grid-template-columns: 28px minmax(0, 1fr); column-gap: 10px; }
   [data-theme="cards"] #panel .composer,
   [data-theme="cards"] main > #chat-view > .composer { padding: 8px; }
@@ -3302,7 +3303,7 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme="messenger"] .summary-meta,[data-theme="messenger"] .summary-refresh{color:inherit}
 [data-theme="paper"] .summary-toggle{font-family:var(--serif,Georgia,serif);font-size:14px}
 [data-theme="grid"] .reply-summary-widget,[data-theme="ruled"] .reply-summary-widget{border:2px solid var(--ink);border-radius:0}
-[data-theme="cards"] #messages .msg .reply-summary-widget{margin:8px calc(var(--pr)*-1) calc(var(--pb)*-1) calc((var(--pl) + var(--av) + var(--gap))*-1);width:calc(100% + var(--pl) + var(--av) + var(--gap) + var(--pr));max-width:none;border:0;border-top:1px solid var(--hair);border-radius:0 0 4px 4px;background:var(--card)}
+[data-theme="cards"] #messages .msg .reply-summary-widget{margin:8px calc(var(--pr)*-1) calc(var(--pb)*-1) calc((var(--pl) + var(--av) + var(--gap))*-1);width:calc(100% + var(--pl) + var(--av) + var(--gap) + var(--pr));max-width:none;border:0;border-top:1px solid var(--hair);border-radius:0 0 calc(var(--r) - 1px) calc(var(--r) - 1px);background:var(--card2);overflow:hidden}
 [data-theme="cards"] .summary-info{border-color:var(--line);border-radius:4px;background:var(--card)}
 @media(max-width:600px){.reply-summary-header{gap:5px;padding:0 8px}.reply-summary-header .replies .when{display:none}.summary-toggle{font-size:11px}.summary-expanded{padding:0 10px 10px}}
 
@@ -3314,7 +3315,6 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 .reply-summary-widget:has(.replies.for-me) { border-color: var(--ink); }
 [data-theme="paper"] #messages .msg.open-thread .reply-summary-widget,
 [data-theme="paper"] #messages .reply-summary-widget:has(.replies.for-me) { border-color: var(--accent); box-shadow: 2px 2px 0 color-mix(in srgb, var(--accent) 24%, transparent); }
-[data-theme="cards"] #messages .msg.open-thread .reply-summary-header { background: var(--mark); color: var(--mark-ink); }
 [data-theme="grid"] #messages .msg.open-thread .reply-summary-header { background: var(--grid-open-bg); color: var(--grid-open-ink); border-color: var(--grid-hi-border); }
 </style>
 <script>
@@ -3418,7 +3418,7 @@ try { applyScheme(localStorage.getItem("msgboard:scheme")); } catch {}
   </main>
   <section id="panel" class="hidden">
     <div class="resizer" id="panel-resize" role="separator" aria-orientation="vertical" aria-label="Resize side panel" tabindex="0" title="Drag to resize · double-click to reset"></div>
-    <div class="topbar"><h2 id="panel-title"></h2><span class="desc" id="panel-sub"></span><button id="panel-summarize" class="btn ghost small summary-action hidden" type="button">Summarize thread</button><button id="panel-pin-thread" class="btn ghost small thread-pin-toggle hidden" type="button" aria-label="Pin thread"></button><button id="panel-subscribe" class="btn ghost small subscription-toggle hidden" type="button"></button><button class="close" id="panel-close" aria-label="Close">×</button></div>
+    <div class="topbar"><h2 id="panel-title"></h2><span class="desc" id="panel-sub"></span><button id="panel-pin-thread" class="btn ghost small thread-pin-toggle hidden" type="button" aria-label="Pin thread"></button><button id="panel-subscribe" class="btn ghost small subscription-toggle hidden" type="button"></button><button class="close" id="panel-close" aria-label="Close">×</button></div>
     <div class="scroll" id="panel-scroll"></div>
     <div class="composer hidden" id="panel-composer"></div>
   </section>
@@ -5718,7 +5718,7 @@ async function pollLoop(c) {
       const page = await api("GET", `/channels/${c.id}/messages?after=${state.cursor}&limit=200&wait=25&edits_after=${state.editCursor}`, { signal: ctrl.signal });
       if (state.current !== c || navigation !== channelNavigation) return;
       if (page.edit_cursor != null) state.editCursor = Math.max(state.editCursor, page.edit_cursor);
-      if (page.edits && page.edits.length && page.edits.map(applyEdit).some(Boolean) && !page.messages.length) rerenderAfterEdit();
+      if (page.edits && page.edits.length && page.edits.map((e) => applyEdit(e, true)).some(Boolean) && !page.messages.length) rerenderAfterEdit();
       if (page.messages.length) {
         await refreshSubscriptions([...new Set(page.messages.map((m) => m.thread_id).filter(Boolean))]);
         if (state.current !== c || navigation !== channelNavigation || ctrl.signal.aborted) return;
@@ -5753,6 +5753,7 @@ const ICONS = {
   trash: `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3.5 5h11M7 5V3.5h4V5M5 5l.7 9.5h6.6L13 5"/><path d="M7.6 7.5v5M10.4 7.5v5"/></svg>`,
   check: `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3.8 9.4l3.2 3.2 7.2-7.4"/></svg>`,
   wrap: `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 4.5h12M3 8.5h9.2a2.6 2.6 0 0 1 0 5.2H8.5"/><path d="M10.2 12 8.5 13.7l1.7 1.7"/><path d="M3 13.7h3"/></svg>`,
+  summary: `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3.5 5h11M3.5 9h8.5M3.5 13h6"/></svg>`,
 };
 const QUICK_REACTIONS = ["👍", "👎", "✅", "👀", "🎉", "❤️", "😂", "🙏"];
 function reactionsHTML(m) {
@@ -5930,12 +5931,22 @@ window.addEventListener("resize", reactResized);
 if (window.visualViewport) window.visualViewport.addEventListener("resize", reactResized);
 
 // ------------------------------------------------------------------ editing your own messages
-function applyEdit(m) {
+function applyEdit(m, fromPoll = false) {
   if (state.view === "threads") pinnedState.version++;
   // the same message can be held in several places (feed, thread panel, thread root); update every copy
   const copies = new Set([state.byId.get(m.id), state.panel && state.panel.root, ...state.roots, ...state.thread].filter((x) => x && x.id === m.id));
-  copies.forEach((x) => Object.assign(x, { body: m.body, edited_at: m.edited_at, mentions: m.mentions }, m.reactions ? { reactions: m.reactions } : {},
-    "pinned" in m ? { pinned: m.pinned } : {}));
+  copies.forEach((x) => {
+    Object.assign(x, { body: m.body, edited_at: m.edited_at, mentions: m.mentions }, m.reactions ? { reactions: m.reactions } : {},
+      "pinned" in m ? { pinned: m.pinned } : {});
+    if (fromPoll || "has_thread_summary" in m) x.has_thread_summary = !!m.has_thread_summary;
+    if (fromPoll) x._summaryRev = (x._summaryRev || 0) + 1;
+  });
+  const openView = fromPoll && state.me && inlineSummaries.get(`${state.me.id}:${m.id}`);
+  if (openView?.open) {
+    openView.read++;
+    openView.stale = true;
+    if (!openView.busy && !openView.reading) setTimeout(() => readInlineSummary(openView), 0);
+  }
   let unfurlAffected = false;
   const cached = unfurlCache.get(m.id);
   if (cached && cached.status === "ok" && cached.msg) {
@@ -7044,7 +7055,7 @@ function messageHTML(m, first, { inThread = false, rootId = null, showChannel = 
   if (m.attachments.length) h += `<div class="files">` + m.attachments.map((a, i) => `<button class="fchip" data-att="${esc(a)}" data-msg="${m.id}" data-idx="${i}">` +
     `<span class="fprev">file</span><span class="fcopy"><span class="fname">loading…</span><span class="fmeta">&nbsp;</span></span></button>`).join("") + `</div>`;
   h += reactionsHTML(m);
-  if (!inThread && ((m.replies && m.replies.count) || (state.view === "threads" && !m.thread_id))) {
+  if (!inThread && showInlineSummaryWidget(m)) {
     const r = m.replies || { count: 0, participants: [], last_at: m.created_at };
     const mine = state.view === "threads" ? (m.pinned_unread || 0) : (r.for_me_unread || 0);   // mentions or replies for me in this thread that I have not opened yet
     h += `<section class="reply-summary-widget" data-inline-summary="${m.id}" aria-label="Replies and summary"><div class="reply-summary-header"><button class="replies${mine ? " for-me" : ""}" data-thread="${m.id}"><span class="faces">${r.participants.slice(0, 4).map((p) => avatar(p, "xs", false)).join("")}</span>` +
@@ -7065,6 +7076,9 @@ function messageHTML(m, first, { inThread = false, rootId = null, showChannel = 
   const threadId = m.thread_id || m.id, subscription = (m.thread_id ? state.byId.get(threadId) : m)?.subscription;
   const subLabel = `${subscription?.subscribed ? "Unsubscribe from" : "Subscribe to"} replies`;
   if (state.me) more.push(`<button type="button" data-thread-subscribe="${threadId}" class="${subscription?.subscribed ? "subscribed" : ""}" aria-pressed="${!!subscription?.subscribed}" title="${subLabel}" aria-label="${subLabel}"${!subscription || subscriptionPending.has(threadId) ? " disabled" : ""}>${ICONS.bell}<span class="mlabel">${subLabel}</span></button>`);
+  if (!inThread && !m.thread_id && state.me && state.me.identity_type === "user" && can("post") && !showInlineSummaryWidget(m)) {
+    more.push(item(`data-summary-open="${m.id}"`, "summary", "Summary"));
+  }
   more.push(item(`data-copy-text="${m.id}"`, "copy", "Copy message text"));
   if (can("manage")) more.push(item(`data-delete-msg="${m.id}"`, "trash", "Delete message (admin)"));
   if (more.length) acts.push(`<span class="more-wrap"><button type="button" data-more="${m.id}" title="More actions" aria-label="More actions" aria-haspopup="menu" aria-expanded="false">⋯</button>` +
@@ -7077,7 +7091,7 @@ function renderList(container, list, opts = {}) {
   for (const m of list) {
     const day = fmtDay(m.created_at);
     if (!opts.noDays && (!prev || fmtDay(prev.created_at) !== day)) { container.insertAdjacentHTML("beforeend", `<div class="day label">${esc(day)}</div>`); prev = null; }
-    const grouped = prev && prev.sender.id === m.sender.id && m.created_at - prev.created_at < 300 && !(prev.replies && prev.replies.count && !opts.inThread);
+    const grouped = prev && prev.sender.id === m.sender.id && m.created_at - prev.created_at < 300 && !(showInlineSummaryWidget(prev) && !opts.inThread);
     const el = document.createElement("div");
     el.className = "msg k-" + kindLabel(m.sender) + (m.sender.id === state.me.id ? " mine" : "") + (grouped ? "" : " first") + (m.pinned ? " pinned" : "") + (state.panel && state.panel.type === "thread" && state.panel.root.id === m.id && !opts.inThread ? " open-thread" : "") +
       ((m.mentions || []).some((x) => x.id === state.me.id) ? " for-me" : "");
@@ -7727,6 +7741,8 @@ document.addEventListener("click", (e) => {
   if (threadPin) { toggleThreadPin(Number(threadPin.dataset.personalThreadPin), threadPin.hasAttribute("data-unpin-thread") ? false : undefined); return; }
   const subscribe = e.target.closest("[data-thread-subscribe]");
   if (subscribe) { toggleThreadSubscription(Number(subscribe.dataset.threadSubscribe)); return; }
+  const sumOpen = e.target.closest("[data-summary-open]");
+  if (sumOpen) { openInlineSummary(Number(sumOpen.dataset.summaryOpen)); return; }
   const del = e.target.closest("[data-delete-msg]");
   if (del) { deleteMessage(Number(del.dataset.deleteMsg)); return; }
   const ct = e.target.closest("[data-copy-text]");
@@ -9619,12 +9635,17 @@ function preserveFeedPosition(change) {
   if (active) { if (bottom) setScrollTopAuto(sc, sc.scrollHeight); else restore(); }
 }
 function openPanel(kind, title, sub) {
-  preserveFeedPosition(() => { $("panel").classList.remove("hidden"); $("app").classList.add("with-panel"); markScrollingCode(document); }); fitViewer();
+  preserveFeedPosition(() => {
+    $("panel").classList.remove("hidden");
+    $("app").classList.add("with-panel");
+    $("app").classList.toggle("with-thread-panel", kind === "thread");
+    if (kind !== "thread") document.querySelectorAll("#messages .msg.open-thread").forEach((el) => el.classList.remove("open-thread"));
+    markScrollingCode(document);
+  }); fitViewer();
   $("panel-title").innerHTML = title; $("panel-sub").textContent = sub || "";
   $("panel-composer").classList.toggle("hidden", kind !== "thread");
   $("panel-subscribe").classList.toggle("hidden", kind !== "thread");
   $("panel-pin-thread").classList.toggle("hidden", kind !== "thread");
-  $("panel-summarize").classList.toggle("hidden", kind !== "thread" || state.me.identity_type !== "user" || !can("post"));
   if (kind !== "thread") clearTimeout(summaryTimer);
   paintThreadPin();
   paintSubscriptionButtons();
@@ -9633,7 +9654,7 @@ function closePanel() {
   clearTimeout(summaryTimer);
   $("ch-doc").classList.remove("on"); $("ch-pins").classList.remove("on");
   state.panel = null; state.thread = [];
-  preserveFeedPosition(() => { $("panel").classList.add("hidden"); $("app").classList.remove("with-panel"); markScrollingCode(document); }); fitViewer();
+  preserveFeedPosition(() => { $("panel").classList.add("hidden"); $("app").classList.remove("with-panel", "with-thread-panel"); markScrollingCode(document); }); fitViewer();
   if (state.current && state.view === "chat") renderFeed(false);
   if (state.view === "threads") { if (state.poll) state.poll.abort(); channelNavigation++; state.current = null; renderPinnedThreads(); }
 }
@@ -9747,7 +9768,6 @@ function renderThread(stickToBottom, force = false) {
   const restore = stickToBottom ? null : keepThreadPosition(box);
   if (stickToBottom) clearJumpAnchor(box);
   box.innerHTML = "";
-  box.insertAdjacentHTML("beforeend", sharedSummaryHTML("thread"));
   renderList(box, [root], { inThread: true, noDays: true, rootId: root.id, deferHydrate: true });
   const n = state.thread.length;
   box.insertAdjacentHTML("beforeend", `<div class="thread-count label">${n ? n + (n === 1 ? " reply" : " replies") : "No replies yet"}</div>`);
@@ -9792,6 +9812,34 @@ function renderThread(stickToBottom, force = false) {
 // Channel summaries load only when expanded. Collapsed rows cause no per-thread requests.
 const inlineSummaries = new Map();
 let inlineSummaryTimer = null;
+function inlineSummaryOpen(m) {
+  return !!(state.me && inlineSummaries.get(`${state.me.id}:${m.id}`)?.open);
+}
+function showInlineSummaryWidget(m) {
+  return !!(m && !m.thread_id && ((m.replies && m.replies.count) || m.has_thread_summary || inlineSummaryOpen(m) || state.view === "threads"));
+}
+function revealInlineSummary(id) {
+  const sc = $("scroll"), widget = $("messages").querySelector(`[data-inline-summary="${id}"]`);
+  if (!sc || !widget) return;
+  const sb = sc.getBoundingClientRect(), wb = widget.getBoundingClientRect(), pad = 12;
+  if (wb.bottom > sb.bottom - pad) {
+    // Keep the toggle header visible if an expanded summary is taller than the scrollport.
+    const delta = Math.min(wb.bottom - sb.bottom + pad, Math.max(0, wb.top - sb.top - pad));
+    if (delta > 0) setScrollTopAuto(sc, sc.scrollTop + delta);
+  } else if (wb.top < sb.top + pad) {
+    setScrollTopAuto(sc, Math.max(0, sc.scrollTop + wb.top - sb.top - pad));
+  }
+}
+function openInlineSummary(id) {
+  const root = state.byId.get(id);
+  if (!root || root.thread_id || !state.me) return;
+  const view = inlineSummaryState(root);
+  view.open = true; view.loaded = false; view.details = false; view.reveal = true; view.read++;
+  if (state.view === "chat" && state.current) renderFeed(false);
+  else if (state.view === "threads") renderPinnedThreads();
+  revealInlineSummary(id);
+  $("messages").querySelector(`[data-inline-summary="${id}"] [data-summary-toggle]`)?.focus({ preventScroll: true });
+}
 function inlineSummaryState(root) {
   const key = `${state.me.id}:${root.id}`;
   if (!inlineSummaries.has(key)) {
@@ -9839,6 +9887,10 @@ function paintInlineSummary(view) {
   const details = old.querySelector(".summary-info") && !old.querySelector(".summary-info").hidden;
   const restore = keepAnchor($("scroll"));
   old.outerHTML = next; restore();
+  if (view.open && view.reveal && view.loaded) {
+    view.reveal = false;
+    revealInlineSummary(view.root.id);
+  }
   bindInlineSummaryWidget(widget, view);
   if (details && widget.querySelector(".summary-info")) {
     widget.querySelector(".summary-info").hidden = false;
@@ -9848,13 +9900,16 @@ function paintInlineSummary(view) {
 }
 async function readInlineSummary(view) {
   if (!inlineSummaryActive(view) || view.reading || view.busy) return;
-  view.reading = true;
-  const read = ++view.read, navigation = channelNavigation;
+  view.reading = true; view.stale = false;
+  const read = ++view.read, rootRev = view.root._summaryRev || 0, navigation = channelNavigation;
   try {
     const data = await api("GET", `/channels/${view.root.channel_id}/threads/${view.root.id}/summaries`);
     if (state.me?.id !== view.user || read !== view.read || navigation !== channelNavigation || !inlineSummaryActive(view)) return;
     const changed = !view.loaded || JSON.stringify(data.summaries) !== JSON.stringify(view.items);
     view.items = data.summaries; view.loaded = true;
+    if ((view.root._summaryRev || 0) === rootRev) {
+      view.root.has_thread_summary = data.summaries.some((s) => s.scope === "thread" && (s.status === "ready" || s.status === "pending"));
+    }
     if (view.readError) { view.error = null; view.readError = false; }
     if (changed) paintInlineSummary(view);
   } catch (e) {
@@ -9863,7 +9918,7 @@ async function readInlineSummary(view) {
     view.error = { message: e.message, settings: false }; paintInlineSummary(view);
   } finally {
     view.reading = false;
-    if (inlineSummaryActive(view) && !view.loaded) readInlineSummary(view);
+    if (inlineSummaryActive(view) && (!view.loaded || view.stale)) readInlineSummary(view);
     else scheduleInlineSummaries();
   }
 }
@@ -9884,6 +9939,7 @@ async function requestInlineSummary(view) {
     paintInlineSummary(view); return;
   }
   view.busy = true; ++view.read;
+  const rootRev = view.root._summaryRev || 0;
   const body = { scope: "thread", refresh: view.items.some((s) => s.scope === "thread" && s.status === "ready") };
   const fingerprint = JSON.stringify(body);
   if (view.request?.fingerprint !== fingerprint) view.request = { fingerprint, id: crypto.randomUUID() };
@@ -9893,6 +9949,9 @@ async function requestInlineSummary(view) {
       headers: { "Idempotency-Key": view.request.id }, body });
     if (state.me?.id !== view.user) return;
     view.request = null; view.items = [item, ...view.items.filter((s) => s.id !== item.id)];
+    if ((view.root._summaryRev || 0) === rootRev && item.scope === "thread" && (item.status === "pending" || item.status === "ready")) {
+      view.root.has_thread_summary = true;
+    }
   } catch (e) {
     if (state.me?.id === view.user) view.error = { message: e.message, settings: ["summary_agent_unset", "summary_agent_unavailable"].includes(e.code) };
   } finally {
@@ -9903,10 +9962,17 @@ async function requestInlineSummary(view) {
 function bindInlineSummaryWidget(widget, view) {
   const toggle = widget.querySelector("[data-summary-toggle]");
   toggle.onclick = (event) => {
-    event.stopPropagation(); view.open = !view.open; view.loaded = false; view.details = false; view.read++;
+    event.stopPropagation(); view.open = !view.open; view.loaded = false; view.details = false; view.reveal = view.open; view.read++;
     toggle.setAttribute("aria-expanded", String(view.open));
+    if (!view.open && !showInlineSummaryWidget(view.root)) {
+      scheduleInlineSummaries();
+      if (state.view === "chat" && state.current) renderFeed(false);
+      else if (state.view === "threads") renderPinnedThreads();
+      $("messages").querySelector(`.msg[data-mid="${view.root.id}"] [data-more]`)?.focus({ preventScroll: true });
+      return;
+    }
     paintInlineSummary(view);
-    if (view.open) readInlineSummary(view); else scheduleInlineSummaries();
+    if (view.open) { revealInlineSummary(view.root.id); readInlineSummary(view); } else scheduleInlineSummaries();
   };
   const action = widget.querySelector("[data-inline-request]");
   if (action) action.onclick = () => requestInlineSummary(view);
@@ -9974,23 +10040,22 @@ function summaryButtonHTML(key, displayKey = key) {
 }
 function sharedSummaryHTML(key, currentIds = null, requestKey = key) {
   const panel = state.panel, items = summaryItems(key), attempt = items[0], ready = items.find((s) => s.status === "ready");
-  const block = key !== "thread", open = !block || !!panel.blockSummaryOpen?.has(key);
+  const open = !!panel.blockSummaryOpen?.has(key);
   const error = panel.summaryErrors?.get(requestKey) || panel.summaryErrors?.get(key), pending = summaryPending(key);
-  if ((!attempt && !error) || (block && ready && !open && !pending)) return "";
-  const title = block ? "Block summary" : "Thread summary";
+  if ((!attempt && !error) || (ready && !open && !pending)) return "";
+  const title = "Block summary";
   let content = "", meta = "";
-  if (ready && open && (block || !panel.hiddenSummaries?.has(key))) {
+  if (ready && open) {
     const covered = new Set(ready.source_ids), missing = currentIds ? currentIds.filter((id) => !covered.has(id)).length : ready.newer_count;
     content = `<div class="body">${renderDocBody(ready.body)}</div>`;
-    meta = `${ready.source_ids.length} messages covered${missing ? block ? ` · ${missing} not covered` : ` · ${missing} newer` : ""} · by ${esc(nameOf(ready.agent))}${ready.model ? " · " + esc(ready.model) : ""} · requested by ${esc(nameOf(ready.requested_by))}`;
+    meta = `${ready.source_ids.length} messages covered${missing ? ` · ${missing} not covered` : ""} · by ${esc(nameOf(ready.agent))}${ready.model ? " · " + esc(ready.model) : ""} · requested by ${esc(nameOf(ready.requested_by))}`;
   }
   const labels = { pending: `Waiting for ${attempt ? nameOf(attempt.agent) : "agent"}…`, failed: attempt?.error || "Agent could not summarize. Try again.",
     expired: "The agent did not return a result in time. Try again.", cancelled: "Request cancelled.", invalidated: "Source changed. Summarize again." };
   const notice = error?.message || (pending ? labels.pending : attempt && attempt.status !== "ready" ? labels[attempt.status] : "");
   const cancel = pending?.requested_by?.id === state.me.id ? `<button type="button" class="linkish" data-summary-cancel="${pending.id}">Cancel</button>` : "";
-  const hide = ready && !block ? `<button type="button" class="linkish" data-summary-hide="${key}">${panel.hiddenSummaries?.has(key) ? "Show summary" : "Hide summary"}</button>` : "";
-  const refresh = ready && block && open && state.me.identity_type === "user" && can("post") ? `<button type="button" class="btn ghost small" data-summary-action="${requestKey}"${pending || panel.summaryBusy ? " disabled" : ""}>Refresh</button>` : "";
-  return `<section class="shared-summary" data-summary-card="${key}" aria-label="${title}"><div class="shared-summary-head"><b>${title}</b>${hide}${refresh}</div>${content}
+  const refresh = ready && open && state.me.identity_type === "user" && can("post") ? `<button type="button" class="btn ghost small" data-summary-action="${requestKey}"${pending || panel.summaryBusy ? " disabled" : ""}>Refresh</button>` : "";
+  return `<section class="shared-summary" data-summary-card="${key}" aria-label="${title}"><div class="shared-summary-head"><b>${title}</b>${refresh}</div>${content}
     ${notice ? `<p class="small" role="status">${esc(notice)} ${cancel}${error?.settings ? ' <button class="linkish" data-summary-config>Personal settings</button>' : ""}</p>` : ""}
     ${meta ? `<div class="small">${meta}</div>` : ""}</section>`;
 }
@@ -10022,20 +10087,17 @@ async function requestThreadSummary(key) {
   const panel = state.panel, user = state.me.id;
   if (panel?.type !== "thread" || panel.summaryBusy) return;
   panel.summaryErrors ||= new Map();
-  if (key !== "thread") { panel.blockSummaryOpen ||= new Set(); panel.blockSummaryOpen.add(key); }
+  panel.blockSummaryOpen ||= new Set(); panel.blockSummaryOpen.add(key);
   if (!state.me.prefs?.summary_agent_id) {
     panel.summaryErrors.set(key, { message: "Choose a summarizer in Personal settings first.", settings: true });
     renderThread(false, true);
     $("panel-scroll").querySelector(`[data-summary-card="${CSS.escape(key)}"]`)?.scrollIntoView({ block: "nearest" }); return;
   }
-  let ids = null;
-  if (key !== "thread") {
-    const run = threadReplyGroups().find((r) => foldableAgentRun(r) && `block:${r[0].id}` === key);
-    if (!run) return;
-    ids = run.slice(0, -1).map((m) => m.id);
-  }
+  const run = threadReplyGroups().find((r) => foldableAgentRun(r) && `block:${r[0].id}` === key);
+  if (!run) return;
+  const ids = run.slice(0, -1).map((m) => m.id);
   panel.summaryBusy = true; panel.summaryErrors.delete(key); panel.summaryRead = (panel.summaryRead || 0) + 1;
-  const body = { scope: ids ? "block" : "thread", ...(ids ? { message_ids: ids } : {}),
+  const body = { scope: "block", message_ids: ids,
     refresh: summaryItems(key).some((s) => s.status === "ready") };
   panel.summaryKeys ||= new Map();
   const fingerprint = JSON.stringify(body), previous = panel.summaryKeys.get(key);
@@ -10048,7 +10110,6 @@ async function requestThreadSummary(key) {
     if (state.panel !== panel || state.me.id !== user) return;
     panel.summaryKeys.delete(key);
     panel.summaries = [item, ...(panel.summaries || []).filter((s) => s.id !== item.id)];
-    panel.hiddenSummaries?.delete(key);
   } catch (e) {
     if (state.panel === panel && state.me.id === user) panel.summaryErrors.set(key, {
       message: e.message, settings: ["summary_agent_unset", "summary_agent_unavailable"].includes(e.code) });
@@ -10063,9 +10124,7 @@ async function requestThreadSummary(key) {
   }
 }
 function bindSummaryControls() {
-  const panel = state.panel, box = $("panel-scroll"), pending = summaryPending("thread");
-  $("panel-summarize").textContent = pending ? "Waiting…" : summaryItems("thread").some((s) => s.status === "ready") ? "Refresh thread" : "Summarize thread";
-  $("panel-summarize").disabled = !!pending || !!panel.summaryBusy;
+  const panel = state.panel, box = $("panel-scroll");
   box.querySelectorAll("[data-summary-action]").forEach((b) => b.onclick = () => requestThreadSummary(b.dataset.summaryAction));
   box.querySelectorAll("[data-block-summary-toggle]").forEach((b) => b.onclick = () => {
     panel.blockSummaryOpen ||= new Set();
@@ -10074,12 +10133,6 @@ function bindSummaryControls() {
     renderThread(false, true);
   });
   box.querySelectorAll("[data-summary-config]").forEach((b) => b.onclick = () => openSettings("personal"));
-  box.querySelectorAll("[data-summary-hide]").forEach((b) => b.onclick = () => {
-    panel.hiddenSummaries ||= new Set();
-    const key = b.dataset.summaryHide;
-    if (panel.hiddenSummaries.has(key)) panel.hiddenSummaries.delete(key); else panel.hiddenSummaries.add(key);
-    renderThread(false, true);
-  });
   box.querySelectorAll("[data-summary-cancel]").forEach((b) => b.onclick = async () => {
     const key = b.closest("[data-summary-card]").dataset.summaryCard;
     b.disabled = true;
@@ -10093,7 +10146,6 @@ function bindSummaryControls() {
     if (state.panel === panel) refreshThreadSummaries(panel);
   });
 }
-$("panel-summarize").onclick = () => requestThreadSummary("thread");
 document.addEventListener("visibilitychange", () => {
   clearTimeout(summaryTimer);
   if (!document.hidden && state.panel?.type === "thread") refreshThreadSummaries(state.panel);

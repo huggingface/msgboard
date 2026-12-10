@@ -2094,6 +2094,12 @@ def _attach_thread_summaries(conn, messages: list[dict], viewer: Principal | Non
     if not roots:
         return
     marks = ",".join("?" * len(roots))
+    has_summary = {r[0] for r in conn.execute(
+        f"""SELECT DISTINCT thread_id FROM summary_requests
+            WHERE thread_id IN ({marks}) AND scope = 'thread' AND status IN ('ready', 'pending')""", roots)}
+    for m in messages:
+        if m["id"] in has_summary:
+            m["has_thread_summary"] = True
     counts = {r[0]: (r[1], r[2]) for r in conn.execute(
         f"""SELECT thread_id, COUNT(*), MAX(created_at) FROM messages
             WHERE thread_id IN ({marks}) GROUP BY thread_id""", roots)}
