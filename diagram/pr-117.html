@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>msgboard PR #117 - DM header profiles</title>
+<style>
+  /* ---------- fonts (files in ./fonts, copied from the skill's assets/fonts) ---------- */
+  /* Leroy-template lettering for every drawing label. */
+  @font-face { font-family: "Routed Gothic"; src: url("fonts/routed-gothic.ttf"); unicode-range: U+0000-0030, U+0032-FFFF; }
+  @font-face { font-family: "Routed Gothic Narrow"; src: url("fonts/routed-gothic-narrow.ttf"); unicode-range: U+0000-0030, U+0032-FFFF; }
+  /* Leroy's plain "1" reads as "I" (API V1, T1). Borrow a flagged one. Delete these two
+     rules for a strictly period look on pages without versions or subscripts. */
+  @font-face { font-family: "Routed Gothic"; src: local("Helvetica Neue"), local("HelveticaNeue"), local("Arial"); unicode-range: U+0031; }
+  @font-face { font-family: "Routed Gothic Narrow"; src: local("Helvetica Neue"), local("HelveticaNeue"), local("Arial"); unicode-range: U+0031; }
+  /* IBM Selectric Letter Gothic: crew checklists only. */
+  @font-face { font-family: "Letter Gothic"; src: url("fonts/LetterGothicCode-R.ttf"); font-weight: 400; }
+  @font-face { font-family: "Letter Gothic"; src: url("fonts/LetterGothicCode-B.ttf"); font-weight: 700; }
+
+  @page { size: A4; margin: 0; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #fff; }
+  body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  @media print { html, body { background: none; } }
+
+  :root {
+    --ink: #000000;
+    --paper: #fff;   /* screen only; print is pure white (below) */
+    --type: "Iowan Old Style", "Iowan", Georgia, serif;
+    --leroy: "Routed Gothic Narrow", "Routed Gothic", sans-serif;
+    --selectric: "Letter Gothic", "Courier", monospace;
+  }
+  /* Must come after :root. A printed off-white tint is halftoned into dots. */
+  @media print { :root { --paper: #ffffff; } }
+
+  .page {
+    position: relative;
+    width: 210mm;
+    height: 297mm;
+    margin: 0 auto;
+    padding: 9mm 15mm 0 16mm;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--type);
+    font-size: 8pt;
+    line-height: 1.33;
+    letter-spacing: 0.055em;   /* the Selectric typewriter spacing */
+    overflow: hidden;
+  }
+
+  /* ---------- running head / foot ---------- */
+  .head { text-align: center; line-height: 1.25; }
+  .head .doc { font-weight: 700; font-size: 8.6pt; letter-spacing: 0.06em; }
+  .head .title { font-weight: 700; font-size: 8.6pt; letter-spacing: 0.08em; }
+  .head .part { margin-top: 2.2mm; font-size: 8.2pt; letter-spacing: 0.1em; }
+  .rule { height: 0; border-top: 1.5pt solid var(--ink); margin: 1.4mm -2mm 0; }
+
+  .foot { position: absolute; left: 16mm; right: 15mm; bottom: 8mm; }
+  .foot .rule { margin: 0 -2mm 1.6mm; }
+  .foot .sub { text-align: center; letter-spacing: 0.1em; font-size: 8.2pt; }
+  .foot .line { display: flex; align-items: baseline; justify-content: space-between; margin-top: 2.2mm; font-size: 8.2pt; }
+  .foot .fill { display: inline-block; border-bottom: 0.6pt solid var(--ink); text-align: center; padding: 0 1mm; font-size: 8.8pt; letter-spacing: 0.03em; }
+
+  /* ---------- section opener ---------- */
+  .opener { text-align: center; letter-spacing: 0.12em; margin: 3.4mm 0 2mm; line-height: 1.6; }
+
+  /* ---------- numbered paragraphs ---------- */
+  .para { display: grid; grid-template-columns: 19mm 1fr; position: relative; }
+  .para .num { letter-spacing: 0.08em; }
+  .para h2, .para h3 { margin: 0 0 0.8mm; font: inherit; font-weight: 400; letter-spacing: 0.08em; }
+  .para h3 { text-decoration: underline; text-underline-offset: 1.6pt; text-decoration-thickness: 0.5pt; letter-spacing: 0.06em; }
+  .para p { margin: 0 0 1mm; text-indent: 9mm; text-align: left; }
+  .para p.flush { text-indent: 0; }
+  .changebar { position: absolute; left: -9mm; width: 1.3mm; background: var(--ink); }
+  .nowrap { white-space: nowrap; }
+
+  /* ---------- figures ---------- */
+  figure { margin: 1.6mm 0 0; }
+  figure svg { display: block; width: 100%; height: auto; }
+  figcaption { text-align: center; margin-top: 0.6mm; letter-spacing: 0.07em; }
+  figcaption .n { margin-right: 3mm; }
+
+  /* SVG units are millimetres on paper: a figure 180 units wide fills the 179 mm column. */
+  svg text { font-family: var(--leroy); fill: var(--ink); letter-spacing: 0.04px; }
+  svg .o    { fill: none; stroke: var(--ink); stroke-width: 0.42; stroke-linejoin: round; stroke-linecap: round; } /* object line */
+  svg .of   { fill: var(--paper); stroke: var(--ink); stroke-width: 0.42; stroke-linejoin: round; }               /* object, opaque */
+  svg .t    { fill: none; stroke: var(--ink); stroke-width: 0.17; stroke-linecap: round; }                        /* thin detail */
+  svg .hid  { fill: none; stroke: var(--ink); stroke-width: 0.22; stroke-dasharray: 1.3 0.7; }                     /* hidden */
+  svg .cl   { fill: none; stroke: var(--ink); stroke-width: 0.16; stroke-dasharray: 5 0.8 0.9 0.8; }               /* centerline */
+  svg .cut  { fill: none; stroke: var(--ink); stroke-width: 0.5; stroke-dasharray: 5 1 1 1; }                      /* section cut */
+  svg .ld   { fill: none; stroke: var(--ink); stroke-width: 0.16; marker-end: url(#nh-leader); }                   /* leader */
+  svg .dim  { fill: none; stroke: var(--ink); stroke-width: 0.16; marker-start: url(#nh-dim); }                    /* dimension half */
+  svg .w    { fill: none; stroke: var(--ink); stroke-width: 0.3; stroke-linejoin: round; }                         /* wire */
+  svg .wa   { fill: none; stroke: var(--ink); stroke-width: 0.3; stroke-linejoin: round; marker-end: url(#nh-arrow); } /* wire with arrow */
+  svg .box  { fill: var(--paper); stroke: var(--ink); stroke-width: 0.25; }
+  svg .panel{ fill: none; stroke: var(--ink); stroke-width: 0.3; stroke-dasharray: 2 1; }
+  svg .ev   { fill: none; stroke: var(--ink); stroke-width: 0.18; stroke-dasharray: 1 0.7; }                       /* timeline event */
+  svg .vid  { fill: url(#nh-hatch); stroke: var(--ink); stroke-width: 0.35; }                                      /* hatched bar */
+  svg .aud  { fill: var(--paper); stroke: var(--ink); stroke-width: 0.35; }                                        /* plain bar */
+  svg .gap  { fill: var(--paper); stroke: var(--ink); stroke-width: 0.35; stroke-dasharray: 0.6 0.5; }             /* dotted bar */
+  svg .grain{ fill: url(#nh-dots); stroke: var(--ink); stroke-width: 0.35; }                                       /* granular, powder, fill */
+  svg .dot  { fill: var(--ink); }
+  svg .lbl   { font-size: 2.35px; }                                         /* callouts, box titles */
+  svg .lbl-s { font-size: 2.05px; }                                         /* secondary lines, wire names */
+  svg .lbl-b { font-size: 2.5px; font-family: "Routed Gothic", sans-serif; } /* view titles, big letters */
+  svg .code  { font-size: 2.4px; font-family: "Routed Gothic", sans-serif; } /* figure code, bottom right */
+
+  /* ---------- lower band: data table + notice + checklist ---------- */
+  .lower { display: grid; grid-template-columns: 1fr 64mm; column-gap: 6mm; margin-top: 2.8mm; }
+  .tcap { text-align: center; letter-spacing: 0.07em; margin: 0 0 0.8mm; }
+  table { width: 100%; border-collapse: collapse; font-size: 7.3pt; line-height: 1.2; }
+  th, td { border: 0.6pt solid var(--ink); padding: 0.35mm 1.6mm; text-align: left; vertical-align: top; font-weight: 400; }
+  thead th { text-align: center; letter-spacing: 0.1em; padding: 0.5mm 1.6mm; }
+  td.v { white-space: nowrap; }
+
+  .notice { text-align: left; margin-bottom: 1.8mm; }
+  .notice .tag { display: block; text-align: center; letter-spacing: 0.18em; font-weight: 700; text-decoration: underline; text-underline-offset: 1.6pt; text-decoration-thickness: 0.6pt; margin-bottom: 0.8mm; }
+  .notice p { margin: 0; font-size: 7.4pt; line-height: 1.28; }
+
+  .card { border: 0.8pt solid var(--ink); font-family: var(--selectric); font-size: 7.1pt; line-height: 1.3; letter-spacing: 0; }
+  .card .bar { background: var(--ink); color: var(--paper); font-weight: 700; padding: 0.5mm 1.8mm; display: flex; justify-content: space-between; }
+  .card ol { list-style: none; margin: 0; padding: 0.8mm 1.8mm 1mm; }
+  .card li { display: grid; grid-template-columns: 3.2mm 1fr; white-space: pre; }
+
+  /* black thumb tab, bleeds off the trim edge */
+  .tab { position: absolute; right: 0; top: 112mm; width: 8.5mm; height: 17mm; background: var(--ink); color: var(--paper);
+    font-family: "Routed Gothic", sans-serif; font-size: 8pt; letter-spacing: 0.08em; display: flex; align-items: center; justify-content: center; }
+  .first { margin-top: 8mm; }
+  .how { margin-top: 8mm; }
+  .lower { margin-top: 5.8mm; }
+  .card li { line-height: 1.67; }
+  .bug { background: #000; color: #fff; padding: 0.3mm 1.1mm; }
+  .foot-data { text-align: center; font-size: 8.2pt; }
+  svg .box.changed, svg .wa.heavy { stroke-width: .5; }
+  svg .deprecated, svg .signal, svg .guide { stroke-dasharray: 1.1 .7; }
+  svg .callout { fill: #fff; stroke: #000; stroke-width: .25; }
+  svg .tag { fill: #000; }
+  svg .white { fill: #fff; }
+</style>
+</head>
+<body>
+
+<!-- Shared drawing defs: every figure on the page uses these ids. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <marker id="nh-leader" viewBox="0 0 6 4" refX="5.6" refY="2" markerWidth="2.1" markerHeight="1.05" markerUnits="userSpaceOnUse" orient="auto" preserveAspectRatio="none"><path d="M0,0 L6,2 L0,4 Z" fill="#000"/></marker>
+    <marker id="nh-arrow" viewBox="0 0 6 4" refX="5.6" refY="2" markerWidth="2.4" markerHeight="1.3" markerUnits="userSpaceOnUse" orient="auto" preserveAspectRatio="none"><path d="M0,0 L6,2 L0,4 Z" fill="#000"/></marker>
+    <marker id="nh-dim" viewBox="0 0 6 4" refX="0" refY="2" markerWidth="2.2" markerHeight="0.95" markerUnits="userSpaceOnUse" orient="auto" preserveAspectRatio="none"><path d="M6,0 L0,2 L6,4 Z" fill="#000"/></marker>
+    <pattern id="nh-hatch" width="1.1" height="1.1" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="1.1" stroke="#000" stroke-width="0.2"/></pattern>
+    <pattern id="nh-bp" width="1.4" height="1.4" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><rect width="0.7" height="1.4" fill="#000"/></pattern>
+    <pattern id="nh-dots" width="1.3" height="1.3" patternUnits="userSpaceOnUse"><circle cx="0.32" cy="0.32" r="0.15" fill="#000"/><circle cx="0.97" cy="0.97" r="0.15" fill="#000"/></pattern>
+  </defs>
+</svg>
+
+<div class="page">
+
+  <header class="head">
+    <div class="doc">MSGBOARD - PR #117 - <strong class="bug">BUG FIX</strong></div>
+    <div class="title">OPEN PEER PROFILES FROM DM HEADERS</div>
+    <div class="rule"></div>
+  </header>
+  <div class="tab">DMP</div>
+
+  <section class="para first">
+    <div class="num">1</div>
+    <div>
+      <h2>INTRODUCTION.</h2>
+      <p>The avatar and name at the top of a direct message previously displayed the peer. Both now activate a single button that opens the peer’s existing Profile panel.</p>
+    </div>
+  </section>
+
+  <figure>
+    <svg viewBox="0 0 180 83" role="img" aria-label="Sidebar navigation renders a DM heading with a profile button. The existing click handler uses the peer ID to open the Profile panel.">
+      <rect class="panel" x="1.5" y="3" width="177" height="62"/>
+      <text class="lbl-b" x="5" y="8">BROWSER - DASHBOARD.HTML</text>
+
+      <rect class="box" x="8" y="15" width="42" height="15"/>
+      <rect class="box changed" x="66" y="15" width="48" height="15"/>
+      <rect class="box changed" x="130" y="15" width="42" height="15"/>
+      <rect class="tag" x="67.8" y="16.8" width="7.2" height="3.8"/>
+      <text class="lbl-s white" x="71.4" y="19.6" text-anchor="middle">MOD</text>
+      <rect class="tag" x="131.8" y="16.8" width="7.2" height="3.8"/>
+      <text class="lbl-s white" x="135.4" y="19.6" text-anchor="middle">NEW</text>
+
+      <g text-anchor="middle">
+        <text class="lbl" x="29" y="21.8">SIDEBAR DM ROW</text>
+        <text class="lbl-s" x="29" y="25.6">OPENCHANNEL()</text>
+        <text class="lbl" x="90" y="24.2">RENDERCURRENTCHANNELHEADER()</text>
+        <text class="lbl-s" x="90" y="27.7">DMPEER(C)</text>
+        <text class="lbl" x="151" y="24.2">DM HEADER BUTTON</text>
+        <text class="lbl-s" x="151" y="27.7">AVATAR + NAME</text>
+      </g>
+      <line class="wa" x1="50.2" y1="22.5" x2="65.4" y2="22.5"/>
+      <text class="lbl-s" x="58" y="21.2" text-anchor="middle">CHANNEL</text>
+      <line class="wa heavy" x1="114.2" y1="22.5" x2="129.4" y2="22.5"/>
+      <text class="lbl-s" x="122" y="21.2" text-anchor="middle">PEER ID</text>
+      <circle class="callout" cx="90" cy="11.5" r="2.5"/>
+      <text class="lbl-s" x="90" y="12.2" text-anchor="middle">1</text>
+      <circle class="callout" cx="151" cy="11.5" r="2.5"/>
+      <text class="lbl-s" x="151" y="12.2" text-anchor="middle">2</text>
+
+      <rect class="box" x="130" y="46" width="42" height="13"/>
+      <rect class="box" x="66" y="46" width="48" height="13"/>
+      <rect class="box" x="8" y="46" width="42" height="13"/>
+      <g text-anchor="middle">
+        <text class="lbl" x="151" y="51.7">DOCUMENT CLICK HANDLER</text>
+        <text class="lbl-s" x="151" y="55.3">NEAREST [DATA-PROFILE]</text>
+        <text class="lbl" x="90" y="51.7">OPENPROFILE(ID)</text>
+        <text class="lbl-s" x="90" y="55.3">GET PEER PROFILE</text>
+        <text class="lbl" x="29" y="51.7">PROFILE PANEL</text>
+        <text class="lbl-s" x="29" y="55.3">PEER DETAILS</text>
+      </g>
+      <line class="wa signal" x1="151" y1="30.3" x2="151" y2="45.5"/>
+      <text class="lbl-s" x="154" y="38.7">CLICK EVENT</text>
+      <circle class="callout" cx="146" cy="39" r="2.5"/>
+      <text class="lbl-s" x="146" y="39.7" text-anchor="middle">3</text>
+      <line class="wa" x1="129.8" y1="52.5" x2="114.6" y2="52.5"/>
+      <text class="lbl-s" x="122" y="51.2" text-anchor="middle">PEER ID</text>
+      <line class="wa" x1="65.8" y1="52.5" x2="50.6" y2="52.5"/>
+      <text class="lbl-s" x="58" y="51.2" text-anchor="middle">DETAILS</text>
+
+      <g class="lbl-s">
+        <rect class="box" x="2" y="69" width="6" height="3"/><text x="10" y="71.3">EXISTING PART</text>
+        <rect class="box changed" x="42" y="69" width="6" height="3"/><text x="50" y="71.3">NEW - ADDED</text>
+        <rect class="box changed" x="82" y="69" width="6" height="3"/><text x="90" y="71.3">MOD - CHANGED</text>
+        <rect class="box deprecated" x="126" y="69" width="6" height="3"/><text x="134" y="71.3">DEP - DEPRECATED</text>
+        <line class="wa" x1="2" y1="76.2" x2="8" y2="76.2"/><text x="10" y="76.9">EXISTING FLOW</text>
+        <line class="wa heavy" x1="42" y1="76.2" x2="48" y2="76.2"/><text x="50" y="76.9">CHANGED FLOW</text>
+        <line class="wa signal" x1="82" y1="76.2" x2="88" y2="76.2"/><text x="90" y="76.9">EVENT OR SIGNAL</text>
+        <path class="box" d="M126 75.1V77.1a3 .65 0 0 0 6 0V75.1"/>
+        <ellipse class="box" cx="129" cy="75.1" rx="3" ry=".65"/><text x="134" y="76.9">STORAGE</text>
+      </g>
+      <text class="code" x="178.6" y="82" text-anchor="end">DMP-501A</text>
+    </svg>
+    <figcaption><span class="n">Figure 1.</span>DM Header and Profile Panel</figcaption>
+  </figure>
+
+  <section class="para how">
+    <div class="num">2</div>
+    <div>
+      <h2>HOW IT WORKS.</h2>
+      <p class="flush">1. The header renderer resolves the peer from the current conversation.<br>
+        2. It puts that peer’s ID on the button and hydrates the uploaded avatar, if present.<br>
+        3. Click, tap, Enter and Space reach the existing profile handler through the button’s native click event. A navigation replaces the heading and its target together.</p>
+    </div>
+  </section>
+
+  <figure>
+    <svg viewBox="0 0 180 58" role="img" aria-label="An agent DM targets the agent, Activity clears the button, a person DM targets the person, and a public channel displays a heading without a button.">
+      <text class="lbl-b" x="2" y="7">NAVIGATION SEQUENCE</text>
+      <path class="wa" d="M9 15H174"/>
+      <circle class="dot" cx="18" cy="15" r="0.7"/>
+      <circle class="dot" cx="65" cy="15" r="0.7"/>
+      <circle class="dot" cx="112" cy="15" r="0.7"/>
+      <circle class="dot" cx="159" cy="15" r="0.7"/>
+      <path class="w guide" d="M18 15.7V24 M65 15.7V24 M112 15.7V24 M159 15.7V24"/>
+      <g text-anchor="middle">
+        <text class="lbl-s" x="18" y="13">OPEN AGENT DM</text>
+        <text class="lbl-s" x="65" y="13">OPEN ACTIVITY</text>
+        <text class="lbl-s" x="112" y="13">OPEN PERSON DM</text>
+        <text class="lbl-s" x="159" y="13">OPEN CHANNEL</text>
+      </g>
+      <rect class="box changed" x="2" y="24" width="32" height="19"/>
+      <rect class="box" x="49" y="24" width="32" height="19"/>
+      <rect class="box changed" x="96" y="24" width="32" height="19"/>
+      <rect class="box" x="143" y="24" width="32" height="19"/>
+      <rect class="tag" x="3.8" y="25.8" width="7.2" height="3.8"/>
+      <text class="lbl-s white" x="7.4" y="28.6" text-anchor="middle">NEW</text>
+      <rect class="tag" x="97.8" y="25.8" width="7.2" height="3.8"/>
+      <text class="lbl-s white" x="101.4" y="28.6" text-anchor="middle">NEW</text>
+      <g text-anchor="middle">
+        <text class="lbl" x="18" y="33.1">AGENT NAME</text>
+        <text class="lbl-s" x="18" y="37">BUTTON TARGET</text>
+        <text class="lbl-s" x="18" y="40.3">AGENT ID</text>
+        <text class="lbl" x="65" y="33.1">ACTIVITY</text>
+        <text class="lbl-s" x="65" y="37">PLAIN HEADING</text>
+        <text class="lbl" x="112" y="33.1">PERSON NAME</text>
+        <text class="lbl-s" x="112" y="37">BUTTON TARGET</text>
+        <text class="lbl-s" x="112" y="40.3">PERSON ID</text>
+        <text class="lbl" x="159" y="33.1"># CHANNEL</text>
+        <text class="lbl-s" x="159" y="37">PLAIN HEADING</text>
+      </g>
+      <text class="lbl-s" x="2" y="49">EACH VIEW REPLACES THE PREVIOUS HEADING</text>
+      <text class="code" x="178.6" y="56.5" text-anchor="end">DMP-502A</text>
+    </svg>
+    <figcaption><span class="n">Figure 2.</span>Profile Target Across View Changes</figcaption>
+  </figure>
+
+  <div class="lower">
+    <div>
+      <section class="para">
+        <div class="num">3</div>
+        <div><h2>DATA.</h2></div>
+      </section>
+      <div class="tcap">Table 1. Header and Profile Controls</div>
+      <table>
+        <thead><tr><th>Item</th><th>Value</th></tr></thead>
+        <tbody>
+          <tr><td>Title element</td><td class="v">#ch-title</td></tr>
+          <tr><td>Profile trigger</td><td class="v">button[type="button"]</td></tr>
+          <tr><td>Target attribute</td><td class="v">data-profile</td></tr>
+          <tr><td>Keyboard activation</td><td class="v">Enter / Space</td></tr>
+          <tr><td>Avatar size</td><td class="v">xs / 20 × 20 px</td></tr>
+          <tr><td>Profile endpoint</td><td class="v">GET /v1/principals/{id}/profile</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div>
+      <div class="notice">
+        <span class="tag">NOTE</span>
+        <p>The button requires a known peer. If the viewer is observing a DM they are outside of, the heading keeps the observer glyph.</p>
+      </div>
+      <div class="card">
+        <div class="bar"><span>PROFILE CHECK</span><span>BROWSER</span></div>
+        <ol>
+          <li><span>1</span><span>DM - select an agent</span></li>
+          <li><span>2</span><span>AVATAR - click</span></li>
+          <li><span>3</span><span>PROFILE - verify the name</span></li>
+          <li><span>4</span><span>DM - switch to a person</span></li>
+          <li><span>5</span><span>NAME - focus, press Space</span></li>
+          <li><span>6</span><span>PROFILE - verify the new name</span></li>
+        </ol>
+      </div>
+    </div>
+  </div>
+
+  <footer class="foot">
+    <div class="rule"></div>
+    <div class="foot-data">PR #117 - fix/dm-header-profile - opened 10 Dec 2026 - last commit 10 Dec 2026 - 1 commit, +62 / −8</div>
+  </footer>
+
+</div>
+
+<script>
+  // Fit check: room left between the last content block and the footer.
+  // .page hides overflow, so without this an overfull page fails silently.
+  // render.sh prints the result from <html data-fit>.
+  document.fonts.ready.then(() => {
+    const page = document.querySelector('.page')
+    const foot = page.querySelector('.foot')
+    let bottom = 0
+    for (const el of page.children) {
+      if (el === foot || el.classList.contains('tab')) continue
+      bottom = Math.max(bottom, el.getBoundingClientRect().bottom)
+    }
+    const free = (foot.getBoundingClientRect().top - bottom) * 25.4 / 96
+    document.documentElement.dataset.fit = free >= 0 ? `ok, ${free.toFixed(1)} mm free above the footer` : `OVERFLOW by ${(-free).toFixed(1)} mm`
+  })
+</script>
+</body>
+</html>
