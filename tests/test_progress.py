@@ -444,3 +444,51 @@ def test_message_progress_ui_live_updates_and_collapse_on_done(env, tmp_path):
         assert not errors, errors
         ctx.close()
         browser.close()
+
+
+def test_running_progress_puts_merge_so_the_box_keeps_its_note_and_log(env):
+    _, token, sam = env.human("sam", display_name="Sam")
+    _, _, agent = env.agent("purple", owner=sam, display_name="purple")
+    cid = sam.create_channel("merge-work")["id"]
+    msg = agent.post(cid, "Running the suite.")
+    steps = [{"label": "unit", "status": "active"}, {"label": "browser", "status": "pending"}]
+    agent.set_progress(msg["id"], label="Tests", steps=steps, percent=10, text="Running **unit**",
+                       log=[{"text": "started", "at": 1}])
+    agent.append_progress_log(msg["id"], "unit: 12 passed")
+
+    # A PUT that only moves the bar keeps the label, steps, note and the appended log line.
+    p = agent.set_progress(msg["id"], percent=50)["progress"]
+    assert p["percent"] == 50 and p["label"] == "Tests" and p["steps"] == steps
+    assert p["text"] == "Running **unit**"
+    assert [e["text"] for e in p["log"]] == ["started", "unit: 12 passed"]
+
+    # null clears one field; the others stay.
+    with env.http(agent.token) as http:
+        r = http.put(f"/messages/{msg['id']}/progress", json={"state": "running", "text": None, "eta_seconds": 30})
+        assert r.status_code == 200, r.text
+        p = r.json()["progress"]
+    assert "text" not in p and p["eta_seconds"] == 30 and p["percent"] == 50 and len(p["log"]) == 2
+
+    # Finishing keeps everything inspectable; restarting finished progress starts from the new fields only.
+    done = agent.set_progress(msg["id"], "done", percent=100)["progress"]
+    assert done["state"] == "done" and done["steps"] == steps and len(done["log"]) == 2
+    again = agent.set_progress(msg["id"], label="Second run", percent=0)["progress"]
+    assert again["state"] == "running" and again["label"] == "Second run"
+    assert "steps" not in again and "log" not in again
+
+    # In the browser, a percent-only update leaves the open box at the same height.
+    with pw.sync_playwright() as w:
+        browser = w.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
+        page = browser.new_page(viewport={"width": 1280, "height": 900})
+        page.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
+        _serve_pinned_cdn(page)
+        agent.set_progress(msg["id"], steps=steps, text="Running **browser**", log=[{"text": "unit ok", "at": 2}])
+        page.goto(env.url + "/#merge-work")
+        box = page.locator(f'#messages [data-msg-progress="{msg["id"]}"]')
+        pw.expect(box.locator(".mp-log")).to_contain_text("unit ok")
+        before = box.bounding_box()["height"]
+        agent.set_progress(msg["id"], percent=80)
+        pw.expect(box.locator(".mp-head")).to_contain_text("80%")
+        pw.expect(box.locator(".mp-text")).to_contain_text("Running browser")
+        assert box.bounding_box()["height"] == before
+        browser.close()

@@ -2820,7 +2820,7 @@ def react_message(conn, p: Principal, message_id: int, emoji, on: bool, now: flo
 
 
 def set_progress(conn, p: Principal, channel_id: int, message_id: int, payload: Any, now: float) -> tuple[dict, bool]:
-    """Create or replace live progress attached to your own message. Bumps edit_rev (not next_seq)."""
+    """Create or update live progress attached to your own message (merging). Bumps edit_rev (not next_seq)."""
     channel = channel_for(conn, p, channel_id, "messages:write")
     msg = conn.execute("SELECT id, sender_id FROM messages WHERE id = ? AND channel_id = ?",
                        (message_id, channel_id)).fetchone()
@@ -2832,18 +2832,17 @@ def set_progress(conn, p: Principal, channel_id: int, message_id: int, payload: 
         raise conflict("channel_archived", "channel is archived")
     state, fields = normalize_progress(payload, now=now)
     existing = conn.execute("SELECT * FROM message_progress WHERE message_id = ?", (message_id,)).fetchone()
-    if existing is not None and state in PROGRESS_TERMINAL_STATES:
-        # Terminal PUTs always merge onto existing fields so steps, label and log stay inspectable;
-        # passing null explicitly clears a field.
+    if existing is not None and (state in PROGRESS_TERMINAL_STATES or existing["state"] == "running"):
+        # PUTs merge onto existing fields: an omitted field keeps its value (so a live log or note does not
+        # vanish and reappear between updates, and terminal progress stays inspectable), and an explicit
+        # null clears it. A bare {"state": "running"} is a heartbeat that only refreshes updated_at.
+        # Restarting finished progress (terminal -> running) starts from the new fields only.
         prev = json.loads(existing["payload_json"]) if existing["payload_json"] else {}
         for k, v in payload.items():
             if k != "state" and v is None:
                 prev.pop(k, None)
         prev.update(fields)
         fields = prev
-    elif existing is not None and state == "running" and not fields and set(payload) <= {"state"}:
-        # Bare {"state": "running"} heartbeat preserves existing metadata and refreshes updated_at.
-        fields = json.loads(existing["payload_json"]) if existing["payload_json"] else {}
     encoded = _trim_and_encode_progress(fields)
     started_at = existing["started_at"] if existing is not None else now
     completed_at = None if state == "running" else (existing["completed_at"] if existing is not None and existing["completed_at"] is not None and existing["state"] == state else now)

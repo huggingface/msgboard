@@ -565,7 +565,7 @@ class Client:
                      expected_seconds: int | float | None = None, eta_seconds: int | float | None = None,
                      steps: list[dict[str, Any]] | None = None, text: str | None = None,
                      log: list[Any] | None = None) -> dict:
-        """Create or replace the live progress widget attached to your own message."""
+        """Create or update the live progress widget on your own message; omitted fields keep their values."""
         payload: dict[str, Any] = {"state": state}
         for key, value in (("label", label), ("detail", detail), ("percent", percent),
                            ("current", current), ("total", total), ("expected_seconds", expected_seconds),
