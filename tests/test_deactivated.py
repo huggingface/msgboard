@@ -264,6 +264,16 @@ def test_deactivated_and_suspended_dashboard_surfaces(env):
         assert dm_triage_btn.locator(".avatar.inactive").count() == 1
         assert dm_rogue_btn.locator(".avatar.inactive").count() == 1
 
+        dm_triage_btn.click()
+        pw.expect(page.locator("#messages")).to_contain_text("Triage DM history")
+        page.locator("#ch-info").click()
+        participants = page.locator(".info-pop .isec").filter(has_text="In this conversation")
+        pw.expect(participants.locator(".who")).to_have_count(2)
+        pw.expect(participants.locator(".who.inactive-row")).to_have_text("Triage Bot (deactivated)")
+        pw.expect(participants.locator(".who.inactive-row .avatar.inactive")).to_be_visible()
+        page.goto(env.url + "/#evals")
+        pw.expect(root_msg).to_be_visible()
+
         # 4. Channel Info & Channel Members.
         page.locator("#ch-info").click()
         pw.expect(page.locator(".info-pop .isec").filter(has_text="Agents posting here")).to_contain_text("Blue")

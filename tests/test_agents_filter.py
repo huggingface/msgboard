@@ -119,7 +119,7 @@ def test_admin_agents_filter_bar_interactions_mutations_and_edge_cases(env):
 
         search_inp.fill("does-not-exist")
         pw.expect(page.locator("#agents-tbody tr.agents-empty")).to_be_visible()
-        pw.expect(page.locator("#agents-tbody tr.agents-empty")).to_contain_text("No agents match this filter.")
+        pw.expect(page.locator("#agents-tbody tr.agents-empty")).to_contain_text("No current agents match this filter.")
         pw.expect(meta).to_contain_text("Showing 0 of 5")
         page.locator("#agents-tbody tr.agents-empty [data-agents-clear]").click()
         pw.expect(owner_sel).to_have_value("all")
@@ -153,7 +153,15 @@ def test_admin_agents_filter_bar_interactions_mutations_and_edge_cases(env):
         pw.expect(reactivate).to_be_visible()
         pw.expect(mine_btn).to_have_attribute("aria-pressed", "true")
         pw.expect(meta).to_contain_text("Showing 1 of 5")
-        pw.expect(rows).not_to_contain_text("Eval Runner")
+        pw.expect(rows).to_contain_text("No current agents match this filter.")
+        search_inp.fill("")
+        pw.expect(rows).to_contain_text("Triage Bot")
+        pw.expect(meta).to_contain_text("Showing 2 of 5")
+        tables = page.locator(".agents-group table")
+        current_columns, deactivated_columns = tables.evaluate_all(
+            "tables => tables.map(table => [...table.tHead.rows[0].cells].map(cell => cell.getBoundingClientRect().x))"
+        )
+        assert current_columns == deactivated_columns
         search_inp.fill("triage")
         pw.expect(inactive_eval).to_have_count(0)
         search_inp.fill("eval")
