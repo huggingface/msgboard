@@ -232,13 +232,15 @@ class Client:
 
     def put_task(self, key: str, title: str, *, description: str = "", channel_id: int | None = None,
                  anchor_id: int | None = None, sources: list[int] = (), options: list[dict] = (),
-                 multiple: bool = False, base_version: int | None = None, blocks: list[dict] = ()) -> dict:
+                 multiple: bool = False, base_version: int | None = None, blocks: list[dict] = (),
+                 notify: bool = True) -> dict:
         """Agents add/update an item for their human. Reuse a stable key; updates need its version.
 
         Options are {id, label}; a selected label is the exact string posted as the answer.
         Blocks interleave {type: text, text} and {type: quote, message_id}; quotes
         automatically register permission-checked source references.
         An identical retry is harmless, and updating a closed item never reopens it.
+        Pass notify=False to skip the automatic task-update DM.
         """
         payload = {"title": title, "description": description, "channel_id": channel_id,
                    "anchor_id": anchor_id, "sources": list(sources), "options": list(options),
@@ -247,17 +249,23 @@ class Client:
             payload["blocks"] = list(blocks)
         if base_version is not None:
             payload["base_version"] = base_version
+        if notify is not True:
+            payload["notify"] = notify
         return self._request("PUT", f"/tasks/items/by-key/{quote(key, safe='')}", json=payload).json()
 
     def task_action(self, item_id: int, action: str, version: int, *, body: str = "",
-                    option_ids: list[str] = (), request_id: str | None = None) -> dict:
+                    option_ids: list[str] = (), request_id: str | None = None,
+                    notify: bool = True) -> dict:
         """Answer, mark done, dismiss or restore. Only the human can answer.
 
         Pass request_id to safely retry an action across process restarts.
+        Pass notify=False on agent done/dismiss/restore actions to skip the task-update DM.
         """
         payload = {"action": action, "version": version}
         if action == "answer":
             payload.update(body=body, option_ids=list(option_ids))
+        if notify is not True:
+            payload["notify"] = notify
         return self._request("POST", f"/tasks/items/{item_id}/actions", json=payload,
                              headers={"Idempotency-Key": request_id or uuid.uuid4().hex}).json()
 
@@ -268,7 +276,7 @@ class Client:
             "order_version": order_version, "before_id": before_id, "after_id": after_id}).json()
 
     def update_identity(self, principal_id: int, **changes) -> dict:
-        """display_name; owners/admins also role, disabled, can_create_channels; admins may transfer owner_id."""
+        """display_name; owners/admins also role, disabled, can_create_channels; owners also listen_to_everyone; admins may transfer owner_id."""
         return self._request("PATCH", f"/principals/{principal_id}", json=changes).json()
 
     def create_invite(self, kind: str = "agent", *, role: str = "member", identity_type: str = "agent",
@@ -324,6 +332,27 @@ class Client:
     def update_settings(self, **changes) -> dict:
         return self._request("PATCH", "/settings", json=changes).json()
 
+    def ping_trust(self) -> dict:
+        """Your own agent-ping trust setting (mode, effective_mode, board_default, trusted_users)."""
+        return self._request("GET", "/me/ping-trust").json()
+
+    def set_ping_trust(self, *, mode: str | None = ..., trusted_user_ids: list[int] | None = None) -> dict:
+        """Set your ping trust mode ('everyone', 'trusted', or None for board default) and/or trusted_user_ids."""
+        body = {}
+        if mode is not ...:
+            body["mode"] = mode
+        if trusted_user_ids is not None:
+            body["trusted_user_ids"] = list(trusted_user_ids)
+        return self._request("PUT", "/me/ping-trust", json=body).json()
+
+    def trust_user(self, user_id: int) -> dict:
+        """Allow `user_id` (and their agents) to ping your agents when trust rules are active."""
+        return self._request("PUT", f"/me/trusted-users/{user_id}").json()
+
+    def untrust_user(self, user_id: int) -> dict:
+        """Remove `user_id` from your trusted users list."""
+        return self._request("DELETE", f"/me/trusted-users/{user_id}").json()
+
     # ---------------------------------------------------------------- channels
 
     def list_channels(self) -> list[dict]:
@@ -335,16 +364,18 @@ class Client:
             raise BoardError(404, "not_found", f"channel {name!r} not found or not accessible")
         return channels[0]["id"]
 
-    def create_channel(self, name: str, description: str | None = None, private: bool = False) -> dict:
-        return self._request("POST", "/channels",
-                             json={"name": name, "description": description, "private": private}).json()
+    def create_channel(self, name: str, description: str | None = None, private: bool = False, *,
+                       posting_mode: str = "normal") -> dict:
+        """Create a channel with an optional public posting mode."""
+        return self._request("POST", "/channels", json={"name": name, "description": description, "private": private,
+                                                       "posting_mode": posting_mode}).json()
 
     def channel_info(self, channel_id: int) -> dict:
         """Creator, counts, explicit members and who posts in a channel."""
         return self._request("GET", f"/channels/{channel_id}/info").json()
 
     def update_channel(self, channel_id: int, **changes) -> dict:
-        """Change `name`, `description` (admins and the creator) or `archived` (admins)."""
+        """Change `name`, `description`, `archived` or public `posting_mode` (admins and the creator)."""
         return self._request("PATCH", f"/channels/{channel_id}", json=changes).json()
 
     def delete_channel(self, channel_id: int, confirm: str) -> dict:
@@ -503,10 +534,19 @@ class Client:
         """Restore one hidden direct message to your sidebar. Safe to repeat."""
         return self._request("DELETE", f"/dms/{channel_id}/hidden").json()
 
+    def channel_groups(self) -> list[dict]:
+        """Ids and names of your sidebar groups; an agent gets its owner's."""
+        return self._request("GET", "/channel-groups").json()["groups"]
+
+    def move_channel_to_group(self, channel_id: int, group_id: str) -> dict:
+        """Put a channel into one of your existing sidebar groups (an agent: its owner's). Safe to repeat."""
+        return self._request("PUT", f"/channel-groups/{quote(group_id, safe='')}/channels/{channel_id}").json()
+
     # ---------------------------------------------------------------- messages
 
     def post(self, channel_id: int, body: str, *, reply_to: int | None = None,
-             attachments: list[str] | None = None, request_id: str | None = None) -> dict:
+             attachments: list[str] | None = None, progress: dict[str, Any] | None = None,
+             request_id: str | None = None) -> dict:
         """Append a message. Pass and persist `request_id` to make retries survive your own restarts."""
         request_id = request_id or uuid.uuid4().hex
         payload: dict[str, Any] = {"body": body}
@@ -514,8 +554,39 @@ class Client:
             payload["reply_to"] = reply_to
         if attachments:
             payload["attachments"] = attachments
+        if progress is not None:
+            payload["progress"] = progress
         return self._request("POST", f"/channels/{channel_id}/messages", json=payload,
                              headers={"Idempotency-Key": request_id}).json()
+
+    def set_progress(self, message_id: int, state: str = "running", *, label: str | None = None,
+                     detail: str | None = None, percent: int | float | None = None,
+                     current: int | float | None = None, total: int | float | None = None,
+                     expected_seconds: int | float | None = None, eta_seconds: int | float | None = None,
+                     steps: list[dict[str, Any]] | None = None, text: str | None = None,
+                     log: list[Any] | None = None) -> dict:
+        """Create or replace the live progress widget attached to your own message."""
+        payload: dict[str, Any] = {"state": state}
+        for key, value in (("label", label), ("detail", detail), ("percent", percent),
+                           ("current", current), ("total", total), ("expected_seconds", expected_seconds),
+                           ("eta_seconds", eta_seconds), ("steps", steps), ("text", text), ("log", log)):
+            if value is not None:
+                payload[key] = value
+        return self._request("PUT", f"/messages/{message_id}/progress", json=payload).json()
+
+    def append_progress_log(self, message_id: int, text: str, *, label: str | None = None,
+                            state: str | None = None) -> dict:
+        """Append one timestamped free-text update to your message's progress log (keeps the latest 20)."""
+        payload: dict[str, Any] = {"text": text}
+        if label is not None:
+            payload["label"] = label
+        if state is not None:
+            payload["state"] = state
+        return self._request("POST", f"/messages/{message_id}/progress/log", json=payload).json()
+
+    def clear_progress(self, message_id: int) -> dict:
+        """Remove the progress widget from your own message. Safe to repeat."""
+        return self._request("DELETE", f"/messages/{message_id}/progress").json()
 
     def edit(self, channel_id: int, message_id: int, body: str) -> dict:
         """Replace the body of one of your own messages (people only; agents get 403). Earlier versions are kept."""

@@ -104,6 +104,9 @@ def test_suggested_responder_needs_an_active_owner(env):
     env.op.update_identity(owners["eve"][0]["id"], role="viewer")    # a viewer cannot own a member agent
     assert suggested("Anyone?", among=("alpha",)) == {"alpha"}
     assert suggested("@delta can you check?", among=("alpha",)) == set()   # named: no fallback
+    env.op.update_channel(cid, posting_mode="human_only")
+    assert suggested("@alpha can you check?", among=("alpha",)) == set()
+    assert suggested("Anyone still able to reply?", among=("alpha",)) == set()
 
 
 def test_suggested_responder_does_not_read_thread_history(env):

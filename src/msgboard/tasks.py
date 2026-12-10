@@ -34,6 +34,12 @@ def _integer(value, name, *, optional=False):
     return value
 
 
+def _boolean(value, name):
+    if not isinstance(value, bool):
+        raise bad_request(f"{name} must be a boolean")
+    return value
+
+
 def _object(payload, allowed):
     if not isinstance(payload, dict) or set(payload) - allowed:
         raise bad_request("unsupported task fields or invalid request body")
@@ -133,7 +139,7 @@ def _item(conn, p, row):
                      "unavailable": message is None})
     channel = None
     if row["channel_id"] is not None:
-        ch = conn.execute("SELECT id, name, kind, archived FROM channels WHERE id = ?",
+        ch = conn.execute("SELECT id, name, kind, archived, posting_mode FROM channels WHERE id = ?",
                           (row["channel_id"],)).fetchone()
         if ch is not None:
             channel = dict(ch)
@@ -267,9 +273,11 @@ def _notice(conn, owner_id, agent_id, now):
 
 
 def _content(conn, p, payload):
-    _object(payload, {"title", "description", "blocks", "channel_id", "anchor_id", "sources", "options", "multiple", "base_version"})
+    _object(payload, {"title", "description", "blocks", "channel_id", "anchor_id", "sources", "options", "multiple", "base_version", "notify"})
     if "base_version" in payload:
         _integer(payload["base_version"], "base_version")
+    if "notify" in payload:
+        _boolean(payload["notify"], "notify")
     check_controls = p.identity_type == "agent"
     title = _text(payload.get("title"), "title", 240, check_controls=check_controls)
     description = _text(payload.get("description", ""), "description", 16000, empty=True, check_controls=check_controls)
@@ -387,7 +395,8 @@ def put_item(conn, p, key, payload, now):
     conn.executemany("""INSERT INTO task_sources(item_id, position, message_id, original_message_id, channel_id,
                         original_channel_id) VALUES (?, ?, ?, ?, ?, ?)""",
                      [(item_id, i, mid, mid, cid, cid) for i, (mid, cid) in enumerate(refs)])
-    _notice(conn, p.owner_id, p.id, now)
+    if payload.get("notify", True):
+        _notice(conn, p.owner_id, p.id, now)
     store.audit(conn, p.id, "task.put", f"task:{item_id}", {"key": key}, now)
     return _item(conn, p, _row(conn, p, item_id))
 
@@ -424,7 +433,7 @@ def _replay(conn, p, receipt):
 def action(conn, p, item_id, payload, request_key, now):
     p = _principal(conn, p, now, write=True)
     _integer(item_id, "item id")
-    _object(payload, {"action", "version", "body", "option_ids"})
+    _object(payload, {"action", "version", "body", "option_ids", "notify"})
     kind = payload.get("action")
     if kind not in ("answer", "done", "dismiss", "restore"):
         raise bad_request("action must be answer/done/dismiss/restore")
@@ -435,7 +444,11 @@ def action(conn, p, item_id, payload, request_key, now):
         raise forbidden("only the human owner can answer a task")
     if kind != "answer" and ("body" in payload or "option_ids" in payload):
         raise bad_request("body and option_ids are only valid for answer")
-    fingerprint = _digest({"item_id": item_id, "payload": payload})
+    if kind == "answer" and "notify" in payload:
+        raise bad_request("notify is not valid for answer")
+    notify = _boolean(payload.get("notify", True), "notify")
+    hashed_payload = {k: v for k, v in payload.items() if not (k == "notify" and v is True)}
+    fingerprint = _digest({"item_id": item_id, "payload": hashed_payload})
     prior = conn.execute("SELECT * FROM task_receipts WHERE actor_id = ? AND request_key = ?",
                          (p.id, request_key)).fetchone()
     if prior is not None:
@@ -487,7 +500,7 @@ def action(conn, p, item_id, payload, request_key, now):
     conn.execute("""INSERT INTO task_receipts(actor_id, request_key, item_id, payload_hash, result, created_at)
                     VALUES (?, ?, ?, ?, ?, ?)""", (p.id, request_key, item_id, fingerprint, json.dumps(recorded), now))
     store.audit(conn, p.id, "task." + kind, f"task:{item_id}", {"message_id": recorded["message_id"]}, now)
-    if not p.is_human:
+    if not p.is_human and notify:
         _notice(conn, row["owner_id"], p.id, now)
     return {"item": _item(conn, p, row), "message": message}, created_message, False
 

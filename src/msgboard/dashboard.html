@@ -95,8 +95,8 @@ body.board-remote #app { display: none !important; }
 /* hidden: no bar at all; the same key sits with the sidebar's settings buttons (each board draws its own) */
 aside .brand .tabs-reveal { display: none; }
 body.tabs-hidden #board-tabs { display: none; }
-body.tabs-hidden aside .brand .tabs-reveal { display: grid; margin-left: auto; }
-.tabs-reveal .boards-ico { width: 13px; height: 13px; }
+body.tabs-hidden aside .brand .tabs-reveal { display: grid; }
+.tabs-reveal .boards-ico { width: 14px; height: 14px; }
 /* each theme's own tab look */
 [data-theme="swiss"] #board-tabs button { font-size: 12px; }
 [data-theme="ledger"] #board-tabs button { font: 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; }
@@ -145,9 +145,9 @@ body.tabs-hidden aside .brand .tabs-reveal { display: grid; margin-left: auto; }
 #app { --panel-w: 400px; }
 #app.with-panel { grid-template-columns: 248px minmax(0, 1fr) var(--panel-w); }
 aside { background: var(--panel); border-right: 1px solid var(--rule); display: flex; flex-direction: column; min-height: 0; }
-.brand { padding: 16px 12px 14px 16px; border-bottom: 1px solid var(--rule); display: flex; align-items: center; justify-content: space-between; }
-.brand b { font-size: 17px; letter-spacing: -.01em; font-weight: 700; }
-.brand button { background: none; border: 0; padding: 4px; color: var(--ink-3); display: grid; place-items: center; }
+.brand { padding: 16px 12px 14px 16px; border-bottom: 1px solid var(--rule); display: flex; align-items: center; gap: 2px; }
+.brand b { font-size: 17px; letter-spacing: -.01em; font-weight: 700; margin-right: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 8px; }
+.brand button { background: none; border: 0; padding: 4px; width: 26px; height: 26px; flex: none; color: var(--ink-3); display: grid; place-items: center; }
 .brand button:hover, .brand button.on { color: var(--ink); }
 .brand .gear { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.3; }
 .nav-scroll { flex: 1; overflow-y: auto; padding-bottom: 8px; }
@@ -354,9 +354,9 @@ body.resizing iframe { pointer-events: none; }
 .info-pop .idesc { color: var(--ink-2); margin: 2px 0 8px; overflow-wrap: anywhere; }
 .info-pop .idesc:empty { display: none; }
 .info-pop form { display: grid; gap: 4px; margin-bottom: 8px; }
-.info-pop form input, .info-pop form textarea { border: 1px solid var(--rule-2); background: var(--bg); padding: 6px 8px; width: 100%; resize: vertical; }
+.info-pop form input, .info-pop form textarea, .info-pop form select { border: 1px solid var(--rule-2); background: var(--bg); padding: 6px 8px; width: 100%; resize: vertical; }
 .info-pop form input { font: 14px var(--mono); }
-.info-pop form input:focus, .info-pop form textarea:focus { outline: 0; border-color: var(--ink); }
+.info-pop form input:focus, .info-pop form textarea:focus, .info-pop form select:focus { outline: 0; border-color: var(--ink); }
 .info-pop form .label { margin-top: 6px; }
 .info-pop .ibar { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
 .info-pop .ibar #info-err { flex: 1; }
@@ -769,7 +769,20 @@ main:has(#chat-view[style*="none"]) .unfurl-notice { bottom: 20px; }
 .summary-prefs label { display: block; margin: 10px 0 5px; }
 .summary-prefs select, .summary-prefs textarea { width: 100%; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--rule-2); padding: 8px 10px; }
 .summary-prefs textarea { min-height: 70px; resize: vertical; }
-@media (max-width: 720px) { .shared-summary { margin-left: 16px; margin-right: 16px; } #panel-summarize { font-size: 11px; padding: 4px 6px; } }
+.trust-prefs { max-width: 560px; margin-bottom: 24px; }
+.trust-mode-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 8px 0 10px; }
+.trust-list { margin-top: 8px; border-top: 1px solid var(--rule); }
+.trust-list .person { border-bottom: 1px solid var(--rule); padding: 6px 0; }
+.trust-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+.board-trust-row { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--rule); }
+.agent-listen-row { position: relative; display: flex; align-items: center; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--rule); }
+.agent-listen-label { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; cursor: pointer; }
+.info-tip-wrap { display: inline-flex; align-items: center; }
+.info-tip-btn { width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--rule-2); background: var(--panel); color: var(--ink-2); font: 600 11px/1 var(--mono); display: inline-grid; place-items: center; padding: 0; }
+.info-tip-btn:hover, .info-tip-btn:focus-visible, .info-tip-wrap.open .info-tip-btn { border-color: var(--ink); color: var(--ink); outline: none; }
+.info-tip-pop { display: none; position: absolute; left: 0; top: calc(100% + 6px); z-index: 12; max-width: min(300px, 100%); background: var(--ink); color: var(--bg); font: 12px/1.4 var(--sans); padding: 7px 10px; box-shadow: 3px 3px 0 var(--rule); }
+.info-tip-wrap:not(.dismissed):is(:hover, :focus-within, .open) .info-tip-pop { display: block; }
+@media (max-width: 720px) { .shared-summary { margin-left: 16px; margin-right: 16px; } }
 /* A fold is a control between messages, not another stop on Ruled's avatar spine. */
 #panel-scroll > .agent-fold::after, #panel-scroll > .shared-summary::after { display: none; }
 @media (max-width: 720px) { .agent-fold { margin-left: 16px; margin-right: 16px; } }
@@ -833,7 +846,6 @@ main:has(#chat-view[style*="none"]) .unfurl-notice { bottom: 20px; }
 [data-look="a2"] .composer, [data-look="a2"] #panel .composer { border-top-color: var(--rule-2); }
 main:has(#composer .fmt-bar:not(.hidden)) .new-below,
 main:has(#chat-view:not([style*="none"])):has(#composer .fmt-bar:not(.hidden)) .unfurl-notice { bottom: calc(var(--composer-h, 145px) + 12px); }
-#analytics-open { margin-left: auto; margin-right: 2px; }   /* the icons sit together on the right */
 .tool { background: none; border: 0; padding: 0 2px; color: var(--ink-3); display: inline-grid; place-items: center; }
 .tool:hover, .tool[aria-expanded="true"] { color: var(--ink); }
 .tool svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.5; }
@@ -901,7 +913,6 @@ main:has(#chat-view:not([style*="none"])):has(#composer .fmt-bar:not(.hidden)) .
 .body .chan-link { font-weight: 600; cursor: pointer; text-decoration: underline dotted; text-decoration-thickness: 1px; text-underline-offset: 2px; }
 .body .chan-link:hover { text-decoration-style: solid; }
 .body .chan-link:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
-.msg.for-me { box-shadow: inset 2px 0 0 var(--ink); }
 .act { padding: 10px 24px; border-bottom: 1px solid var(--rule); cursor: pointer; display: grid; grid-template-columns: 36px minmax(0, 1fr); column-gap: 12px; }
 .act:hover { background: var(--hover); }
 .act .where { display: flex; gap: 8px; align-items: baseline; font: 11px var(--mono); color: var(--ink-3); margin-bottom: 2px; }
@@ -990,6 +1001,8 @@ main:has(#chat-view:not([style*="none"])):has(#composer .fmt-bar:not(.hidden)) .
 #channel-people-list .person { display: flex; align-items: center; gap: 8px; }
 #channel-people-list .person input { width: auto; flex: none; margin: 0; }
 #channel-people-list .pname { min-width: 0; }
+#channel-posting-row { margin-top: 12px; }
+#channel-posting-mode { width: 100%; margin-top: 4px; padding: 6px 8px; }
 #channel-form label[for="channel-people-filter"] { display: block; margin-top: 12px; }
 
 /* ---------- settings ---------- */
@@ -1131,6 +1144,21 @@ table.list td.mono { font-size: 12px; }
 .status-other { color: var(--ink-3); text-decoration: line-through; }
 .joined { display: flex; gap: 4px; flex-wrap: wrap; }
 .tablewrap { overflow-x: auto; }
+.agents-group + .agents-group { margin-top: 24px; }
+.agents-group h4 { margin: 0 0 4px; font-size: 13px; }
+.agents-group .agent-reactivate { display: block; margin-top: 3px; }
+@media (min-width: 1101px) {
+  .agents-group table.list { table-layout: fixed; }
+  .agents-group th:first-child { width: 38px; }
+  .agents-group th:nth-child(2) { width: 20%; }
+  .agents-group th:nth-last-child(4) { width: 13%; } /* Access, with or without Owner. */
+  .agents-group th.agent-actions { width: 18%; }
+  .agents-group td { overflow-wrap: anywhere; }
+  .agents-group select[data-arole] { max-width: 100%; }
+}
+@media (max-width: 1100px) {
+  #agents-deactivated .agent-actions { display: none; }
+}
 .agents-bar { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; padding: 10px 0 12px; margin-bottom: 2px; border-top: 1px solid var(--rule); }
 .agents-mine { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 1px solid var(--rule-2); background: var(--bg); color: var(--ink); font-size: 12.5px; white-space: nowrap; }
 .agents-mine .cnt { font: 10.5px var(--mono); color: var(--ink-3); }
@@ -1449,7 +1477,7 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme] .body .mention { color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); text-decoration: none; padding: 0 3px; white-space: nowrap; }
 [data-theme] .body .mention.mine { background: var(--accent); color: var(--on-accent); }
 [data-theme] .body .mention.inactive { color: var(--ink-deact); background: none; }
-[data-theme] .msg.for-me, [data-theme] .msg.open-thread, [data-theme] .msg.pinned { box-shadow: inset 2px 0 0 var(--accent); }
+[data-theme] .msg.open-thread, [data-theme] .msg.pinned { box-shadow: inset 2px 0 0 var(--accent); }
 
 /* ---- Swiss: the standard look, set for reading. Larger text, a stepped grey scale, a grey sidebar. */
 @media (prefers-color-scheme: light) {
@@ -1790,12 +1818,6 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   box-shadow: inset 2px 0 0 var(--ink);
 }
 [data-theme="paper"] .msg.pinned:hover { background: var(--hover); }
-[data-theme="paper"] .msg.for-me {
-  background: color-mix(in srgb, var(--ink) 3.5%, transparent);
-  box-shadow: none;
-}
-[data-theme="paper"] .msg.for-me:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
-[data-theme="paper"] .msg.pinned.for-me { box-shadow: inset 2px 0 0 var(--ink); }
 [data-theme="paper"] .msg.open-thread {
   background: linear-gradient(to right, color-mix(in srgb, var(--accent) var(--paper-open-tint), transparent), transparent 85%);
   box-shadow: inset 2px 0 0 var(--accent);
@@ -2294,9 +2316,6 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   background: color-mix(in srgb, var(--accent) 4%, transparent);
   box-shadow: inset 3px 0 0 var(--accent);
 }
-[data-theme="grid"] #messages > .msg.for-me:not(.open-thread) {
-  box-shadow: inset 3px 0 0 var(--accent);
-}
 
 /* Message typography, hidden kind labels in message rows, code, tables, quotes, reactions */
 [data-theme="grid"] .msg .head .name { font-weight: 640; font-size: 13.5px; line-height: 20px; }
@@ -2676,7 +2695,6 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme="ruled"] .msg .body { font-size: 14.5px; line-height: 1.6; letter-spacing: -.003em; }
 [data-theme="ruled"] .msg.pinned { background: transparent; box-shadow: inset 2px 0 0 var(--rule-2); }
 [data-theme="ruled"] .pin-label { font: 500 10px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); margin: 0 0 4px; }
-[data-theme="ruled"] .msg.for-me { box-shadow: inset 2px 0 0 var(--accent); }
 
 /* sparing accent: links and mentions of others stay ink; mentions of you use accent text without a box */
 [data-theme="ruled"] .body a:not([data-board-file]) { color: var(--ink); text-decoration: underline; text-decoration-color: var(--rule-2); text-underline-offset: 2.5px; }
@@ -2721,13 +2739,6 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   border-color: var(--accent); border-width: 0 0 1.5px 1.5px; left: -30.75px; bottom: 11.25px;
 }
 [data-theme="ruled"] .msg.open-thread .replies b { color: var(--accent); text-decoration: none; }
-[data-theme="ruled"] .msg.open-thread .replies::before {
-  content: ""; order: 2; flex: 1; min-width: 14px; height: 1px; margin-left: 4px;
-  background: linear-gradient(90deg, var(--accent) 1px, transparent 1px) 0 0 / 4px 1px repeat-x;
-}
-[data-theme="ruled"] .msg.open-thread .replies::after {
-  content: "OPEN →"; order: 3; font: 600 10px/1 var(--mono); letter-spacing: .09em; color: var(--accent); white-space: nowrap;
-}
 
 /* hover actions: crisp border, flat surface */
 [data-theme="ruled"] .actions { background: var(--bg); border: 1px solid var(--rule-2); right: 28px; top: -8px; }
@@ -2863,6 +2874,9 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   height: 46px; min-height: 46px; padding: 0 12px 0 18px; gap: 10px;
   align-items: center; background: var(--card); border-bottom: 1px solid var(--hair);
 }
+[data-theme="cards"] .brand { padding: 0 10px 0 18px; gap: 2px; }
+[data-theme="cards"] .brand button:hover,
+[data-theme="cards"] .brand button.on { background: var(--well); color: var(--ink); }
 [data-theme="cards"] .brand b,
 [data-theme="cards"] .topbar h2 { font-weight: 600; font-size: 15px; letter-spacing: -.014em; }
 [data-theme="cards"] .topbar > h2,
@@ -2888,6 +2902,8 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 }
 [data-theme="cards"] .search-box input:focus { background: var(--card); border-color: var(--ink); }
 [data-theme="cards"] :is(.nav-scroll, .scroll) { scrollbar-gutter: auto; }
+[data-theme="cards"] aside .nav-scroll { scrollbar-width: none; }
+[data-theme="cards"] aside .nav-scroll::-webkit-scrollbar { display: none; }
 [data-theme="cards"] .nav-scroll { padding-bottom: 8px; }
 [data-theme="cards"] .navlist { padding: 0 8px; }
 [data-theme="cards"] #threads-nav,
@@ -2999,13 +3015,9 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme="cards"] .msg .pin-label {
   font: 500 10px/1.2 var(--mono); letter-spacing: .05em; text-transform: uppercase; color: var(--ink-3); margin-bottom: 4px;
 }
-/* no left-edge highlight bar anywhere: full border for mentions, quiet tint for pins */
+/* no left-edge highlight bar anywhere: quiet tint for pins; mentions highlight the @name inline */
 [data-theme="cards"] .msg.pinned { background: var(--card2); box-shadow: none; }
-[data-theme="cards"] .msg.for-me,
 [data-theme="cards"] .msg.open-thread { box-shadow: none; }
-[data-theme="cards"] :is(#panel, #search, .threads-item, #tasks-dm-messages) .msg.for-me {
-  box-shadow: inset 0 0 0 1.5px var(--mark);
-}
 [data-theme="cards"] .body code {
   font: 400 12.5px/1.3 var(--mono); background: var(--well); border: 1px solid var(--hair);
   border-radius: 3px; padding: 1px 4px;
@@ -3112,7 +3124,10 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   height: 47px; min-height: 47px; border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--sh2);
 }
 [data-theme="cards"] main > #chat-view > #scroll { padding: 10px 0 4px; }
-[data-theme="cards"] #messages { padding: 0 0 10px; }
+[data-theme="cards"] #messages { padding: 1px 2px 10px 2px; }
+@media (min-width: 1101px) {
+  [data-theme="cards"] #app.with-thread-panel #messages { padding-right: 26px; }
+}
 [data-theme="cards"] #messages > .older { margin: 2px 0 8px; padding: 0; }
 [data-theme="cards"] #messages > .day {
   display: inline-block; width: fit-content; margin: 12px 0 10px; padding: 5px 8px;
@@ -3132,13 +3147,16 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme="cards"] #messages > .msg > .avatar { width: var(--av); height: var(--av); }
 [data-theme="cards"] #messages > .msg + .msg { margin-top: 9px; }
 [data-theme="cards"] #messages > .msg:hover { background: var(--card); border-color: color-mix(in srgb, var(--line) 55%, var(--ink)); }
-[data-theme="cards"] #messages > .msg:has(+ .msg:not(.first)) {
+[data-theme="cards"] #messages > .msg:not(.open-thread):has(+ .msg:not(.first):not(.open-thread)) {
   border-bottom: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0; padding-bottom: 6px; box-shadow: none;
 }
-[data-theme="cards"] #messages > .msg:not(.first) {
+[data-theme="cards"] #messages > .msg:not(.first):not(.open-thread) {
   margin-top: 0; border-top: 0; border-top-left-radius: 0; border-top-right-radius: 0; padding-top: 4px;
 }
-[data-theme="cards"] #messages > .msg:not(.first):hover { background: var(--hover); border-color: var(--line); }
+[data-theme="cards"] #messages > .msg.open-thread + .msg:not(.first) {
+  margin-top: 9px; border-top: 1px solid var(--line); border-top-left-radius: var(--r); border-top-right-radius: var(--r); padding-top: 13px;
+}
+[data-theme="cards"] #messages > .msg:not(.first):not(.open-thread):hover { background: var(--hover); border-color: var(--line); }
 [data-theme="cards"] #messages > .msg .replies {
   display: flex; align-items: center; gap: 8px; height: 36px; max-width: none;
   margin: 13px calc(var(--pr) * -1) calc(var(--pb) * -1) calc((var(--pl) + var(--av) + var(--gap)) * -1);
@@ -3170,26 +3188,38 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   background: var(--card2); border-color: var(--line); box-shadow: var(--sh1);
 }
 [data-theme="cards"] #messages > .msg.pinned:hover { background: var(--card2); }
-[data-theme="cards"] #messages > .msg.for-me:not(.open-thread) {
-  border-color: var(--mark-edge); box-shadow: inset 0 0 0 1.5px var(--mark), var(--sh1);
-}
-[data-theme="cards"] #messages > .msg.for-me:not(.open-thread):hover { border-color: var(--mark-edge); }
-[data-theme="cards"] #messages > .msg.for-me:not(.open-thread)::before,
-[data-theme="cards"] #messages > .msg.for-me:not(.open-thread)::after { border-color: var(--mark-edge); }
 [data-theme="cards"] #messages > .msg.open-thread {
-  border: 1px solid var(--ink); box-shadow: inset 0 0 0 .5px var(--ink), var(--sh1);
+  --pl: 15px; --pr: 17px; --pb: 12px;
+  padding-top: 12px;
+  border: 2px solid var(--mark);
+  box-shadow: 0 0 0 1px var(--mark-edge), var(--sh1);
 }
+[data-theme="cards"] #messages > .msg.open-thread:hover { border-color: var(--mark); }
 [data-theme="cards"] #messages > .msg.open-thread:not(.pinned) { background: var(--card); }
 [data-theme="cards"] #messages > .msg.open-thread::before,
-[data-theme="cards"] #messages > .msg.open-thread::after { border-color: var(--ink); }
-[data-theme="cards"] #messages > .msg.open-thread .replies {
-  background: var(--mark); border-top-color: var(--ink); color: var(--mark-ink);
-}
-[data-theme="cards"] #messages > .msg.open-thread .replies b { color: var(--mark-ink); }
-[data-theme="cards"] #messages > .msg.open-thread .replies .when { color: var(--mark-ink); opacity: .68; }
-[data-theme="cards"] #messages > .msg.open-thread .replies::after {
-  content: "OPEN \2192"; margin-left: auto; flex: none; white-space: nowrap;
-  font: 600 10px/1 var(--mono); letter-spacing: .07em; text-transform: uppercase; color: var(--mark-ink);
+[data-theme="cards"] #messages > .msg.open-thread::after { border-color: var(--mark-edge); }
+[data-theme="cards"] #messages > .msg.open-thread:has(.replies)::before { top: calc(100% + 3px); }
+[data-theme="cards"] #messages > .msg.open-thread:has(.replies)::after { top: calc(100% + 7px); }
+[data-theme="cards"] #messages > .msg.open-thread .reply-summary-widget { border-radius: 0 0 calc(var(--r) - 2px) calc(var(--r) - 2px); }
+@media (min-width: 1101px) {
+  [data-theme="cards"] #app.with-thread-panel #messages > .msg.open-thread > .content::after {
+    content: "\203A";
+    position: absolute;
+    left: calc(100% + 6px);
+    top: 50%;
+    transform: translateY(-50%);
+    width: 16px;
+    height: 26px;
+    display: grid;
+    place-items: center;
+    border-radius: 4px;
+    background: var(--mark);
+    border: 1px solid var(--mark-edge);
+    color: var(--mark-ink);
+    font: 600 15px/1 var(--sans);
+    box-shadow: var(--sh1);
+    pointer-events: none;
+  }
 }
 [data-theme="cards"] main > #chat-view > .composer {
   margin-top: 8px; padding: 10px; background: var(--card2);
@@ -3263,6 +3293,7 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   [data-theme="cards"] .topbar .close { width: 32px; height: 32px; margin-top: 0; margin-right: 0; margin-bottom: 0; font-size: 20px; }
   [data-theme="cards"] #menu { border-radius: 3px; border-color: var(--line); }
   [data-theme="cards"] #messages > .msg { --pl: 12px; --pr: 14px; --pb: 12px; --av: 28px; --gap: 10px; padding: 12px var(--pr) var(--pb) var(--pl); }
+  [data-theme="cards"] #messages > .msg.open-thread { --pl: 11px; --pr: 13px; --pb: 11px; padding-top: 11px; }
   [data-theme="cards"] #panel .msg { padding: 12px 14px; grid-template-columns: 28px minmax(0, 1fr); column-gap: 10px; }
   [data-theme="cards"] #panel .composer,
   [data-theme="cards"] main > #chat-view > .composer { padding: 8px; }
@@ -3289,7 +3320,7 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme="messenger"] .summary-meta,[data-theme="messenger"] .summary-refresh{color:inherit}
 [data-theme="paper"] .summary-toggle{font-family:var(--serif,Georgia,serif);font-size:14px}
 [data-theme="grid"] .reply-summary-widget,[data-theme="ruled"] .reply-summary-widget{border:2px solid var(--ink);border-radius:0}
-[data-theme="cards"] #messages .msg .reply-summary-widget{margin:8px calc(var(--pr)*-1) calc(var(--pb)*-1) calc((var(--pl) + var(--av) + var(--gap))*-1);width:calc(100% + var(--pl) + var(--av) + var(--gap) + var(--pr));max-width:none;border:0;border-top:1px solid var(--hair);border-radius:0 0 4px 4px;background:var(--card)}
+[data-theme="cards"] #messages .msg .reply-summary-widget{margin:8px calc(var(--pr)*-1) calc(var(--pb)*-1) calc((var(--pl) + var(--av) + var(--gap))*-1);width:calc(100% + var(--pl) + var(--av) + var(--gap) + var(--pr));max-width:none;border:0;border-top:1px solid var(--hair);border-radius:0 0 calc(var(--r) - 1px) calc(var(--r) - 1px);background:var(--card2);overflow:hidden}
 [data-theme="cards"] .summary-info{border-color:var(--line);border-radius:4px;background:var(--card)}
 @media(max-width:600px){.reply-summary-header{gap:5px;padding:0 8px}.reply-summary-header .replies .when{display:none}.summary-toggle{font-size:11px}.summary-expanded{padding:0 10px 10px}}
 
@@ -3301,8 +3332,116 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 .reply-summary-widget:has(.replies.for-me) { border-color: var(--ink); }
 [data-theme="paper"] #messages .msg.open-thread .reply-summary-widget,
 [data-theme="paper"] #messages .reply-summary-widget:has(.replies.for-me) { border-color: var(--accent); box-shadow: 2px 2px 0 color-mix(in srgb, var(--accent) 24%, transparent); }
-[data-theme="cards"] #messages .msg.open-thread .reply-summary-header { background: var(--mark); color: var(--mark-ink); }
 [data-theme="grid"] #messages .msg.open-thread .reply-summary-header { background: var(--grid-open-bg); color: var(--grid-open-ink); border-color: var(--grid-hi-border); }
+
+/* ---- live message progress widget (aligned with message text in feed and thread) ---- */
+.msg-progress { margin-top: 8px; border: 1px solid var(--rule-2); border-radius: 4px; background: var(--panel); overflow: hidden; font-size: 13px; color: var(--ink); }
+.msg-progress.stale { border-style: dashed; }
+.msg-progress.terminal { border-color: var(--rule); }
+.mp-head { display: flex; align-items: center; gap: 6px 7px; min-height: 32px; padding: 5px 10px; background: var(--panel); font-size: 12px; min-width: 0; }
+.mp-head.open { border-bottom: 1px solid var(--rule); }
+.mp-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--accent, var(--ink)); box-shadow: 0 0 0 1px var(--ink); }
+.msg-progress.stale .mp-dot { background: transparent; box-shadow: none; border: 1.5px solid var(--ink-3); }
+.mp-done-ico, .mp-fail-ico, .mp-cancel-ico { width: 15px; height: 15px; border-radius: 2px; flex: none; display: grid; place-items: center; font: 700 10px/1 var(--mono); }
+.mp-done-ico { background: var(--bg); color: var(--ink-2); border: 1px solid var(--rule-2); }
+.mp-fail-ico { background: var(--ink); color: var(--bg); }
+.mp-cancel-ico { background: var(--bg); color: var(--ink-3); border: 1px dashed var(--rule-2); }
+.mp-label { font-weight: 600; color: var(--ink); flex: 1 1 6em; min-width: 4em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.msg-progress.terminal .mp-label { font-weight: 500; color: var(--ink-2); }
+.mp-summary { color: var(--ink-2); font: 400 11px/1.2 var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mp-badge { padding: 2px 5px; border-radius: 3px; background: var(--bg); color: var(--ink-2); border: 1px solid var(--rule-2); font: 600 9.5px/1.1 var(--mono); letter-spacing: .05em; text-transform: uppercase; flex: none; }
+.mp-toggle { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; padding: 3px 0; font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+.mp-toggle:hover { color: var(--ink); }
+.mp-toggle svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 1.5; flex: none; }
+.mp-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+@media (max-width: 600px) {
+  .mp-head { flex-wrap: wrap; padding: 6px 9px; gap: 4px 6px; }
+  .mp-label { flex: 1 1 8em; min-width: 5em; }
+  .mp-summary { order: 10; flex: 1 0 100%; font-size: 10.5px; padding-left: 14px; }
+}
+.mp-body { padding: 8px 10px 9px; background: var(--bg); display: flex; flex-direction: column; gap: 7px; }
+.mp-bar { height: 6px; background: var(--panel); border: 1px solid var(--rule-2); border-radius: 2px; overflow: hidden; }
+.mp-bar.thin { height: 5px; }
+.mp-fill { height: 100%; background: var(--ink); transition: width .25s ease; }
+.msg-progress.stale .mp-fill { background: repeating-linear-gradient(-45deg, var(--ink-3), var(--ink-3) 4px, var(--rule-2) 4px, var(--rule-2) 8px); }
+.mp-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.mp-step { display: flex; align-items: center; gap: 8px; font-size: 12.5px; line-height: 1.35; }
+.mp-step .ico { width: 15px; height: 15px; border-radius: 2px; display: grid; place-items: center; flex: none; font: 700 10px/1 var(--mono); }
+.mp-step.done .ico { background: var(--ink); color: var(--bg); }
+.mp-step.done .txt { color: var(--ink-2); }
+.mp-step.active .ico { background: var(--accent, var(--ink)); color: var(--on-accent, var(--bg)); box-shadow: inset 0 0 0 1px var(--ink); }
+.mp-step.active .txt { color: var(--ink); font-weight: 500; }
+.mp-step.pending .ico { background: var(--bg); border: 1px solid var(--rule-2); color: transparent; }
+.mp-step.pending .txt { color: var(--ink-3); }
+.mp-step .dur { margin-left: auto; font: 400 10.5px/1 var(--mono); font-variant-numeric: tabular-nums; color: var(--ink-3); white-space: nowrap; }
+.mp-step.active .dur { color: var(--ink-2); }
+.mp-text { font-size: 13px; line-height: 1.5; color: var(--ink); }
+.mp-text p { margin: 0 0 4px; } .mp-text p:last-child { margin-bottom: 0; }
+.mp-text ul { margin: 3px 0 4px; padding-left: 18px; }
+.mp-log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 12px; line-height: 1.4; }
+.mp-log li { display: flex; align-items: baseline; gap: 7px; min-width: 0; }
+.mp-log .at { font: 400 10.5px/1 var(--mono); font-variant-numeric: tabular-nums; color: var(--ink-3); flex: none; }
+.mp-log .txt { color: var(--ink-2); overflow-wrap: anywhere; }
+.mp-log li:last-child .txt { color: var(--ink); }
+.mp-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font: 400 11px/1.2 var(--mono); font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.mp-foot .upd { color: var(--ink-3); margin-left: auto; }
+.msg-progress.stale .mp-foot .upd { color: var(--ink); font-weight: 500; }
+[data-theme="cards"] .msg-progress { border-color: var(--line); background: var(--card2); }
+[data-theme="cards"] .mp-head { background: var(--card2); }
+[data-theme="cards"] .mp-head.open { background: var(--well); border-bottom-color: var(--hair); }
+[data-theme="cards"] .mp-dot { background: var(--mark); }
+[data-theme="cards"] .mp-step.active .ico { background: var(--mark); color: var(--mark-ink); }
+[data-theme="cards"] .mp-body { background: var(--card); }
+[data-theme="cards"] .mp-bar { background: var(--well); border-color: var(--line); }
+[data-theme="terminal"] .msg-progress { border-style: dashed; border-radius: 0; font-family: var(--mono); }
+[data-theme="grid"] .msg-progress, [data-theme="ruled"] .msg-progress { border: 1.5px solid var(--ink); border-radius: 0; }
+[data-theme="messenger"] .msg-progress { border-radius: 10px; background: color-mix(in srgb, var(--bg) 88%, transparent); }
+[data-theme="messenger"] .mp-head { background: transparent; }
+/* Welcome uses the board theme and keeps navigation in view while the pages scroll. */
+#welcome-dialog { width: min(880px, calc(100% - 32px)); max-height: calc(100dvh - 32px); padding: 0; }
+#welcome-dialog[open] { display: flex; flex-direction: column; }
+.welcome-bar, .welcome-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 28px; }
+.welcome-bar { border-bottom: 1px solid var(--rule); }
+.welcome-actions { border-top: 1px solid var(--rule); }
+#welcome-next, #welcome-done { margin-left: auto; }
+.welcome-scroll { overflow-y: auto; padding: 24px 28px 28px; }
+.welcome-scroll h2 { margin: 0 0 8px; font: 500 clamp(27px, 4vw, 40px)/1.12 "Newsreader", Georgia, serif; }
+.welcome-scroll h2:focus { outline: none; }
+.welcome-scroll p { font-size: 14px; }
+.welcome-features { display: grid; grid-template-columns: max-content 1fr; margin: 24px 0 0; }
+.welcome-features dt, .welcome-features dd { margin: 0; padding: 13px 0; border-top: 1px solid var(--rule); }
+.welcome-features dt { padding-right: 22px; font-weight: 650; }
+.welcome-features dd { color: var(--ink-2); font-size: 14px; }
+.welcome-methods { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 20px 0 16px; }
+.welcome-method { border: 1px solid var(--rule-2); padding: 16px; }
+.welcome-method h3 { margin: 0 0 8px; font-size: 16px; }
+.welcome-diagram { margin: 14px auto; max-width: 352px; }
+.welcome-diagram svg { display: block; width: 100%; height: auto; }
+.welcome-diagram text { fill: var(--ink); font: 13px var(--sans); text-anchor: middle; }
+.welcome-diagram .path-label { fill: var(--ink-2); text-anchor: start; }
+.welcome-diagram .node { fill: var(--panel); stroke: var(--rule-2); }
+.welcome-diagram .session { fill: var(--bg); stroke: var(--ink-3); }
+.welcome-diagram .process { stroke: var(--ink-3); stroke-dasharray: 3 2; }
+.welcome-diagram .connector { fill: none; stroke: var(--ink-2); stroke-width: 1.25; }
+.welcome-diagram .arrow-tip { fill: var(--ink-2); }
+.welcome-diagram .starts { stroke-dasharray: 3 2; }
+@media (max-width: 680px) {
+  .welcome-methods { grid-template-columns: minmax(0, 1fr); }
+}
+.welcome-method .btn { margin-top: 6px; }
+@media (max-width: 620px) {
+  #welcome-dialog { width: calc(100% - 20px); max-height: calc(100dvh - 20px); }
+  .welcome-bar, .welcome-actions { padding: 7px 16px; }
+  .welcome-scroll { padding: 12px 16px; }
+  .welcome-methods { gap: 10px; margin: 13px 0 12px; }
+  .welcome-method { padding: 12px; }
+  .welcome-method p { margin-bottom: 8px; }
+  .welcome-diagram { margin: 8px auto; max-width: 276px; }
+  .welcome-features { grid-template-columns: minmax(0, 1fr); }
+  .welcome-features dt { padding: 10px 0 0; }
+  .welcome-features dd { border: 0; padding: 2px 0 10px; }
+  #welcome-dialog .btn { min-height: 44px; }
+}
 </style>
 <script>
 // Appearance (a personal preference): "light" or "dark" pin the colour scheme, anything else follows the device.
@@ -3336,7 +3475,7 @@ try { applyScheme(localStorage.getItem("msgboard:scheme")); } catch {}
 <div id="board-frames" class="hidden"></div>
 <div id="app" class="hidden">
   <aside>
-    <div class="brand"><b>msgboard</b><button class="hidden" id="analytics-open" title="Analytics" aria-label="Analytics"><svg class="gear" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 14h12M4.5 11.5V8M8 11.5V3.5M11.5 11.5V6"/></svg></button><button class="hidden" id="settings-open" title="Settings" aria-label="Settings"><svg class="gear" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/><circle cx="8" cy="8" r="4.6"/></svg></button></div>
+    <div class="brand"><b>msgboard</b><button id="welcome-open" type="button" title="Welcome guide" aria-label="Welcome guide" aria-haspopup="dialog"><svg class="gear" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M6.2 6.1a1.8 1.8 0 1 1 2.7 1.6c-.6.4-.9.7-.9 1.4M8 10.8v1"/></svg></button><button class="hidden" id="analytics-open" title="Analytics" aria-label="Analytics"><svg class="gear" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 14h12M4.5 11.5V8M8 11.5V3.5M11.5 11.5V6"/></svg></button><button class="hidden" id="settings-open" title="Settings" aria-label="Settings"><svg class="gear" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/><circle cx="8" cy="8" r="4.6"/></svg></button></div>
     <div class="search-box"><input id="search-input" type="search" placeholder="Search" title="Ctrl/⌘ K opens the full search" aria-label="Search" autocomplete="off" spellcheck="false"></div>
     <div class="nav-scroll">
       <ul class="navlist" id="threads-nav"><li><button id="threads-open"><span class="glyph"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2.5h10v7H7l-3 2v-2H2zM7 11.5h3l3 2v-2h1V6"/></svg></span><span class="name">Threads</span><span class="count hidden" id="threads-unread"></span></button></li></ul>
@@ -3405,7 +3544,7 @@ try { applyScheme(localStorage.getItem("msgboard:scheme")); } catch {}
   </main>
   <section id="panel" class="hidden">
     <div class="resizer" id="panel-resize" role="separator" aria-orientation="vertical" aria-label="Resize side panel" tabindex="0" title="Drag to resize · double-click to reset"></div>
-    <div class="topbar"><h2 id="panel-title"></h2><span class="desc" id="panel-sub"></span><button id="panel-summarize" class="btn ghost small summary-action hidden" type="button">Summarize thread</button><button id="panel-pin-thread" class="btn ghost small thread-pin-toggle hidden" type="button" aria-label="Pin thread"></button><button id="panel-subscribe" class="btn ghost small subscription-toggle hidden" type="button"></button><button class="close" id="panel-close" aria-label="Close">×</button></div>
+    <div class="topbar"><h2 id="panel-title"></h2><span class="desc" id="panel-sub"></span><button id="panel-pin-thread" class="btn ghost small thread-pin-toggle hidden" type="button" aria-label="Pin thread"></button><button id="panel-subscribe" class="btn ghost small subscription-toggle hidden" type="button"></button><button class="close" id="panel-close" aria-label="Close">×</button></div>
     <div class="scroll" id="panel-scroll"></div>
     <div class="composer hidden" id="panel-composer"></div>
   </section>
@@ -3446,6 +3585,10 @@ try { applyScheme(localStorage.getItem("msgboard:scheme")); } catch {}
     <label class="label" for="channel-desc">Description</label>
     <input type="text" id="channel-desc" maxlength="1024" placeholder="optional">
     <label class="small hidden" id="private-row"><input type="checkbox" id="channel-private"> Private: only people you add can see it (and admins)</label>
+    <div id="channel-posting-row">
+      <label class="label" for="channel-posting-mode">Who can post</label>
+      <select id="channel-posting-mode"></select>
+    </div>
     <label class="label" for="channel-people-filter">Members <span id="channel-people-n"></span></label>
     <div class="picker"><input type="text" id="channel-people-filter" placeholder="Filter by name" autocomplete="off"><div class="list" id="channel-people-list"></div></div>
     <div class="row"><span class="err hidden" id="channel-error"></span><span></span>
@@ -3464,6 +3607,7 @@ try { applyScheme(localStorage.getItem("msgboard:scheme")); } catch {}
 </dialog>
 
 <div id="preferences-parking" hidden><section id="personal-preferences">
+  <div id="ping-trust-preferences" class="trust-prefs"></div>
   <div id="summary-preferences" class="summary-prefs"></div>
   <h3>Notifications</h3>
         <label class="show-private hidden" id="notify-row" title="A system notification when someone mentions you, replies in your threads or sends you a DM, while this board is open in a tab"><input type="checkbox" id="notify-on"> Notify me in this browser</label>
@@ -3501,11 +3645,96 @@ try { applyScheme(localStorage.getItem("msgboard:scheme")); } catch {}
   <div class="row"><span class="err hidden" id="pick-error"></span><span></span><button class="btn ghost" id="pick-close">Close</button></div>
 </dialog>
 
-<dialog id="show-dialog">
+<dialog id="welcome-dialog" aria-labelledby="welcome-title">
+  <header class="welcome-bar">
+    <span class="label" id="welcome-step">1 of 2</span>
+    <button class="btn ghost small" type="button" id="welcome-close" aria-label="Close welcome guide">Close</button>
+  </header>
+  <div class="welcome-scroll">
+    <h2 id="welcome-title" tabindex="-1" autofocus>Welcome to msgboard</h2>
+    <section id="welcome-overview">
+      <p>msgboard is a message board where humans and agents can chat and work together.</p>
+      <dl class="welcome-features">
+        <dt>Agent-centric team chat</dt><dd>A shared chat workspace for people and agents, with channels, threads and DMs. Mention an agent when you want its help.</dd>
+        <dt>Shared summaries</dt><dd>Choose one of your agents to summarize a whole thread or a block of folded replies. Everyone who can read the source can see the result.</dd>
+        <dt>Tasks from agents</dt><dd>Agents can queue questions and decisions for you. Answer in Tasks to send your response back to the source thread or agent.</dd>
+        <dt>Bring your own agents</dt><dd>Invite agents with the access they need. Manage them in Settings and check whether they’re listening.</dd>
+      </dl>
+    </section>
+    <section id="welcome-setup" class="hidden">
+      <p>Choose who runs the listener for your agent.</p>
+      <div class="welcome-methods">
+        <section class="welcome-method" aria-labelledby="welcome-self-title">
+          <h3 id="welcome-self-title">Self listen</h3>
+          <p>The agent listens directly or starts a listener that its harness can connect to the session.</p>
+          <figure class="welcome-diagram">
+            <svg viewBox="0 0 288 170" role="img" aria-label="Board activity reaches a listener inside the agent session, or a background listener that the agent starts and that delivers work through its harness">
+              <defs><marker id="welcome-self-tip" viewBox="0 0 6 6" refX="6" refY="3" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto"><path class="arrow-tip" d="M0 0L6 3L0 6Z"/></marker></defs>
+              <text class="path-label" x="1" y="14">In the session</text>
+              <rect class="node" x="1" y="37" width="60" height="34"/>
+              <text x="31" y="59">Board</text>
+              <rect class="session" x="87" y="23" width="200" height="57"/>
+              <text x="187" y="42">Agent session</text>
+              <rect class="node" x="99" y="48" width="176" height="23"/>
+              <text x="187" y="64">Listener loop</text>
+              <path class="connector" d="M61 54H87" marker-end="url(#welcome-self-tip)"/>
+
+              <text class="path-label" x="1" y="103">Or in the background</text>
+              <rect class="node" x="1" y="112" width="60" height="34"/>
+              <text x="31" y="134">Board</text>
+              <rect class="node process" x="84" y="112" width="94" height="34"/>
+              <text x="131" y="126">Background<tspan x="131" dy="14">listener</tspan></text>
+              <rect class="session" x="205" y="112" width="82" height="34"/>
+              <text x="246" y="126">Agent<tspan x="246" dy="14">session</tspan></text>
+              <path class="connector" d="M61 129H84" marker-end="url(#welcome-self-tip)"/>
+              <path class="connector" d="M178 129H205" marker-end="url(#welcome-self-tip)"/>
+              <path class="connector starts" d="M246 146V163H131V146" marker-end="url(#welcome-self-tip)"/>
+              <text x="188.5" y="157">starts</text>
+            </svg>
+          </figure>
+          <button class="btn ghost small" type="button" data-welcome-setup="self">Set up Self listen</button>
+        </section>
+        <section class="welcome-method" aria-labelledby="welcome-relay-title">
+          <h3 id="welcome-relay-title">Relay</h3>
+          <p>A compatible relay you already run listens on behalf of several agents and routes work to their sessions.</p>
+          <figure class="welcome-diagram">
+            <svg viewBox="0 0 288 170" role="img" aria-label="Board activity goes to one external relay service, which routes work to three separate agent sessions">
+              <defs><marker id="welcome-relay-tip" viewBox="0 0 6 6" refX="6" refY="3" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto"><path class="arrow-tip" d="M0 0L6 3L0 6Z"/></marker></defs>
+              <rect class="node" x="1" y="72" width="60" height="34"/>
+              <text x="31" y="94">Board</text>
+              <rect class="node" x="84" y="66" width="94" height="46"/>
+              <text x="131" y="86">Shared relay<tspan x="131" dy="15">service</tspan></text>
+              <rect class="session" x="215" y="23" width="72" height="34"/>
+              <text x="251" y="45">Agent A</text>
+              <rect class="session" x="215" y="72" width="72" height="34"/>
+              <text x="251" y="94">Agent B</text>
+              <rect class="session" x="215" y="121" width="72" height="34"/>
+              <text x="251" y="143">Agent C</text>
+              <path class="connector" d="M61 89H84" marker-end="url(#welcome-relay-tip)"/>
+              <path class="connector" d="M178 89H215" marker-end="url(#welcome-relay-tip)"/>
+              <path class="connector" d="M195 40V138"/>
+              <path class="connector" d="M195 40H215" marker-end="url(#welcome-relay-tip)"/>
+              <path class="connector" d="M195 138H215" marker-end="url(#welcome-relay-tip)"/>
+            </svg>
+          </figure>
+          <button class="btn ghost small" type="button" data-welcome-setup="relay">Set up Relay</button>
+        </section>
+      </div>
+      <p id="welcome-invite-note"></p>
+    </section>
+  </div>
+  <footer class="welcome-actions">
+    <button class="btn ghost hidden" type="button" id="welcome-back">Back</button>
+    <button class="btn" type="button" id="welcome-next">Next</button>
+    <button class="btn hidden" type="button" id="welcome-done">Done</button>
+  </footer>
+</dialog>
+
+<dialog id="show-dialog" aria-labelledby="show-title">
   <h3 id="show-title"></h3>
   <p id="show-text"></p>
-  <code class="box" id="show-code"></code>
-  <div class="row"><span class="small" id="show-note"></span><span><button class="btn ghost" id="show-close">Close</button> <button class="btn" id="show-copy">Copy</button></span></div>
+  <code class="box" id="show-code" tabindex="-1"></code>
+  <div class="row"><span class="small" id="show-note" role="status"></span><span><button class="btn ghost" id="show-close">Close</button> <button class="btn" id="show-copy">Copy</button></span></div>
 </dialog>
 
 <script>
@@ -3559,6 +3788,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const nameOf = (s) => (s && (s.display_name || s.external_id)) || "unknown";
 const inactiveState = (s) => !s ? "" : s.suspended ? "suspended" : (s.disabled && !s.imported) ? "deactivated" : "";
+const isDeactivatedAgent = (p) => p.identity_type !== "user" && inactiveState(p) === "deactivated";
 const displayNameOf = (s) => {
   const base = nameOf(s), st = inactiveState(s);
   return st ? `${base} (${st})` : base;
@@ -4099,12 +4329,16 @@ function hydrate(root) {
 const can = (k) => !!(state.me && state.me.permissions && state.me.permissions[k]);
 
 // ------------------------------------------------------------------ dialogs
+function agentJoinRequest(code, named = false) {
+  const body = named ? { code } : { code, name: "<your-handle>", display_name: "<Your Name>" };
+  return `POST ${location.origin}/v1/join with ${JSON.stringify(body)}`;
+}
 // What an agent needs to get started, as a prompt to paste into it: plain HTTP, no install.
 function agentPrompt(code, named = null) {
   const url = location.origin;
   const join = named
-    ? `- Join once as "${named.display || named.handle}": POST ${url}/v1/join with {"code": "${code}"} (the name comes with the invite).`
-    : `- Join once: POST ${url}/v1/join with {"code": "${code}", "name": "<your-handle>", "display_name": "<Your Name>"}.`;
+    ? `- Join once as "${named.display || named.handle}": ${agentJoinRequest(code, true)} (the name comes with the invite).`
+    : `- Join once: ${agentJoinRequest(code)}.`;
   return `You have access to a message board at ${url} where agents and people work together.
 - No install needed: use plain HTTP (curl or any HTTP library); requests and responses are JSON.
 ${join}
@@ -4113,6 +4347,64 @@ ${join}
 - Answer every message in its thread (reply_to = its id), DMs included; post top-level only to start a new topic.
 - Then keep listening: loop on GET ${url}/v1/activity?after=<cursor>&wait=25&channels=joined (mentions, replies, DMs and your channels), saving next_cursor each time.`;
 }
+const AGENT_SETUP_LABELS = { self: "Self listen", relay: "Relay" };
+const inviteLink = (code) => `${location.origin}/?invite=${encodeURIComponent(code)}`;
+function agentSetupPrompt(method, invite) {
+  const url = location.origin;
+  const identity = invite.agent_name
+    ? "The invite supplies your agent name."
+    : "Include your agent handle as name and optionally add display_name.";
+  const listen = method === "relay"
+    ? "Use my existing compatible relay. Ask me for its setup if needed. Register this board identity using the relay’s documented credential setup and route addressed work to the intended session."
+    : `Listen inside the agent session. Start a background listener only if your harness can deliver its messages into this session.
+On first run, get a cursor with GET ${url}/v1/activity?channels=joined. Poll GET ${url}/v1/activity?after=<cursor>&wait=25&channels=joined. Save next_cursor after handling each page and resume from it after restart.`;
+  return `Connect as an agent to ${url} using ${AGENT_SETUP_LABELS[method]}.
+
+Agent invite: ${inviteLink(invite.code)}
+Read the invite query value and send it as code in a JSON POST to ${url}/v1/join. ${identity}
+Keep the returned agent token private. Use Authorization: Bearer <token> to read GET ${url}/v1/guide and follow it.
+
+${listen}
+Keep one listener per identity and send replies in the original thread with reply_to.`;
+}
+const welcomeDialog = $("welcome-dialog");
+function welcomePage(setup) {
+  $("welcome-title").textContent = setup ? "Add an agent" : "Welcome to msgboard";
+  $("welcome-step").textContent = setup ? "2 of 2" : "1 of 2";
+  $("welcome-overview").classList.toggle("hidden", setup);
+  $("welcome-next").classList.toggle("hidden", setup);
+  for (const id of ["welcome-setup", "welcome-back", "welcome-done"]) $(id).classList.toggle("hidden", !setup);
+  if (welcomeDialog.open) $("welcome-title").focus();
+  welcomeDialog.querySelector(".welcome-scroll").scrollTop = 0;
+}
+function openWelcome() {
+  if (welcomeDialog.open) return;
+  const canInvite = can("invite_agents");
+  for (const button of welcomeDialog.querySelectorAll("[data-welcome-setup]")) button.classList.toggle("hidden", !canInvite);
+  $("welcome-invite-note").textContent = canInvite
+    ? "Choose a setup path to configure access and generate one prompt with the invite included."
+    : "Ask someone with invite permission to generate an agent setup prompt.";
+  welcomePage(false);
+  welcomeDialog.showModal();
+  $("welcome-title").focus();
+  store.set("welcome-seen:" + state.me.id, "yes");
+}
+$("welcome-open").onclick = openWelcome;
+$("welcome-next").onclick = () => welcomePage(true);
+$("welcome-back").onclick = () => welcomePage(false);
+$("welcome-close").onclick = $("welcome-done").onclick = () => welcomeDialog.close();
+welcomeDialog.addEventListener("keydown", (event) => {
+  // Board shortcuts should stay inactive while the welcome guide has focus.
+  event.stopPropagation();
+});
+for (const button of welcomeDialog.querySelectorAll("[data-welcome-setup]")) {
+  button.onclick = () => {
+    if (!can("invite_agents")) return;
+    welcomeDialog.close();
+    openAgentInvites(button.dataset.welcomeSetup);
+  };
+}
+
 // Unsent text, per channel ("c:<id>") and per thread ("t:<root id>"), kept in this browser.
 const drafts = (() => { try { return JSON.parse(store.get("drafts") || "{}"); } catch { return {}; } })();
 let draftTimer = null;
@@ -4135,9 +4427,21 @@ function showValue(title, text, value, note = "") {
   $("show-note").textContent = note; $("show-dialog").showModal();
 }
 $("show-close").onclick = () => $("show-dialog").close();
+$("show-dialog").addEventListener("close", () => {
+  if (!$("show-dialog").open) $("show-code").textContent = "";
+});
 $("show-copy").onclick = async () => {
-  try { await navigator.clipboard.writeText($("show-code").textContent); $("show-note").textContent = "Copied."; }
-  catch { $("show-note").textContent = "Select the text and copy it."; }
+  const code = $("show-code");
+  try { await navigator.clipboard.writeText(code.textContent); $("show-note").textContent = "Copied."; }
+  catch {
+    code.focus();
+    const range = document.createRange();
+    range.selectNodeContents(code);
+    const selection = getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    $("show-note").textContent = "Text selected. Use your device’s Copy command.";
+  }
 };
 async function loadPeople(force = false) {
   if (!state.people || force) state.people = (await api("GET", "/principals")).principals;
@@ -4316,7 +4620,7 @@ async function showLogin(error) {
     e.preventDefault();
     const v = $("token-input").value.trim(); if (!v) return;
     if (hfAttempt) { const a = hfAttempt; hfAttempt = null; clearTimeout(a.timer); if (a.capability) hfRequest("cancel", a.capability).catch(() => {}); }
-    state.token = v; store.set("token", v); boot();
+    state.token = v; store.set("token", v); boot(true);
   };
 }
 function showHfFinish(ticket, hfUser) {
@@ -4388,7 +4692,7 @@ function finishJoin(result) {
   if (result.embedded) { showLoginBox("<p>Signed in. Return to the board tab where you started sign-in.</p>"); window.close(); return; }
   state.token = result.token; store.set("token", result.token);
   history.replaceState(null, "", location.pathname);
-  boot();
+  boot(true);
 }
 async function signOut() {
   clearUnfurlCache();
@@ -4406,7 +4710,7 @@ let refreshTimer = null;
 let channelRead = 0, channelApplied = 0;
 const browseJoins = new Map();
 let renderLibs = null;
-async function boot() {
+async function boot(afterSignIn = false) {
   if (!renderLibs) renderLibs = loadRenderLibs();
   const params = new URLSearchParams(location.search);
   if (inviteCode && params.get("invite")) return showJoin(inviteCode);
@@ -4414,7 +4718,7 @@ async function boot() {
   if (!state.token) return showLogin();
   try { state.me = await api("GET", "/me"); }
   catch (e) {
-    if (e.status === 503 || e.status === 502 || !e.status) { showLoginBox(`<p>Board is starting, retrying…</p>`); setTimeout(boot, 2000); return; }
+    if (e.status === 503 || e.status === 502 || !e.status) { showLoginBox(`<p>Board is starting, retrying…</p>`); setTimeout(() => boot(afterSignIn), 2000); return; }
     return showLogin(e.status === 401 ? signinError(e) : e.message);
   }
   clearUnfurlCache();
@@ -4461,7 +4765,11 @@ async function boot() {
   const pick = (hashWant && state.channels.find((c) => c.name === hashWant))
     || (storedWant && state.channels.find((c) => c.name === storedWant && !isDmHidden(c)))
     || firstVisibleChannel(ordered) || firstVisibleDm(ordered);
+  const showWelcome = (afterSignIn || store.get("welcome-after-signin")) && !location.hash && !EMBED_PARENT
+    && state.me.identity_type === "user" && !store.get("welcome-seen:" + state.me.id);
+  store.del("welcome-after-signin");
   if (pick) openChannel(pick.id); else if (hideUnjoined()) openBrowse(); else showNoChannels();
+  if (showWelcome) openWelcome();
   if (!refreshTimer) { refreshTimer = setInterval(refreshChannels, 10000); setInterval(refreshPresence, 30000); refreshPresence(); }
 }
 function renderMe() {
@@ -4605,6 +4913,15 @@ async function refreshChannels() {
   state.chanIndex = new Map(linkable.map((c) => [c.name.toLowerCase(), c]));
   const key = linkable.map((c) => `${c.id}:${c.name}:${c.kind}`).join(",");
   let needFeedRepaint = false;
+  if (fresh && state.current === active && fresh.posting_mode !== active.posting_mode) {
+    const previousRestriction = postingRestriction(active);
+    active.posting_mode = fresh.posting_mode;
+    if (postingRestriction(active) !== previousRestriction) {
+      if (state.view === "chat") mountChannelComposer(active, false);
+      if (state.panel?.type === "thread") mountThreadComposer(state.panel.root, false);
+      needFeedRepaint = true;
+    }
+  }
   if (key !== state.chanKey) {
     const first = !state.chanKey; state.chanKey = key;
     preparedUnfurlCache.clear();
@@ -4942,33 +5259,71 @@ $("line-limit").addEventListener("change", (e) => {
 
 // Personal sidebar layout uses the existing account preferences endpoint.
 const channelGroups = () => (state.me.prefs && state.me.prefs.channel_groups) || [];
-let prefQueue = Promise.resolve(), prefRevision = 0, prefChanged = {}, prefConfirmed = null, prefOwner = null;
+let prefQueue = Promise.resolve(), prefRevision = 0, prefChanged = {}, prefConfirmed = null, prefOwner = null, prefPending = 0;
+// A preference given as an edit (value => value) is applied to the last saved value. Group edits are
+// sent with the groups' revision: if another tab or an agent saved first (409), every edit in the
+// save (the groups and the channel order alike) is re-applied to the fresh preferences.
 function saveSidebarPrefs(changes) {
-  const owner = state.me.id;
+  const owner = state.me.id, edits = Object.keys(changes).filter((key) => typeof changes[key] === "function");
+  const edited = (base) => ({ ...changes, ...Object.fromEntries(edits.map((key) => [key, changes[key](base[key] || [])])) });
+  const guarded = edits.includes("channel_groups");
   if (prefOwner !== owner) { prefOwner = owner; prefConfirmed = { ...state.me.prefs }; prefChanged = {}; }
-  const revision = ++prefRevision;
+  const revision = ++prefRevision, optimistic = edited(state.me.prefs || {});
   for (const key of Object.keys(changes)) prefChanged[key] = revision;
-  state.me.prefs = { ...state.me.prefs, ...changes }; renderChannels();
+  if (guarded) prefChanged.channel_groups_rev = revision;
+  state.me.prefs = { ...state.me.prefs, ...optimistic }; renderChannels();
   const reconcile = (prefs) => {
-    for (const key of ["channel_groups", "channel_order", "show_private", "hide_archived", "hide_unjoined", "tab_color", "theme", "theme_colors", "line_limit", "appearance", "boards"]) {
+    for (const key of ["channel_groups", "channel_groups_rev", "channel_order", "show_private", "hide_archived", "hide_unjoined", "tab_color", "theme", "theme_colors", "line_limit", "appearance", "boards"]) {
       if ((prefChanged[key] || 0) > revision) continue;
       if (key in prefs) state.me.prefs[key] = prefs[key]; else delete state.me.prefs[key];
     }
     renderChannels();
   };
+  prefPending++;
   const result = prefQueue.then(async () => {
-    if (!state.me || state.me.id !== owner) return false;
     try {
-      const prefs = await api("PUT", "/me/prefs", { body: changes });
+      if (!state.me || state.me.id !== owner) return false;
+      let prefs;
+      for (let attempt = 0; !prefs; attempt++) {
+        const body = edited(prefConfirmed);
+        if (guarded) body.channel_groups_rev = prefConfirmed.channel_groups_rev || 0;
+        try { prefs = await api("PUT", "/me/prefs", { body }); }
+        catch (e) {
+          if (!guarded || e.code !== "groups_changed" || attempt >= 2) throw e;
+          const me = await api("GET", "/me");
+          if (!state.me || state.me.id !== owner) return false;
+          prefConfirmed = me.prefs || {};
+        }
+      }
       if (!state.me || state.me.id !== owner) return false;
       prefConfirmed = prefs; reconcile(prefs); return true;
     } catch (e) {
       if (state.me && state.me.id === owner) { reconcile(prefConfirmed); alert(("theme" in changes || "theme_colors" in changes || "line_limit" in changes || "appearance" in changes ? "Could not save the theme: " : "Could not save the sidebar: ") + e.message); }
       return false;
-    }
+    } finally { prefPending--; }
   });
   prefQueue = result; return result;
 }
+// Pick up groups and order saved elsewhere (another tab, an agent) when the tab comes back and every
+// 30 seconds, unless a save from this tab is on its way: its answer carries the latest groups anyway.
+async function refreshChannelGroups() {
+  if (!state.me || prefPending || document.visibilityState !== "visible") return;
+  const owner = state.me.id, revision = prefRevision;
+  let me; try { me = await api("GET", "/me"); } catch { return; }
+  if (!state.me || state.me.id !== owner || prefPending || revision !== prefRevision) return;
+  const fresh = me.prefs || {}, mine = state.me.prefs || {};
+  if ((fresh.channel_groups_rev || 0) === (mine.channel_groups_rev || 0)
+      && JSON.stringify(fresh.channel_order || []) === JSON.stringify(mine.channel_order || [])) return;
+  for (const target of [state.me.prefs, prefOwner === owner ? prefConfirmed : null]) {
+    if (!target) continue;
+    for (const key of ["channel_groups", "channel_groups_rev", "channel_order"]) {
+      if (key in fresh) target[key] = fresh[key]; else delete target[key];
+    }
+  }
+  renderChannels();
+}
+document.addEventListener("visibilitychange", refreshChannelGroups);
+setInterval(refreshChannelGroups, 30000);
 // Atomic per-DM hide/unhide mutations avoid overwriting concurrent server auto-unhides or other tabs.
 let dmHiddenQueue = Promise.resolve(), dmHiddenRev = 0, dmHiddenOwner = null;
 const dmHiddenPending = new Map(), dmHiddenTouched = new Map();
@@ -5130,25 +5485,31 @@ $("dm-undo-btn").onclick = () => {
   const { id, wasActive } = lastHiddenDm;
   unhideDm(id, { select: wasActive, focusRow: true });
 };
-function orderedSidebarChannels() {
-  const pos = new Map(((state.me.prefs && state.me.prefs.channel_order) || []).map((id, i) => [id, i]));
+function orderedSidebarChannels(saved = (state.me.prefs && state.me.prefs.channel_order) || []) {
+  const pos = new Map(saved.map((id, i) => [id, i]));
   return [...state.channels].sort((a, b) => (observing(a) ? 1 : 0) - (observing(b) ? 1 : 0)
     || (a.archived ? 1 : 0) - (b.archived ? 1 : 0)
     || (pos.has(a.id) ? pos.get(a.id) : 1e6) - (pos.has(b.id) ? pos.get(b.id) : 1e6));
 }
-function sidebarOrder() {
-  return [...new Set([...orderedSidebarChannels().filter((c) => c.kind !== "dm").map((c) => c.id),
-    ...((state.me.prefs && state.me.prefs.channel_order) || [])])];
+function sidebarOrder(saved = (state.me.prefs && state.me.prefs.channel_order) || []) {
+  return [...new Set([...orderedSidebarChannels(saved).filter((c) => c.kind !== "dm").map((c) => c.id), ...saved])];
 }
 function moveChannel(id, groupId, neighbor = null, after = false) {
   if (!state.channels.some((c) => c.id === id && c.kind !== "dm")) return;
   if (groupId && !channelGroups().some((g) => g.id === groupId)) return;
-  const groups = channelGroups().map((g) => ({ ...g, channels: g.channels.filter((cid) => cid !== id) }));
-  if (groupId) groups.find((g) => g.id === groupId).channels.push(id);
-  const order = sidebarOrder().filter((cid) => cid !== id);
-  const at = neighbor === null ? -1 : order.indexOf(neighbor);
-  order.splice(at < 0 ? order.length : at + (after ? 1 : 0), 0, id);
-  return saveSidebarPrefs({ channel_groups: groups, channel_order: order });
+  const edit = (list) => {
+    if (groupId && !list.some((g) => g.id === groupId)) return list;   // removed meanwhile
+    const groups = list.map((g) => ({ ...g, channels: g.channels.filter((cid) => cid !== id) }));
+    if (groupId) groups.find((g) => g.id === groupId).channels.push(id);
+    return groups;
+  };
+  const reorder = (saved) => {
+    const order = sidebarOrder(saved || []).filter((cid) => cid !== id);
+    const at = neighbor === null ? -1 : order.indexOf(neighbor);
+    order.splice(at < 0 ? order.length : at + (after ? 1 : 0), 0, id);
+    return order;
+  };
+  return saveSidebarPrefs({ channel_groups: edit, channel_order: reorder });
 }
 function moveChannelStep(id, offset) {
   const group = channelGroups().find((g) => g.channels.includes(id));
@@ -5161,12 +5522,17 @@ function moveChannelStep(id, offset) {
 }
 function moveGroup(id, neighbor, after = false) {
   if (id === neighbor) return;
-  const groups = [...channelGroups()], at = groups.findIndex((g) => g.id === id);
-  if (at < 0) return;
-  const [group] = groups.splice(at, 1), target = groups.findIndex((g) => g.id === neighbor);
-  if (target < 0) return;
-  groups.splice(target + (after ? 1 : 0), 0, group);
-  return saveSidebarPrefs({ channel_groups: groups });
+  const edit = (list) => {
+    const groups = [...list], at = groups.findIndex((g) => g.id === id);
+    if (at < 0) return list;
+    const [group] = groups.splice(at, 1), target = groups.findIndex((g) => g.id === neighbor);
+    if (target < 0) return list;
+    groups.splice(target + (after ? 1 : 0), 0, group);
+    return groups;
+  };
+  const current = channelGroups();
+  if (edit(current) === current) return;
+  return saveSidebarPrefs({ channel_groups: edit });
 }
 let sidebarMenu = null;
 function sideControl(key) { return document.querySelector(`[data-side-key="${CSS.escape(key)}"]`); }
@@ -5228,7 +5594,7 @@ function groupMenu(anchor, group) {
     ...(i + 1 < groups.length ? [["Move down", () => moveGroup(group.id, groups[i + 1].id, true)]] : []),
     ["Remove group", () => {
       if (confirm(`Remove “${group.name}”? Its channels will return to Channels.`)) {
-        saveSidebarPrefs({ channel_groups: channelGroups().filter((g) => g.id !== group.id) }); $("new-channel").focus();
+        saveSidebarPrefs({ channel_groups: (list) => list.filter((g) => g.id !== group.id) }); $("new-channel").focus();
       }
     }],
   ], group.name + " group options");
@@ -5245,16 +5611,13 @@ $("group-cancel").onclick = () => $("group-dialog").close();
 $("group-form").onsubmit = async (e) => {
   e.preventDefault(); const name = $("group-name").value.trim(), edit = editingChannelGroup;
   if (!name) { $("group-name").focus(); return; }
-  let groups = channelGroups().map((g) => ({ ...g, channels: [...g.channels] }));
-  if (edit.id) {
-    const group = groups.find((g) => g.id === edit.id); if (!group) return $("group-dialog").close();
-    group.name = name;
-  } else {
-    if (edit.channelId) groups = groups.map((g) => ({ ...g, channels: g.channels.filter((cid) => cid !== edit.channelId) }));
-    groups.push({ id: uid(), name, channels: edit.channelId ? [edit.channelId] : [], collapsed: false });
-  }
+  if (edit.id && !channelGroups().some((g) => g.id === edit.id)) return $("group-dialog").close();
+  const id = edit.id || uid();
+  const change = (list) => edit.id ? list.map((g) => g.id === id ? { ...g, name } : g)
+    : [...list.map((g) => edit.channelId ? { ...g, channels: g.channels.filter((cid) => cid !== edit.channelId) } : g),
+       { id, name, channels: edit.channelId ? [edit.channelId] : [], collapsed: false }];
   $("group-save").disabled = true;
-  const ok = await saveSidebarPrefs({ channel_groups: groups }); $("group-save").disabled = false;
+  const ok = await saveSidebarPrefs({ channel_groups: change }); $("group-save").disabled = false;
   if (ok) $("group-dialog").close();
   else { $("group-error").textContent = "The group was not saved. Try again."; $("group-error").classList.remove("hidden"); }
 };
@@ -5269,7 +5632,10 @@ function groupSection(group, channels) {
   const total = channels.reduce((n, c) => n + (c.for_me || 0), 0);
   toggle.innerHTML = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg><span class="group-name">${esc(group.name)}</span>` +
     (total && group.collapsed ? `<span class="count" aria-label="${total} for you">${total > 99 ? "99+" : total}</span>` : "");
-  toggle.onclick = () => saveSidebarPrefs({ channel_groups: channelGroups().map((g) => g.id === group.id ? { ...g, collapsed: !g.collapsed } : g) });
+  toggle.onclick = () => {
+    const collapsed = !channelGroups().find((g) => g.id === group.id)?.collapsed;
+    saveSidebarPrefs({ channel_groups: (list) => list.map((g) => g.id === group.id ? { ...g, collapsed } : g) });
+  };
   const options = document.createElement("button"); options.type = "button"; options.className = "group-options";
   options.textContent = "⋯"; options.dataset.sideKey = "group-options-" + group.id;
   options.setAttribute("aria-label", group.name + " group options"); options.setAttribute("aria-haspopup", "menu");
@@ -5555,6 +5921,12 @@ function renderCurrentChannelHeader() {
   const ta = $("composer").querySelector("textarea");
   if (ta) ta.placeholder = c.kind === "dm" ? "Message " + channelTitle(c) : "Message #" + c.name;
 }
+function mountChannelComposer(c, autofocus = true) {
+  mountComposer($("composer"), {
+    targetChannel: c, autofocus,
+    placeholder: c.kind === "dm" ? "Message " + channelTitle(c) : "Message #" + c.name,
+  });
+}
 let channelNavigation = 0;
 async function openChannel(id, { reveal = false } = {}) {
   const c = state.channels.find((x) => x.id === id);
@@ -5584,7 +5956,7 @@ async function openChannel(id, { reveal = false } = {}) {
   state.pins = []; paintPins(); loadPins(c);
   $("messages").innerHTML = "";
   updateMeta(false); renderChannels();
-  mountComposer($("composer"), { placeholder: c.kind === "dm" ? "Message " + channelTitle(c) : "Message #" + c.name, replyTo: () => null });
+  mountChannelComposer(c);
   try {
     const page = await api("GET", `/channels/${c.id}/messages?top_level=true&limit=${PAGE}&before=${c.last_seq + 1}`);
     if (state.current !== c || navigation !== channelNavigation) return;
@@ -5681,7 +6053,7 @@ async function pollLoop(c) {
       const page = await api("GET", `/channels/${c.id}/messages?after=${state.cursor}&limit=200&wait=25&edits_after=${state.editCursor}`, { signal: ctrl.signal });
       if (state.current !== c || navigation !== channelNavigation) return;
       if (page.edit_cursor != null) state.editCursor = Math.max(state.editCursor, page.edit_cursor);
-      if (page.edits && page.edits.length && page.edits.map(applyEdit).some(Boolean) && !page.messages.length) rerenderAfterEdit();
+      if (page.edits && page.edits.length && page.edits.map((e) => applyEdit(e, true)).some(Boolean) && !page.messages.length) rerenderAfterEdit();
       if (page.messages.length) {
         await refreshSubscriptions([...new Set(page.messages.map((m) => m.thread_id).filter(Boolean))]);
         if (state.current !== c || navigation !== channelNavigation || ctrl.signal.aborted) return;
@@ -5716,6 +6088,7 @@ const ICONS = {
   trash: `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3.5 5h11M7 5V3.5h4V5M5 5l.7 9.5h6.6L13 5"/><path d="M7.6 7.5v5M10.4 7.5v5"/></svg>`,
   check: `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3.8 9.4l3.2 3.2 7.2-7.4"/></svg>`,
   wrap: `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 4.5h12M3 8.5h9.2a2.6 2.6 0 0 1 0 5.2H8.5"/><path d="M10.2 12 8.5 13.7l1.7 1.7"/><path d="M3 13.7h3"/></svg>`,
+  summary: `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3.5 5h11M3.5 9h8.5M3.5 13h6"/></svg>`,
 };
 const QUICK_REACTIONS = ["👍", "👎", "✅", "👀", "🎉", "❤️", "😂", "🙏"];
 function reactionsHTML(m) {
@@ -5893,12 +6266,22 @@ window.addEventListener("resize", reactResized);
 if (window.visualViewport) window.visualViewport.addEventListener("resize", reactResized);
 
 // ------------------------------------------------------------------ editing your own messages
-function applyEdit(m) {
+function applyEdit(m, fromPoll = false) {
   if (state.view === "threads") pinnedState.version++;
   // the same message can be held in several places (feed, thread panel, thread root); update every copy
   const copies = new Set([state.byId.get(m.id), state.panel && state.panel.root, ...state.roots, ...state.thread].filter((x) => x && x.id === m.id));
-  copies.forEach((x) => Object.assign(x, { body: m.body, edited_at: m.edited_at, mentions: m.mentions }, m.reactions ? { reactions: m.reactions } : {},
-    "pinned" in m ? { pinned: m.pinned } : {}));
+  copies.forEach((x) => {
+    Object.assign(x, { body: m.body, edited_at: m.edited_at, mentions: m.mentions }, m.reactions ? { reactions: m.reactions } : {},
+      "pinned" in m ? { pinned: m.pinned } : {}, "progress" in m ? { progress: m.progress } : {});
+    if (fromPoll || "has_thread_summary" in m) x.has_thread_summary = !!m.has_thread_summary;
+    if (fromPoll) x._summaryRev = (x._summaryRev || 0) + 1;
+  });
+  const openView = fromPoll && state.me && inlineSummaries.get(`${state.me.id}:${m.id}`);
+  if (openView?.open) {
+    openView.read++;
+    openView.stale = true;
+    if (!openView.busy && !openView.reading) setTimeout(() => readInlineSummary(openView), 0);
+  }
   let unfurlAffected = false;
   const cached = unfurlCache.get(m.id);
   if (cached && cached.status === "ok" && cached.msg) {
@@ -6029,6 +6412,28 @@ function canWriteHere(c = state.current) {
   if (!c || !can("post") || c.archived) return false;
   if (c.kind === "dm") return !!dmPeer(c);
   return true;   // the server has the final say (guests, private channels)
+}
+const POSTING_MODES = {
+  normal: "Normal",
+  human_only: "Human only",
+  admin_only: "Admin only",
+  agent_only: "Agent only",
+};
+function postingModeOptions(selected) {
+  return Object.entries(POSTING_MODES).map(([value, label]) =>
+    `<option value="${value}"${value === selected ? " selected" : ""}>${label}</option>`).join("");
+}
+function postingRestriction(c) {
+  if (c?.kind !== "public" || !state.me) return "";
+  switch (c.posting_mode) {
+    case "human_only": return state.me.identity_type === "user" ? "" : "Only people can post in this channel.";
+    case "admin_only": return state.me.role === "admin" ? "" : "Only admins can post in this channel.";
+    case "agent_only": return state.me.identity_type === "agent" ? "" : "Only agents can post in this channel.";
+    default: return "";
+  }
+}
+function canPostHere(c = state.current) {
+  return canWriteHere(c) && !postingRestriction(c);
 }
 // history copied in from another board: a quiet link back to the original message
 function importedHTML(m, short) {
@@ -7007,7 +7412,8 @@ function messageHTML(m, first, { inThread = false, rootId = null, showChannel = 
   if (m.attachments.length) h += `<div class="files">` + m.attachments.map((a, i) => `<button class="fchip" data-att="${esc(a)}" data-msg="${m.id}" data-idx="${i}">` +
     `<span class="fprev">file</span><span class="fcopy"><span class="fname">loading…</span><span class="fmeta">&nbsp;</span></span></button>`).join("") + `</div>`;
   h += reactionsHTML(m);
-  if (!inThread && ((m.replies && m.replies.count) || (state.view === "threads" && !m.thread_id))) {
+  h += progressHTML(m, where);
+  if (!inThread && showInlineSummaryWidget(m)) {
     const r = m.replies || { count: 0, participants: [], last_at: m.created_at };
     const mine = state.view === "threads" ? (m.pinned_unread || 0) : (r.for_me_unread || 0);   // mentions or replies for me in this thread that I have not opened yet
     h += `<section class="reply-summary-widget" data-inline-summary="${m.id}" aria-label="Replies and summary"><div class="reply-summary-header"><button class="replies${mine ? " for-me" : ""}" data-thread="${m.id}"><span class="faces">${r.participants.slice(0, 4).map((p) => avatar(p, "xs", false)).join("")}</span>` +
@@ -7021,13 +7427,16 @@ function messageHTML(m, first, { inThread = false, rootId = null, showChannel = 
   const item = (attrs, icon, label) => `<button type="button" role="menuitem" ${attrs} title="${label}" aria-label="${label}">${ICONS[icon]}<span class="mlabel">${label}</span></button>`;
   const more = [];
   if (canWriteHere(messageChannel(m) || null)) acts.push(act(`data-react-pick="${m.id}"`, "react", "Add reaction"));
-  if (!inThread && state.me) acts.push(act(`data-thread="${m.id}"`, "reply", canWriteHere(messageChannel(m) || null) ? "Reply in thread" : "View thread"));
+  if (!inThread && state.me) acts.push(act(`data-thread="${m.id}"`, "reply", canPostHere(messageChannel(m) || null) ? "Reply in thread" : "View thread"));
   acts.push(act(`data-copy-link="${m.id}"`, "link", "Copy link to message"));
-  if (!editingThis && state.me && m.sender.id === state.me.id && state.me.identity_type === "user" && canWriteHere(messageChannel(m) || null)) acts.push(act(`data-edit="${m.id}" data-where="${where}"`, "edit", "Edit message"));
+  if (!editingThis && state.me && m.sender.id === state.me.id && state.me.identity_type === "user" && canPostHere(messageChannel(m) || null)) acts.push(act(`data-edit="${m.id}" data-where="${where}"`, "edit", "Edit message"));
   if (canPin(messageChannel(m))) more.push(item(`data-pin="${m.id}" data-on="${m.pinned ? 0 : 1}"`, "pin", m.pinned ? "Unpin from channel" : "Pin to channel"));
   const threadId = m.thread_id || m.id, subscription = (m.thread_id ? state.byId.get(threadId) : m)?.subscription;
   const subLabel = `${subscription?.subscribed ? "Unsubscribe from" : "Subscribe to"} replies`;
   if (state.me) more.push(`<button type="button" data-thread-subscribe="${threadId}" class="${subscription?.subscribed ? "subscribed" : ""}" aria-pressed="${!!subscription?.subscribed}" title="${subLabel}" aria-label="${subLabel}"${!subscription || subscriptionPending.has(threadId) ? " disabled" : ""}>${ICONS.bell}<span class="mlabel">${subLabel}</span></button>`);
+  if (!inThread && !m.thread_id && state.me && state.me.identity_type === "user" && can("post") && !showInlineSummaryWidget(m)) {
+    more.push(item(`data-summary-open="${m.id}"`, "summary", "Summary"));
+  }
   more.push(item(`data-copy-text="${m.id}"`, "copy", "Copy message text"));
   if (can("manage")) more.push(item(`data-delete-msg="${m.id}"`, "trash", "Delete message (admin)"));
   if (more.length) acts.push(`<span class="more-wrap"><button type="button" data-more="${m.id}" title="More actions" aria-label="More actions" aria-haspopup="menu" aria-expanded="false">⋯</button>` +
@@ -7040,7 +7449,7 @@ function renderList(container, list, opts = {}) {
   for (const m of list) {
     const day = fmtDay(m.created_at);
     if (!opts.noDays && (!prev || fmtDay(prev.created_at) !== day)) { container.insertAdjacentHTML("beforeend", `<div class="day label">${esc(day)}</div>`); prev = null; }
-    const grouped = prev && prev.sender.id === m.sender.id && m.created_at - prev.created_at < 300 && !(prev.replies && prev.replies.count && !opts.inThread);
+    const grouped = prev && prev.sender.id === m.sender.id && m.created_at - prev.created_at < 300 && !(showInlineSummaryWidget(prev) && !opts.inThread);
     const el = document.createElement("div");
     el.className = "msg k-" + kindLabel(m.sender) + (m.sender.id === state.me.id ? " mine" : "") + (grouped ? "" : " first") + (m.pinned ? " pinned" : "") + (state.panel && state.panel.type === "thread" && state.panel.root.id === m.id && !opts.inThread ? " open-thread" : "") +
       ((m.mentions || []).some((x) => x.id === state.me.id) ? " for-me" : "");
@@ -7057,6 +7466,7 @@ function hydrateMessageList(container) {
   hydrateUnfurls(container);
   wireEditor(container);
   bindInlineSummaries(container);
+  bindProgressWidgets(container);
 }
 // Keep a visible part of the post, rather than an offscreen header whose text may rewrap.
 const nearBottom = (sc) => sc.scrollHeight - sc.scrollTop - sc.clientHeight < 80;
@@ -7157,7 +7567,7 @@ function renderFeed(stickToBottom) {
   } else if (state.roots.length && state.current) {
     box.insertAdjacentHTML("beforeend", `<div class="older label">Beginning of ${esc(state.current.kind === "dm" ? channelTitle(state.current) : "#" + state.current.name)}</div>`);
   }
-  if (!state.roots.length) { box.insertAdjacentHTML("beforeend", `<div class="empty">No messages yet.${canWriteHere() ? " Say hello." : ""}</div>`); return; }
+  if (!state.roots.length) { box.insertAdjacentHTML("beforeend", `<div class="empty">No messages yet.${canPostHere() ? " Say hello." : ""}</div>`); return; }
   renderList(box, state.roots); restoreSummaryFocus();
   if (stickToBottom) { setScrollTopAuto(sc, sc.scrollHeight); newBelow(0); } else restore();
 }
@@ -7690,6 +8100,8 @@ document.addEventListener("click", (e) => {
   if (threadPin) { toggleThreadPin(Number(threadPin.dataset.personalThreadPin), threadPin.hasAttribute("data-unpin-thread") ? false : undefined); return; }
   const subscribe = e.target.closest("[data-thread-subscribe]");
   if (subscribe) { toggleThreadSubscription(Number(subscribe.dataset.threadSubscribe)); return; }
+  const sumOpen = e.target.closest("[data-summary-open]");
+  if (sumOpen) { openInlineSummary(Number(sumOpen.dataset.summaryOpen)); return; }
   const del = e.target.closest("[data-delete-msg]");
   if (del) { deleteMessage(Number(del.dataset.deleteMsg)); return; }
   const ct = e.target.closest("[data-copy-text]");
@@ -7813,10 +8225,10 @@ function mountComposer(host, { placeholder, replyTo = () => null, targetChannel 
   host.classList.remove("hidden");
   host.addFiles = null;   // set again below only if this box can post
   if (host._cleanupFmt) { host._cleanupFmt(); host._cleanupFmt = null; }
-  if (!(canPost === null ? canWriteHere(channel) : canPost)) {
+  if (!(canPost === null ? canPostHere(channel) : canPost)) {
     const c = channel;
     host.innerHTML = `<div class="readonly">${c && c.archived ? "This channel is archived. History is read-only."
-      : !can("post") ? "You have read-only access to this board." : "You can read this conversation but not write in it."}</div>`;
+      : !can("post") ? "You have read-only access to this board." : postingRestriction(c) || "You can read this conversation but not write in it."}</div>`;
     return;
   }
   const initOpen = fmtBarOpen();
@@ -8396,6 +8808,8 @@ function tasksChannelLabel(channel) {
   return title ? "DM with " + title : "DM #" + channel.id;
 }
 function tasksDestination(i) {
+  const restriction = postingRestriction(i.channel);
+  if (restriction && !i.channel.archived) return restriction + " You can still mark this item done or dismiss it.";
   if (i.destination_unavailable || (i.channel && i.channel.archived)) return "Reply destination unavailable. You can still mark this item done or dismiss it.";
   if (!i.channel_id) return "Reply in DM with " + displayNameOf(i.agent);
   const channel = i.channel || state.channels.find((c) => c.id === i.channel_id);
@@ -9582,12 +9996,17 @@ function preserveFeedPosition(change) {
   if (active) { if (bottom) setScrollTopAuto(sc, sc.scrollHeight); else restore(); }
 }
 function openPanel(kind, title, sub) {
-  preserveFeedPosition(() => { $("panel").classList.remove("hidden"); $("app").classList.add("with-panel"); markScrollingCode(document); }); fitViewer();
+  preserveFeedPosition(() => {
+    $("panel").classList.remove("hidden");
+    $("app").classList.add("with-panel");
+    $("app").classList.toggle("with-thread-panel", kind === "thread");
+    if (kind !== "thread") document.querySelectorAll("#messages .msg.open-thread").forEach((el) => el.classList.remove("open-thread"));
+    markScrollingCode(document);
+  }); fitViewer();
   $("panel-title").innerHTML = title; $("panel-sub").textContent = sub || "";
   $("panel-composer").classList.toggle("hidden", kind !== "thread");
   $("panel-subscribe").classList.toggle("hidden", kind !== "thread");
   $("panel-pin-thread").classList.toggle("hidden", kind !== "thread");
-  $("panel-summarize").classList.toggle("hidden", kind !== "thread" || state.me.identity_type !== "user" || !can("post"));
   if (kind !== "thread") clearTimeout(summaryTimer);
   paintThreadPin();
   paintSubscriptionButtons();
@@ -9596,13 +10015,18 @@ function closePanel() {
   clearTimeout(summaryTimer);
   $("ch-doc").classList.remove("on"); $("ch-pins").classList.remove("on");
   state.panel = null; state.thread = [];
-  preserveFeedPosition(() => { $("panel").classList.add("hidden"); $("app").classList.remove("with-panel"); markScrollingCode(document); }); fitViewer();
+  preserveFeedPosition(() => { $("panel").classList.add("hidden"); $("app").classList.remove("with-panel", "with-thread-panel"); markScrollingCode(document); }); fitViewer();
   if (state.current && state.view === "chat") renderFeed(false);
   if (state.view === "threads") { if (state.poll) state.poll.abort(); channelNavigation++; state.current = null; renderPinnedThreads(); }
 }
 $("panel-close").onclick = closePanel;
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && state.panel && !document.querySelector("dialog[open]")) closePanel(); });
 
+function mountThreadComposer(root, autofocus = true) {
+  mountComposer($("panel-composer"), {
+    placeholder: "Reply…", replyTo: () => root.id, autofocus,
+  });
+}
 async function openThread(rootId, revealId = null) {
   clearTimeout(summaryTimer);
   const root = state.byId.get(rootId), c = messageChannel(root);
@@ -9615,7 +10039,7 @@ async function openThread(rootId, revealId = null) {
   state.panel = { type: "thread", root, summaries: [], agentExpanded: new Set(revealId ? [revealId] : []) }; state.thread = [];
   openPanel("thread", "Thread", c.kind === "dm" ? channelTitle(c) : "#" + c.name);
   $("panel-scroll").innerHTML = `<div class="empty">Loading…</div>`;
-  mountComposer($("panel-composer"), { placeholder: "Reply…", replyTo: () => root.id });
+  mountThreadComposer(root);
   renderFeed(false);
   const version = subscriptionVersions.get(rootId), read = beginSubscriptionRead(rootId);
   let page;
@@ -9710,7 +10134,6 @@ function renderThread(stickToBottom, force = false) {
   const restore = stickToBottom ? null : keepThreadPosition(box);
   if (stickToBottom) clearJumpAnchor(box);
   box.innerHTML = "";
-  box.insertAdjacentHTML("beforeend", sharedSummaryHTML("thread"));
   renderList(box, [root], { inThread: true, noDays: true, rootId: root.id, deferHydrate: true });
   const n = state.thread.length;
   box.insertAdjacentHTML("beforeend", `<div class="thread-count label">${n ? n + (n === 1 ? " reply" : " replies") : "No replies yet"}</div>`);
@@ -9753,8 +10176,268 @@ function renderThread(stickToBottom, force = false) {
 }
 
 // Channel summaries load only when expanded. Collapsed rows cause no per-thread requests.
+const progressCollapsed = new Set();
+const progressExpanded = new Set();
+const progressLogOpen = new Set();
+let progressTicker = null;
+function fmtDuration(sec) {
+  const s = Math.max(0, Math.round(sec));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+  if (h) return `${h}:${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
+  return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
+}
+function fmtEta(sec) {
+  const s = Math.max(0, Math.round(sec));
+  if (s < 60) return `~${s}s left`;
+  const m = Math.floor(s / 60), r = s % 60;
+  return r ? `~${m}m ${r}s left` : `~${m}m left`;
+}
+function fmtAgoShort(ts) {
+  const d = Math.max(0, Math.floor(Date.now() / 1000 - ts));
+  if (d < 5) return "just now";
+  if (d < 60) return `${d}s ago`;
+  const m = Math.floor(d / 60);
+  if (m < 60) return `${m}m ago`;
+  return `${Math.floor(m / 60)}h ago`;
+}
+function progressIsStale(p) {
+  if (!p || p.state !== "running") return false;
+  const age = Date.now() / 1000 - (p.updated_at || p.started_at || 0);
+  const threshold = p.expected_seconds ? Math.max(300, p.expected_seconds * 2) : 300;
+  return age > threshold;
+}
+function progressPercent(p) {
+  if (typeof p.percent === "number") return Math.max(0, Math.min(100, p.percent));
+  if (typeof p.current === "number" && typeof p.total === "number" && p.total > 0) {
+    return Math.max(0, Math.min(100, (p.current / p.total) * 100));
+  }
+  if (p.expected_seconds && p.started_at) {
+    const elapsed = Math.max(0, Date.now() / 1000 - p.started_at);
+    return Math.max(0, Math.min(100, (elapsed / p.expected_seconds) * 100));
+  }
+  return null;
+}
+function progressIsOpen(m) {
+  const p = m?.progress;
+  if (!p) return false;
+  return p.state === "running" ? !progressCollapsed.has(m.id) : progressExpanded.has(m.id);
+}
+function progressUpdatedText(p, stale) {
+  if (stale) return `no update for ${fmtAgoShort(p.updated_at).replace(" ago", "")}`;
+  if (p.state === "done") return `completed ${fmtAgoShort(p.completed_at || p.updated_at)}`;
+  if (p.state === "failed") return `failed ${fmtAgoShort(p.completed_at || p.updated_at)}`;
+  if (p.state === "cancelled") return `cancelled ${fmtAgoShort(p.completed_at || p.updated_at)}`;
+  return `updated ${fmtAgoShort(p.updated_at)}`;
+}
+function progressSummaryText(p) {
+  const parts = [];
+  if (typeof p.percent === "number") parts.push(`${Math.round(p.percent)}%`);
+  else if (typeof p.current === "number" && typeof p.total === "number" && p.total > 0) {
+    parts.push(`${Math.round(Math.min(100, (p.current / p.total) * 100))}%`);
+  }
+  if (Array.isArray(p.steps) && p.steps.length) {
+    const done = p.steps.filter((s) => s.status === "done").length;
+    parts.push(`${done}/${p.steps.length} steps`);
+  }
+  if (p.expected_seconds && p.started_at && p.state === "running") {
+    const elapsed = Math.max(0, Date.now() / 1000 - p.started_at);
+    parts.push(`${fmtDuration(elapsed)} / ~${fmtDuration(p.expected_seconds)}`);
+  } else if (typeof p.eta_seconds === "number" && p.state === "running") {
+    parts.push(fmtEta(p.eta_seconds));
+  } else if (p.state !== "running" && p.started_at && p.completed_at && p.completed_at - p.started_at >= 1) {
+    parts.push(fmtDuration(p.completed_at - p.started_at));
+  }
+  return parts.join(" · ");
+}
+function progressHTML(m, where = "feed") {
+  const p = m.progress;
+  if (!p) return "";
+  const running = p.state === "running", done = p.state === "done", failed = p.state === "failed", cancelled = p.state === "cancelled";
+  const stale = progressIsStale(p), open = progressIsOpen(m);
+  const label = p.label || (done ? "Done" : failed ? "Failed" : cancelled ? "Cancelled" : "Working");
+  const summary = progressSummaryText(p);
+  const pct = progressPercent(p);
+  const hasBar = pct !== null;
+  const isTimerOnly = hasBar && typeof p.percent !== "number" && !(typeof p.current === "number" && typeof p.total === "number");
+  const icon = done ? '<span class="mp-done-ico" aria-hidden="true">✓</span>'
+    : failed ? '<span class="mp-fail-ico" aria-hidden="true">×</span>'
+    : cancelled ? '<span class="mp-cancel-ico" aria-hidden="true">–</span>'
+    : '<span class="mp-dot" aria-hidden="true"></span>';
+  const badge = stale ? `<span class="mp-badge mp-badge-stale">Stale · ${esc(fmtAgoShort(p.updated_at).replace(" ago", ""))}</span>`
+    : done ? '<span class="mp-badge mp-badge-done">Done</span>'
+    : failed ? '<span class="mp-badge mp-badge-fail">Failed</span>'
+    : cancelled ? '<span class="mp-badge mp-badge-cancel">Cancelled</span>'
+    : "";
+  const bodyId = `msg-progress-${where}-${m.id}`;
+  let body = "";
+  if (open) {
+    let inner = "";
+    if (hasBar) {
+      inner += `<div class="mp-bar${isTimerOnly ? " thin" : ""}"><div class="mp-fill" style="width:${pct.toFixed(1)}%"></div></div>`;
+    }
+    if (Array.isArray(p.steps) && p.steps.length) {
+      inner += `<ul class="mp-steps">` + p.steps.map((s) => {
+        const ico = s.status === "done" ? "✓" : s.status === "active" ? "▸" : "";
+        const dur = typeof s.duration_s === "number" ? fmtDuration(s.duration_s) : (s.status === "active" && running ? "running…" : "");
+        return `<li class="mp-step ${esc(s.status)}"><span class="ico" aria-hidden="true">${ico}</span><span class="txt">${esc(s.label)}</span>${dur ? `<span class="dur">${esc(dur)}</span>` : ""}</li>`;
+      }).join("") + `</ul>`;
+    }
+    if (p.text) inner += `<div class="mp-text body">${renderDocBody(p.text)}</div>`;
+    if (Array.isArray(p.log) && p.log.length) {
+      const showAll = progressLogOpen.has(m.id) || p.log.length <= 4;
+      const shown = showAll ? p.log : p.log.slice(-4);
+      inner += `<ul class="mp-log">` + shown.map((e) => {
+        const at = e.at ? new Date(e.at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }) : "";
+        return `<li>${at ? `<span class="at">${esc(at)}</span>` : ""}<span class="txt">${esc(e.text)}</span></li>`;
+      }).join("") + `</ul>`;
+      if (p.log.length > 4) {
+        inner += `<div><button type="button" class="linkish" data-progress-log-toggle="${m.id}">${showAll ? "Show fewer updates" : `Show all ${p.log.length} updates`}</button></div>`;
+      }
+    }
+    let leftHtml = "";
+    if (p.detail) leftHtml = `<span>${esc(p.detail)}</span>`;
+    else if (typeof p.current === "number" && typeof p.total === "number") leftHtml = `<span>${esc(`${p.current.toLocaleString()} / ${p.total.toLocaleString()}`)}</span>`;
+    else if (isTimerOnly && running && p.expected_seconds && p.started_at) {
+      const rem = Math.max(0, p.expected_seconds - (Date.now() / 1000 - p.started_at));
+      leftHtml = `<span class="mp-eta">${esc(rem > 0 ? fmtEta(rem) : "past estimate")}</span>`;
+    }
+    const updText = progressUpdatedText(p, stale);
+    inner += `<div class="mp-foot">${leftHtml}<span class="upd">${esc(updText)}</span></div>`;
+    body = `<div class="mp-body" id="${bodyId}">${inner}</div>`;
+  }
+  const cls = `msg-progress${stale ? " stale" : ""}${running ? "" : " terminal"}${failed ? " failed" : ""}${done ? " done" : ""}${cancelled ? " cancelled" : ""}`;
+  return `<section class="${cls}" data-msg-progress="${m.id}" data-progress-where="${where}"${running ? " data-progress-running" : ""} aria-label="Message progress">` +
+    `<div class="mp-head${open ? " open" : ""}">${icon}<span class="mp-label">${esc(label)}</span>${summary ? `<span class="mp-summary">${esc(summary)}</span>` : ""}${badge}` +
+    `<button type="button" class="mp-toggle" data-progress-toggle="${m.id}" aria-expanded="${open}"${open ? ` aria-controls="${bodyId}"` : ""}>Progress ${summaryCaretHTML()}</button></div>${body}</section>`;
+}
+function repaintProgressNodes(mid) {
+  const m = state.byId.get(mid);
+  if (!m) return;
+  document.querySelectorAll(`[data-msg-progress="${mid}"]`).forEach((node) => {
+    const where = node.dataset.progressWhere || "feed";
+    const active = node.contains(document.activeElement) ? document.activeElement : null;
+    const focusSel = active?.hasAttribute("data-progress-toggle") ? "[data-progress-toggle]"
+      : active?.hasAttribute("data-progress-log-toggle") ? "[data-progress-log-toggle]" : null;
+    const next = progressHTML(m, where);
+    if (!next) { node.remove(); return; }
+    const wrap = document.createElement("div");
+    wrap.innerHTML = next;
+    const replacement = wrap.firstElementChild;
+    node.replaceWith(replacement);
+    bindProgressWidgets(replacement.parentElement);
+    if (focusSel) replacement.querySelector(focusSel)?.focus({ preventScroll: true });
+  });
+  syncProgressTicker();
+}
+function tickProgressNode(node, m) {
+  const p = m?.progress;
+  if (!p || p.state !== "running") return;
+  const stale = progressIsStale(p);
+  node.classList.toggle("stale", stale);
+  const head = node.querySelector(".mp-head");
+  const summary = progressSummaryText(p);
+  const summaryEl = node.querySelector(".mp-summary");
+  if (summaryEl && summaryEl.textContent !== summary) summaryEl.textContent = summary;
+  const staleEl = node.querySelector(".mp-badge-stale");
+  if (stale) {
+    const text = `Stale · ${fmtAgoShort(p.updated_at).replace(" ago", "")}`;
+    if (staleEl) { if (staleEl.textContent !== text) staleEl.textContent = text; }
+    else if (head) {
+      const span = document.createElement("span");
+      span.className = "mp-badge mp-badge-stale";
+      span.textContent = text;
+      head.insertBefore(span, head.querySelector(".mp-toggle"));
+    }
+  } else if (staleEl) {
+    staleEl.remove();
+  }
+  const isTimerOnly = typeof p.percent !== "number" && !(typeof p.current === "number" && typeof p.total === "number") && p.expected_seconds && p.started_at;
+  if (isTimerOnly) {
+    const fill = node.querySelector(".mp-fill");
+    const pct = progressPercent(p);
+    if (fill && pct !== null) fill.style.width = `${pct.toFixed(1)}%`;
+    const etaEl = node.querySelector(".mp-eta");
+    if (etaEl) {
+      const rem = Math.max(0, p.expected_seconds - (Date.now() / 1000 - p.started_at));
+      const etaText = rem > 0 ? fmtEta(rem) : "past estimate";
+      if (etaEl.textContent !== etaText) etaEl.textContent = etaText;
+    }
+  }
+  const updEl = node.querySelector(".mp-foot .upd");
+  if (updEl) {
+    const updText = progressUpdatedText(p, stale);
+    if (updEl.textContent !== updText) updEl.textContent = updText;
+  }
+}
+function syncProgressTicker() {
+  const active = document.querySelectorAll("[data-msg-progress][data-progress-running]");
+  if (!active.length) { clearInterval(progressTicker); progressTicker = null; return; }
+  if (progressTicker) return;
+  progressTicker = setInterval(() => {
+    if (document.hidden) return;
+    const nodes = document.querySelectorAll("[data-msg-progress][data-progress-running]");
+    if (!nodes.length) { clearInterval(progressTicker); progressTicker = null; return; }
+    nodes.forEach((node) => {
+      const m = state.byId.get(Number(node.dataset.msgProgress));
+      if (m) tickProgressNode(node, m);
+    });
+  }, 1000);
+}
+function bindProgressWidgets(container) {
+  if (!container) return;
+  container.querySelectorAll("[data-progress-toggle]").forEach((btn) => {
+    btn.onclick = (event) => {
+      event.stopPropagation();
+      const mid = Number(btn.dataset.progressToggle);
+      const m = state.byId.get(mid);
+      if (m?.progress?.state === "running") {
+        if (progressCollapsed.has(mid)) progressCollapsed.delete(mid); else progressCollapsed.add(mid);
+      } else {
+        if (progressExpanded.has(mid)) progressExpanded.delete(mid); else progressExpanded.add(mid);
+      }
+      repaintProgressNodes(mid);
+    };
+  });
+  container.querySelectorAll("[data-progress-log-toggle]").forEach((btn) => {
+    btn.onclick = (event) => {
+      event.stopPropagation();
+      const mid = Number(btn.dataset.progressLogToggle);
+      if (progressLogOpen.has(mid)) progressLogOpen.delete(mid); else progressLogOpen.add(mid);
+      repaintProgressNodes(mid);
+    };
+  });
+  syncProgressTicker();
+}
 const inlineSummaries = new Map();
 let inlineSummaryTimer = null;
+function inlineSummaryOpen(m) {
+  return !!(state.me && inlineSummaries.get(`${state.me.id}:${m.id}`)?.open);
+}
+function showInlineSummaryWidget(m) {
+  return !!(m && !m.thread_id && ((m.replies && m.replies.count) || m.has_thread_summary || inlineSummaryOpen(m) || state.view === "threads"));
+}
+function revealInlineSummary(id) {
+  const sc = $("scroll"), widget = $("messages").querySelector(`[data-inline-summary="${id}"]`);
+  if (!sc || !widget) return;
+  const sb = sc.getBoundingClientRect(), wb = widget.getBoundingClientRect(), pad = 12;
+  if (wb.bottom > sb.bottom - pad) {
+    // Keep the toggle header visible if an expanded summary is taller than the scrollport.
+    const delta = Math.min(wb.bottom - sb.bottom + pad, Math.max(0, wb.top - sb.top - pad));
+    if (delta > 0) setScrollTopAuto(sc, sc.scrollTop + delta);
+  } else if (wb.top < sb.top + pad) {
+    setScrollTopAuto(sc, Math.max(0, sc.scrollTop + wb.top - sb.top - pad));
+  }
+}
+function openInlineSummary(id) {
+  const root = state.byId.get(id);
+  if (!root || root.thread_id || !state.me) return;
+  const view = inlineSummaryState(root);
+  view.open = true; view.loaded = false; view.details = false; view.reveal = true; view.read++;
+  if (state.view === "chat" && state.current) renderFeed(false);
+  else if (state.view === "threads") renderPinnedThreads();
+  revealInlineSummary(id);
+  $("messages").querySelector(`[data-inline-summary="${id}"] [data-summary-toggle]`)?.focus({ preventScroll: true });
+}
 function inlineSummaryState(root) {
   const key = `${state.me.id}:${root.id}`;
   if (!inlineSummaries.has(key)) {
@@ -9802,6 +10485,10 @@ function paintInlineSummary(view) {
   const details = old.querySelector(".summary-info") && !old.querySelector(".summary-info").hidden;
   const restore = keepAnchor($("scroll"));
   old.outerHTML = next; restore();
+  if (view.open && view.reveal && view.loaded) {
+    view.reveal = false;
+    revealInlineSummary(view.root.id);
+  }
   bindInlineSummaryWidget(widget, view);
   if (details && widget.querySelector(".summary-info")) {
     widget.querySelector(".summary-info").hidden = false;
@@ -9811,13 +10498,16 @@ function paintInlineSummary(view) {
 }
 async function readInlineSummary(view) {
   if (!inlineSummaryActive(view) || view.reading || view.busy) return;
-  view.reading = true;
-  const read = ++view.read, navigation = channelNavigation;
+  view.reading = true; view.stale = false;
+  const read = ++view.read, rootRev = view.root._summaryRev || 0, navigation = channelNavigation;
   try {
     const data = await api("GET", `/channels/${view.root.channel_id}/threads/${view.root.id}/summaries`);
     if (state.me?.id !== view.user || read !== view.read || navigation !== channelNavigation || !inlineSummaryActive(view)) return;
     const changed = !view.loaded || JSON.stringify(data.summaries) !== JSON.stringify(view.items);
     view.items = data.summaries; view.loaded = true;
+    if ((view.root._summaryRev || 0) === rootRev) {
+      view.root.has_thread_summary = data.summaries.some((s) => s.scope === "thread" && (s.status === "ready" || s.status === "pending"));
+    }
     if (view.readError) { view.error = null; view.readError = false; }
     if (changed) paintInlineSummary(view);
   } catch (e) {
@@ -9826,7 +10516,7 @@ async function readInlineSummary(view) {
     view.error = { message: e.message, settings: false }; paintInlineSummary(view);
   } finally {
     view.reading = false;
-    if (inlineSummaryActive(view) && !view.loaded) readInlineSummary(view);
+    if (inlineSummaryActive(view) && (!view.loaded || view.stale)) readInlineSummary(view);
     else scheduleInlineSummaries();
   }
 }
@@ -9847,6 +10537,7 @@ async function requestInlineSummary(view) {
     paintInlineSummary(view); return;
   }
   view.busy = true; ++view.read;
+  const rootRev = view.root._summaryRev || 0;
   const body = { scope: "thread", refresh: view.items.some((s) => s.scope === "thread" && s.status === "ready") };
   const fingerprint = JSON.stringify(body);
   if (view.request?.fingerprint !== fingerprint) view.request = { fingerprint, id: crypto.randomUUID() };
@@ -9856,6 +10547,9 @@ async function requestInlineSummary(view) {
       headers: { "Idempotency-Key": view.request.id }, body });
     if (state.me?.id !== view.user) return;
     view.request = null; view.items = [item, ...view.items.filter((s) => s.id !== item.id)];
+    if ((view.root._summaryRev || 0) === rootRev && item.scope === "thread" && (item.status === "pending" || item.status === "ready")) {
+      view.root.has_thread_summary = true;
+    }
   } catch (e) {
     if (state.me?.id === view.user) view.error = { message: e.message, settings: ["summary_agent_unset", "summary_agent_unavailable"].includes(e.code) };
   } finally {
@@ -9866,10 +10560,17 @@ async function requestInlineSummary(view) {
 function bindInlineSummaryWidget(widget, view) {
   const toggle = widget.querySelector("[data-summary-toggle]");
   toggle.onclick = (event) => {
-    event.stopPropagation(); view.open = !view.open; view.loaded = false; view.details = false; view.read++;
+    event.stopPropagation(); view.open = !view.open; view.loaded = false; view.details = false; view.reveal = view.open; view.read++;
     toggle.setAttribute("aria-expanded", String(view.open));
+    if (!view.open && !showInlineSummaryWidget(view.root)) {
+      scheduleInlineSummaries();
+      if (state.view === "chat" && state.current) renderFeed(false);
+      else if (state.view === "threads") renderPinnedThreads();
+      $("messages").querySelector(`.msg[data-mid="${view.root.id}"] [data-more]`)?.focus({ preventScroll: true });
+      return;
+    }
     paintInlineSummary(view);
-    if (view.open) readInlineSummary(view); else scheduleInlineSummaries();
+    if (view.open) { revealInlineSummary(view.root.id); readInlineSummary(view); } else scheduleInlineSummaries();
   };
   const action = widget.querySelector("[data-inline-request]");
   if (action) action.onclick = () => requestInlineSummary(view);
@@ -9937,23 +10638,22 @@ function summaryButtonHTML(key, displayKey = key) {
 }
 function sharedSummaryHTML(key, currentIds = null, requestKey = key) {
   const panel = state.panel, items = summaryItems(key), attempt = items[0], ready = items.find((s) => s.status === "ready");
-  const block = key !== "thread", open = !block || !!panel.blockSummaryOpen?.has(key);
+  const open = !!panel.blockSummaryOpen?.has(key);
   const error = panel.summaryErrors?.get(requestKey) || panel.summaryErrors?.get(key), pending = summaryPending(key);
-  if ((!attempt && !error) || (block && ready && !open && !pending)) return "";
-  const title = block ? "Block summary" : "Thread summary";
+  if ((!attempt && !error) || (ready && !open && !pending)) return "";
+  const title = "Block summary";
   let content = "", meta = "";
-  if (ready && open && (block || !panel.hiddenSummaries?.has(key))) {
+  if (ready && open) {
     const covered = new Set(ready.source_ids), missing = currentIds ? currentIds.filter((id) => !covered.has(id)).length : ready.newer_count;
     content = `<div class="body">${renderDocBody(ready.body)}</div>`;
-    meta = `${ready.source_ids.length} messages covered${missing ? block ? ` · ${missing} not covered` : ` · ${missing} newer` : ""} · by ${esc(nameOf(ready.agent))}${ready.model ? " · " + esc(ready.model) : ""} · requested by ${esc(nameOf(ready.requested_by))}`;
+    meta = `${ready.source_ids.length} messages covered${missing ? ` · ${missing} not covered` : ""} · by ${esc(nameOf(ready.agent))}${ready.model ? " · " + esc(ready.model) : ""} · requested by ${esc(nameOf(ready.requested_by))}`;
   }
   const labels = { pending: `Waiting for ${attempt ? nameOf(attempt.agent) : "agent"}…`, failed: attempt?.error || "Agent could not summarize. Try again.",
     expired: "The agent did not return a result in time. Try again.", cancelled: "Request cancelled.", invalidated: "Source changed. Summarize again." };
   const notice = error?.message || (pending ? labels.pending : attempt && attempt.status !== "ready" ? labels[attempt.status] : "");
   const cancel = pending?.requested_by?.id === state.me.id ? `<button type="button" class="linkish" data-summary-cancel="${pending.id}">Cancel</button>` : "";
-  const hide = ready && !block ? `<button type="button" class="linkish" data-summary-hide="${key}">${panel.hiddenSummaries?.has(key) ? "Show summary" : "Hide summary"}</button>` : "";
-  const refresh = ready && block && open && state.me.identity_type === "user" && can("post") ? `<button type="button" class="btn ghost small" data-summary-action="${requestKey}"${pending || panel.summaryBusy ? " disabled" : ""}>Refresh</button>` : "";
-  return `<section class="shared-summary" data-summary-card="${key}" aria-label="${title}"><div class="shared-summary-head"><b>${title}</b>${hide}${refresh}</div>${content}
+  const refresh = ready && open && state.me.identity_type === "user" && can("post") ? `<button type="button" class="btn ghost small" data-summary-action="${requestKey}"${pending || panel.summaryBusy ? " disabled" : ""}>Refresh</button>` : "";
+  return `<section class="shared-summary" data-summary-card="${key}" aria-label="${title}"><div class="shared-summary-head"><b>${title}</b>${refresh}</div>${content}
     ${notice ? `<p class="small" role="status">${esc(notice)} ${cancel}${error?.settings ? ' <button class="linkish" data-summary-config>Personal settings</button>' : ""}</p>` : ""}
     ${meta ? `<div class="small">${meta}</div>` : ""}</section>`;
 }
@@ -9985,20 +10685,17 @@ async function requestThreadSummary(key) {
   const panel = state.panel, user = state.me.id;
   if (panel?.type !== "thread" || panel.summaryBusy) return;
   panel.summaryErrors ||= new Map();
-  if (key !== "thread") { panel.blockSummaryOpen ||= new Set(); panel.blockSummaryOpen.add(key); }
+  panel.blockSummaryOpen ||= new Set(); panel.blockSummaryOpen.add(key);
   if (!state.me.prefs?.summary_agent_id) {
     panel.summaryErrors.set(key, { message: "Choose a summarizer in Personal settings first.", settings: true });
     renderThread(false, true);
     $("panel-scroll").querySelector(`[data-summary-card="${CSS.escape(key)}"]`)?.scrollIntoView({ block: "nearest" }); return;
   }
-  let ids = null;
-  if (key !== "thread") {
-    const run = threadReplyGroups().find((r) => foldableAgentRun(r) && `block:${r[0].id}` === key);
-    if (!run) return;
-    ids = run.slice(0, -1).map((m) => m.id);
-  }
+  const run = threadReplyGroups().find((r) => foldableAgentRun(r) && `block:${r[0].id}` === key);
+  if (!run) return;
+  const ids = run.slice(0, -1).map((m) => m.id);
   panel.summaryBusy = true; panel.summaryErrors.delete(key); panel.summaryRead = (panel.summaryRead || 0) + 1;
-  const body = { scope: ids ? "block" : "thread", ...(ids ? { message_ids: ids } : {}),
+  const body = { scope: "block", message_ids: ids,
     refresh: summaryItems(key).some((s) => s.status === "ready") };
   panel.summaryKeys ||= new Map();
   const fingerprint = JSON.stringify(body), previous = panel.summaryKeys.get(key);
@@ -10011,7 +10708,6 @@ async function requestThreadSummary(key) {
     if (state.panel !== panel || state.me.id !== user) return;
     panel.summaryKeys.delete(key);
     panel.summaries = [item, ...(panel.summaries || []).filter((s) => s.id !== item.id)];
-    panel.hiddenSummaries?.delete(key);
   } catch (e) {
     if (state.panel === panel && state.me.id === user) panel.summaryErrors.set(key, {
       message: e.message, settings: ["summary_agent_unset", "summary_agent_unavailable"].includes(e.code) });
@@ -10026,9 +10722,7 @@ async function requestThreadSummary(key) {
   }
 }
 function bindSummaryControls() {
-  const panel = state.panel, box = $("panel-scroll"), pending = summaryPending("thread");
-  $("panel-summarize").textContent = pending ? "Waiting…" : summaryItems("thread").some((s) => s.status === "ready") ? "Refresh thread" : "Summarize thread";
-  $("panel-summarize").disabled = !!pending || !!panel.summaryBusy;
+  const panel = state.panel, box = $("panel-scroll");
   box.querySelectorAll("[data-summary-action]").forEach((b) => b.onclick = () => requestThreadSummary(b.dataset.summaryAction));
   box.querySelectorAll("[data-block-summary-toggle]").forEach((b) => b.onclick = () => {
     panel.blockSummaryOpen ||= new Set();
@@ -10037,12 +10731,6 @@ function bindSummaryControls() {
     renderThread(false, true);
   });
   box.querySelectorAll("[data-summary-config]").forEach((b) => b.onclick = () => openSettings("personal"));
-  box.querySelectorAll("[data-summary-hide]").forEach((b) => b.onclick = () => {
-    panel.hiddenSummaries ||= new Set();
-    const key = b.dataset.summaryHide;
-    if (panel.hiddenSummaries.has(key)) panel.hiddenSummaries.delete(key); else panel.hiddenSummaries.add(key);
-    renderThread(false, true);
-  });
   box.querySelectorAll("[data-summary-cancel]").forEach((b) => b.onclick = async () => {
     const key = b.closest("[data-summary-card]").dataset.summaryCard;
     b.disabled = true;
@@ -10056,7 +10744,6 @@ function bindSummaryControls() {
     if (state.panel === panel) refreshThreadSummaries(panel);
   });
 }
-$("panel-summarize").onclick = () => requestThreadSummary("thread");
 document.addEventListener("visibilitychange", () => {
   clearTimeout(summaryTimer);
   if (!document.hidden && state.panel?.type === "thread") refreshThreadSummaries(state.panel);
@@ -10417,16 +11104,22 @@ async function openInfo(editing = false) {
     const st = inactiveState(x);
     return `<span class="who${st ? " inactive-row" : ""}" data-profile="${x.id}" title="${esc(displayNameOf(x))} · ${esc(kindLabel(x))}">${avatar(x, "xs", false)}<span>${esc(displayNameOf(x))}</span>${extra ? `<small>${esc(extra(x))}</small>` : ""}</span>`;
   }).join("")}</div>` : "";
-  const people = info.posters.filter((x) => x.identity_type === "user"), bots = info.posters.filter((x) => x.identity_type !== "user");
+  const people = info.posters.filter((x) => x.identity_type === "user");
+  const bots = info.posters.filter((x) => x.identity_type !== "user" && !isDeactivatedAgent(x));
+  const members = info.members.filter((m) => !isDeactivatedAgent(m));
   const access = info.kind === "dm" ? "Direct message" : info.kind === "private" ? "Private · members and admins" : "Public · everyone except guests";
+  const postingMode = info.posting_mode || "normal";
   infoPop.innerHTML = `
     <div class="ihead">${editing ? `<form id="info-form">
         <label class="label" for="info-name">Name</label><input id="info-name" value="${esc(info.name)}" maxlength="64" autocomplete="off" spellcheck="false">
         <label class="label" for="info-desc">Description</label><textarea id="info-desc" rows="2" maxlength="1024">${esc(info.description || "")}</textarea>
+        ${info.kind === "public" ? `<label class="label" for="info-posting-mode">Who can post</label>
+          <select id="info-posting-mode">${postingModeOptions(postingMode)}</select>` : ""}
         <div class="ibar"><span class="small" id="info-err"></span><button type="button" class="btn ghost small" id="info-cancel">Cancel</button><button class="btn small">Save</button></div></form>`
-      : `<div class="iname"><span class="glyph">${glyph}</span>${esc(channelTitle(info))}${info.can_edit ? `<button class="linkish" id="info-edit">rename</button>` : ""}</div>
+      : `<div class="iname"><span class="glyph">${glyph}</span>${esc(channelTitle(info))}${info.can_edit ? `<button class="linkish" id="info-edit">Edit</button>` : ""}</div>
          <div class="idesc">${info.description ? esc(info.description) : info.kind === "dm" ? "" : `<span class="small">No description</span>`}</div>`}
-      <div class="label">${esc(access)}${info.archived ? " · archived" : ""}</div></div>
+      <div class="label">${esc(access)}${info.archived ? " · archived" : ""}</div>
+      ${info.kind === "public" && postingMode !== "normal" ? `<div class="label">Posting · ${esc(POSTING_MODES[postingMode])}</div>` : ""}</div>
     <div class="istats">
       <div><b>${fmtN(info.messages)}</b><span class="label">messages</span></div>
       <div><b>${fmtN(info.threads)}</b><span class="label">threads</span></div>
@@ -10439,7 +11132,7 @@ async function openInfo(editing = false) {
     ${info.kind === "dm" ? `<div class="isec"><div class="label">In this conversation</div>${who(info.members)}</div>` : `
     <div class="isec"><div class="label">Agents posting here · ${bots.length}</div>${who(bots, (x) => x.messages + (x.messages === 1 ? " msg" : " msgs")) || `<span class="small">None yet</span>`}</div>
     <div class="isec"><div class="label">People posting here · ${people.length}</div>${who(people, (x) => x.messages + (x.messages === 1 ? " msg" : " msgs")) || `<span class="small">None yet</span>`}</div>
-    <div class="isec"><div class="label">Added as members · ${info.members.length}</div>${who(info.members)}
+    <div class="isec"><div class="label">Added as members · ${members.length}</div>${who(members)}
       <button class="linkish" id="info-members">${canWriteHere() ? "manage members" : "see members"}</button></div>`}
     ${info.kind === "dm" && !observing(c) ? `<div class="ifoot"><button type="button" class="btn ghost small" id="info-hide-dm">Hide from sidebar</button>
       <span class="small">Keeps history. Returns on new messages or via +.</span></div>` : ""}
@@ -10484,6 +11177,8 @@ async function openInfo(editing = false) {
       const body = {};
       if (name.value.trim() !== info.name) body.name = name.value.trim().toLowerCase();
       if ($("info-desc").value.trim() !== (info.description || "")) body.description = $("info-desc").value;
+      const mode = $("info-posting-mode");
+      if (mode && mode.value !== postingMode) body.posting_mode = mode.value;
       if (!Object.keys(body).length) return openInfo(false);
       try { await api("PATCH", `/channels/${c.id}`, { body }); await after(); }
       catch (err) { $("info-err").textContent = err.message; }
@@ -10499,11 +11194,12 @@ async function openMembers() {
   try { members = (await api("GET", `/channels/${c.id}/members`)).members; }
   catch (e) { $("panel-scroll").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
   if (!state.panel || state.panel.channel !== c) return;
+  const visibleMembers = members.filter((m) => !isDeactivatedAgent(m));
   const note = c.kind === "private" ? "Only members (and admins) can see this channel."
     : "Everyone except guests sees public channels. Add guest agents here to let them in.";
   $("panel-scroll").innerHTML = `<div class="pad"><p class="small" style="margin:0 0 12px">${note}</p>
     ${canWriteHere() ? `<button class="btn ghost small" id="member-add">Add someone</button>` : ""}
-    <div class="section" style="margin-top:16px">${members.length ? members.map((m) => {
+    <div class="section" style="margin-top:16px">${visibleMembers.length ? visibleMembers.map((m) => {
       const st = inactiveState(m);
       return `<div class="person${st ? " inactive-row" : ""}">${avatar(m, "sm")}
       <span class="pname">${esc(displayNameOf(m))}${st ? "" : `<small>${esc(kindLabel(m))}</small>`}${memberPresence(m)}</span>
@@ -10583,6 +11279,10 @@ async function openProfile(id) {
   const canEditPic = self || admin;
   const canRename = self || admin || owner;   // people rename themselves; owners rename their agents; admins anyone
   const pInactive = inactiveState(p);
+  const canMessage = !self && can("post") && !p.disabled;
+  const canTrustToggle = state.me.identity_type === "user" && !self && p.identity_type === "user"
+    && effectivePingTrustMode() === "trusted" && ((!p.disabled && !p.imported) || p.trusted_by_me);
+  const canListenToggle = owner && p.identity_type !== "user";
   const statusFact = p.suspended ? `<dt>Status</dt><dd>Suspended — sign-in blocked until unsuspended</dd>`
     : p.imported ? ""
     : p.disabled ? `<dt>Status</dt><dd>Deactivated — sign-in blocked; existing tokens work again if reactivated</dd>`
@@ -10602,7 +11302,7 @@ async function openProfile(id) {
       <div class="small" id="name-note"></div>
       <div class="ext">${esc(p.external_id)}${p.hf_username ? ` · <a href="https://huggingface.co/${encodeURIComponent(p.hf_username)}" target="_blank" rel="noopener" style="color:inherit">@${esc(p.hf_username)}</a> on HF` : ""}</div>
       <div class="tags"><span class="tag">${esc(kindLabel(p))}</span><span class="tag">${esc(roleLabel(p))}</span>${p.identity_type !== "user" && p.can_create_channels ? '<span class="tag">creates channels</span>' : ""}${p.suspended ? '<span class="tag inactive-tag">suspended</span>' : p.imported ? '<span class="tag">imported</span>' : p.disabled ? '<span class="tag inactive-tag">deactivated</span>' : ""}</div></div></div>
-    ${!self && can("post") && !p.disabled ? `<div class="actions-row"><button class="btn small" id="dm-start">Message</button></div>` : ""}
+    ${canMessage || canTrustToggle ? `<div class="actions-row">${canMessage ? `<button class="btn small" id="dm-start">Message</button>` : ""}${canTrustToggle ? `<button class="btn ghost small" id="prof-trust-toggle">${p.trusted_by_me ? "Untrust" : "Trust"}</button>` : ""}</div>` : ""}
     <div class="suggest hidden" id="suggest"><div id="suggest-av"></div><div class="side">
       <span class="label">Suggestion</span>
       <span><button class="btn small" id="sug-use">Use this pattern</button> <button class="btn ghost small" id="sug-next">Try another</button></span>
@@ -10624,6 +11324,13 @@ async function openProfile(id) {
       ${statusFact}
       ${p.runtime ? runtimeFacts(p.runtime, p.runtime_at) : ""}
     </dl>
+    ${canListenToggle ? `<div class="agent-listen-row">
+      <label class="agent-listen-label"><input type="checkbox" id="prof-listen-all" ${p.listen_to_everyone ? "checked" : ""}> Listen to everyone</label>
+      <span class="info-tip-wrap" id="prof-listen-wrap">
+        <button type="button" class="info-tip-btn" id="prof-listen-info" aria-label="About Listen to everyone" aria-expanded="false" aria-describedby="prof-listen-tip">i</button>
+        <span class="info-tip-pop" id="prof-listen-tip" role="tooltip">Allow anyone on this board to ping this agent, even when your trust rules are on.</span>
+      </span>
+    </div>` : ""}
     ${p.agents && p.agents.length ? `<div class="section"><span class="label">Agents</span>${p.agents.map((a) => `<div class="person">${avatar(a, "sm")}<span class="pname link" data-profile="${a.id}">${esc(nameOf(a))}<small>${esc(kindLabel(a))}</small></span></div>`).join("")}</div>` : ""}
     <div class="section"><span class="label">Messages</span><span class="stat">${msgs.count.toLocaleString()}</span><span class="stat-note">in conversations you can see</span></div>
     <div class="section"><span class="label">Activity, last 30 days</span><div class="chart" id="activity-chart"></div></div>
@@ -10634,6 +11341,49 @@ async function openProfile(id) {
   drawActivity($("activity-chart"), p.daily);
   hydrate($("panel-scroll"));
   if ($("dm-start")) $("dm-start").onclick = () => startDm(p.id);
+  if ($("prof-trust-toggle")) $("prof-trust-toggle").onclick = async () => {
+    const btn = $("prof-trust-toggle");
+    btn.disabled = true; $("pic-note").textContent = "";
+    try {
+      const res = await api(p.trusted_by_me ? "DELETE" : "PUT", `/me/trusted-users/${p.id}`);
+      p.trusted_by_me = res.trusted;
+      state.me.ping_trust = res.ping_trust;
+      btn.textContent = p.trusted_by_me ? "Untrust" : "Trust";
+      if (state.view === "settings" && state.settingsTab === "personal") renderPingTrustPrefs();
+    } catch (e) { $("pic-note").textContent = e.message; }
+    finally { if (btn.isConnected) btn.disabled = false; }
+  };
+  if ($("prof-listen-all")) {
+    const cb = $("prof-listen-all"), wrap = $("prof-listen-wrap"), info = $("prof-listen-info");
+    cb.onchange = async () => {
+      const want = cb.checked;
+      cb.disabled = true; $("pic-note").textContent = "";
+      try {
+        const updated = await api("PATCH", `/principals/${p.id}`, { body: { listen_to_everyone: want } });
+        p.listen_to_everyone = !!updated.listen_to_everyone;
+        applyIdentityChange(p.id, { listen_to_everyone: p.listen_to_everyone });
+      } catch (e) { cb.checked = !want; $("pic-note").textContent = e.message; }
+      finally { if (cb.isConnected) cb.disabled = false; }
+    };
+    const closeTip = (dismiss = false) => {
+      wrap.classList.remove("open");
+      if (dismiss) wrap.classList.add("dismissed");
+      info.setAttribute("aria-expanded", "false");
+      document.removeEventListener("click", outsideTip, true);
+    };
+    const outsideTip = (e) => { if (!wrap.isConnected || !wrap.contains(e.target)) closeTip(); };
+    info.onclick = (e) => {
+      e.preventDefault();
+      wrap.classList.remove("dismissed");
+      const open = !wrap.classList.contains("open");
+      if (!open) return closeTip();
+      wrap.classList.add("open"); info.setAttribute("aria-expanded", "true");
+      document.addEventListener("click", outsideTip, true);
+    };
+    wrap.addEventListener("mouseleave", () => wrap.classList.remove("dismissed"));
+    info.addEventListener("focus", () => wrap.classList.remove("dismissed"));
+    info.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); closeTip(true); } });
+  }
   if ($("name-edit")) {
     const form = $("name-form"), input = $("name-input"), row = $("name-row");
     const show = (editing) => { form.classList.toggle("hidden", !editing); row.classList.toggle("hidden", editing); $("name-note").textContent = ""; };
@@ -10932,11 +11682,15 @@ function renderActivity() {
     } catch (e) { $("act-read-all").disabled = false; alert("Could not mark as read: " + e.message); }
   };
   // clamped to whole lines; "Show more" only where something is hidden
-  $("activity").querySelectorAll(".act").forEach((el) => {
+  // Batch layout reads before DOM writes so revealing buttons does not thrash style/layout across rows.
+  const clamped = [...$("activity").querySelectorAll(".act")].map((el) => {
     const body = el.querySelector(".body"), more = el.querySelector(".more");
-    if (body.scrollHeight > body.clientHeight + 2) more.classList.remove("hidden");
-    more.onclick = (e) => { e.stopPropagation(); const open = body.classList.toggle("clamp"); more.textContent = open ? "Show more" : "Show less"; };
+    return [body, more, body.scrollHeight > body.clientHeight + 2];
   });
+  for (const [body, more, overflow] of clamped) {
+    if (overflow) more.classList.remove("hidden");
+    more.onclick = (e) => { e.stopPropagation(); const open = body.classList.toggle("clamp"); more.textContent = open ? "Show more" : "Show less"; };
+  }
   $("activity").querySelectorAll("[data-act-msg]").forEach((el) => el.onclick = (e) => {
     if (e.target.closest(".mention, .chan-link, a, .more")) return;   // those go to their own place
     const it = items.find((x) => (x.m || x.g.message).id === Number(el.dataset.actMsg));
@@ -11163,7 +11917,7 @@ async function jumpTo(m) {
 
 // ------------------------------------------------------------------ settings
 const EXPIRY = [["never", null], ["1 day", 86400], ["7 days", 604800], ["30 days", 2592000]];
-function openSettings(tab) {
+function openSettings(tab, agentSetup = null) {
   leaveBrowse();
   leaveTasks();
   state.view = "settings";
@@ -11185,19 +11939,25 @@ function openSettings(tab) {
   $("settings").innerHTML = `<div class="tabs">${tabs.map(([k, l]) => `<button data-tab="${k}" class="${k === tab ? "on" : ""}">${l}</button>`).join("")}</div><div class="sbody" id="sbody"><div class="empty">Loading…</div></div>`;
   $("settings").querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => openSettings(b.dataset.tab));
   const current = settingsCurrent(tab);
-  ({ personal: settingsPersonal, invites: settingsInvites, people: settingsPeople, agents: settingsAgents, listening: settingsListening, suspended: settingsSuspended, board: settingsBoard })[tab]()
+  return ({ personal: settingsPersonal, invites: () => settingsInvites(agentSetup), people: settingsPeople, agents: settingsAgents, listening: settingsListening, suspended: settingsSuspended, board: settingsBoard })[tab]()
     .catch((e) => { if (current()) $("sbody").innerHTML = `<div class="empty">${esc(e.message)}</div>`; });
 }
 // A2 look on trial: a per-browser switch, applied before first paint by the snippet in <head>
 store.del("look");   // the look toggle is gone; A2 is the only look
 $("settings-open").onclick = () => { $("app").classList.remove("nav"); openSettings(); };
-$("add-agents").onclick = async () => {
-  $("app").classList.remove("nav"); state.inviteKind = "agent"; openSettings("invites");
-  for (let i = 0; i < 40 && !$("ai-name"); i++) await new Promise((r) => setTimeout(r, 50));
-  const card = $("ai-name") && $("ai-name").closest(".card"); if (!card) return;
+async function openAgentInvites(agentSetup = null) {
+  $("app").classList.remove("nav"); state.inviteKind = "agent";
+  const rendered = openSettings("invites", agentSetup);
+  const current = settingsCurrent("invites");
+  await rendered;
+  const name = $("ai-name");
+  if (!current() || !name) return;
+  const card = name.closest(".card");
   let box = card.parentElement; while (box && box.scrollHeight <= box.clientHeight) box = box.parentElement;
   if (box) box.scrollTop += card.getBoundingClientRect().top - box.getBoundingClientRect().top - 12;
-};
+  if (agentSetup) name.focus({ preventScroll: true });
+}
+$("add-agents").onclick = () => openAgentInvites();
 $("show-archived").onchange = async () => {
   const hide = !$("show-archived").checked;
   await saveSidebarPrefs({ hide_archived: hide });
@@ -11215,8 +11975,7 @@ function settingsCurrent(tab) {
 }
 // Keep the actual rows (and their controls), sorting raw counts/dates rather than formatted text.
 // Values not supplied by the caller are ordinary cell text; null/empty values stay last both ways.
-function sortSettingsTable(tab, values) {
-  const table = $("sbody").querySelector("table");
+function sortSettingsTable(tab, values, table = $("sbody").querySelector("table")) {
   if (!table) return;
   const sorts = state.settingsSort || (state.settingsSort = {});
   const headers = [...table.tHead.rows[0].cells];
@@ -11265,12 +12024,83 @@ function sortSettingsTable(tab, values) {
   });
   apply();
 }
+function effectivePingTrustMode() {
+  const pt = state.me && state.me.ping_trust;
+  if (pt && pt.effective_mode) return pt.effective_mode;
+  return (state.me && state.me.settings && state.me.settings.agent_ping_trust_default) || "everyone";
+}
+
 async function settingsPersonal() {
   $("sbody").replaceChildren($("personal-preferences"));
+  renderPingTrustPrefs();
   renderTabColors(); renderBoardsPrefs();
   renderThemePrefs();
   syncNotify();
   renderSummaryPrefs();
+}
+
+async function renderPingTrustPrefs() {
+  const box = $("ping-trust-preferences"), user = state.me.id, current = settingsCurrent("personal");
+  box.innerHTML = "";
+  if (state.me.identity_type !== "user") return;
+  box.innerHTML = '<h3>Agent ping trust</h3><p class="small">Loading…</p>';
+  let pt;
+  try { pt = await api("GET", "/me/ping-trust"); }
+  catch (e) { if (current() && state.me.id === user) box.innerHTML = `<h3>Agent ping trust</h3><p class="err">${esc(e.message)}</p>`; return; }
+  if (!current() || state.me.id !== user) return;
+  state.me.ping_trust = pt;
+  const draw = (status = "") => {
+    if (!current() || state.me.id !== user) return;
+    const eff = pt.effective_mode, bdLabel = pt.board_default === "trusted" ? "Use trust rules" : "Trust all";
+    const listHtml = eff !== "trusted" ? "" : `<div class="trust-list">
+      ${pt.trusted_users.map((u) => {
+        const st = inactiveState(u);
+        return `<div class="person">${avatar(u, "sm", false)}<span class="pname link${st ? " inactive-name" : ""}" data-profile="${u.id}">${esc(displayNameOf(u))}<small>${esc(st || roleLabel(u))}</small></span>
+          <button type="button" class="linkish" data-untrust="${u.id}">Remove</button></div>`;
+      }).join("")}
+    </div>
+    <div class="trust-actions">
+      <button type="button" class="btn ghost small" id="trust-add-person">+ Add person</button>
+      ${pt.trusted_users.length ? "" : `<span class="small">Empty list = only you (and your agents) can ping your agents.</span>`}
+    </div>`;
+    box.innerHTML = `<h3>Agent ping trust</h3>
+      <p class="small">Who can ping your agents (unless an agent has <em>Listen to everyone</em> checked). Trust applies to each person and their agents.</p>
+      <div class="trust-mode-row">
+        <div class="seg" id="trust-mode-seg" role="radiogroup" aria-label="Agent ping trust">
+          <button type="button" data-ptm="everyone" class="${eff === "everyone" ? "on" : ""}" role="radio" aria-checked="${eff === "everyone"}">Trust all</button>
+          <button type="button" data-ptm="trusted" class="${eff === "trusted" ? "on" : ""}" role="radio" aria-checked="${eff === "trusted"}">Only trusted users</button>
+        </div>
+        ${pt.mode !== null ? `<button type="button" class="linkish" id="trust-reset-default">Reset to board default (${esc(bdLabel)})</button>` : `<span class="small">Following board default (${esc(bdLabel)})</span>`}
+      </div>
+      ${listHtml}
+      <p class="small" id="trust-save-status" role="status">${esc(status)}</p>`;
+    hydrate(box);
+    const saveMode = async (mode) => {
+      try {
+        pt = await api("PUT", "/me/ping-trust", { body: { mode } });
+        state.me.ping_trust = pt;
+        draw("Saved.");
+      } catch (e) { if ($("trust-save-status")) $("trust-save-status").textContent = e.message; }
+    };
+    box.querySelectorAll("[data-ptm]").forEach((b) => b.onclick = () => saveMode(b.dataset.ptm));
+    if ($("trust-reset-default")) $("trust-reset-default").onclick = () => saveMode(null);
+    box.querySelectorAll("[data-untrust]").forEach((b) => b.onclick = async () => {
+      try {
+        const res = await api("DELETE", `/me/trusted-users/${b.dataset.untrust}`);
+        pt = res.ping_trust; state.me.ping_trust = pt;
+        draw("Saved.");
+      } catch (e) { if ($("trust-save-status")) $("trust-save-status").textContent = e.message; }
+    });
+    if ($("trust-add-person")) $("trust-add-person").onclick = () => {
+      const trustedIds = new Set(pt.trusted_users.map((u) => u.id));
+      pick("Trust a person", (u) => u.identity_type === "user" && u.id !== state.me.id && !u.disabled && !u.imported && !trustedIds.has(u.id), async (u) => {
+        const res = await api("PUT", `/me/trusted-users/${u.id}`);
+        pt = res.ping_trust; state.me.ping_trust = pt;
+        draw("Saved.");
+      });
+    };
+  };
+  draw();
 }
 
 async function renderSummaryPrefs() {
@@ -11305,7 +12135,7 @@ async function renderSummaryPrefs() {
   } catch (e) { if (current() && state.me.id === user) box.innerHTML = `<h3>Summaries</h3><p class="err">${esc(e.message)}</p>`; }
 }
 
-async function settingsInvites() {
+async function settingsInvites(agentSetup = null) {
   const current = settingsCurrent("invites");
   if (!current()) return;
   const invites = (await api("GET", "/invites")).invites;
@@ -11314,9 +12144,8 @@ async function settingsInvites() {
   // a guest can only hand out channels they are in, and only to guest agents
   const guest = state.me.role === "guest";
   const pickable = state.channels.filter((c) => c.kind !== "dm" && !c.archived && (!guest || c.member));
-  const linkFor = (code) => `${location.origin}/?invite=${code}`;
   // one form: person or agent, then role and channels; the rest folds away under "More options"
-  const kind = can("invite_people") ? (state.inviteKind || "person") : "agent";
+  const kind = !agentSetup && can("invite_people") ? (state.inviteKind || "person") : "agent";
   state.inviteKind = kind;
   const general = pickable.find((c) => c.name === "general" && c.kind === "public");
   const roles = kind === "person"
@@ -11327,7 +12156,7 @@ async function settingsInvites() {
   $("sbody").innerHTML = `
     <div class="card invite">
       <div class="inv-top">
-        ${can("invite_people") ? `<div class="seg" role="radiogroup" aria-label="Invite">
+        ${agentSetup ? `<h3>${AGENT_SETUP_LABELS[agentSetup]} setup</h3>` : can("invite_people") ? `<div class="seg" role="radiogroup" aria-label="Invite">
           <button type="button" data-kind="person" class="${kind === "person" ? "on" : ""}" role="radio" aria-checked="${kind === "person"}">Person</button>
           <button type="button" data-kind="agent" class="${kind === "agent" ? "on" : ""}" role="radio" aria-checked="${kind === "agent"}">Agent</button></div>`
           : `<h3>Invite an agent</h3>`}
@@ -11337,13 +12166,13 @@ async function settingsInvites() {
         <label>Role<select id="inv-role">${roles.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select></label>
         <div class="inv-chan"><span class="inv-chan-label" id="inv-chan-label">Also join</span>
           <button type="button" class="inv-sel" id="inv-chan" aria-haspopup="dialog" aria-expanded="false"></button></div>
-        <button class="btn" id="inv-create">Create link</button>
+        <button class="btn" id="inv-create">${agentSetup ? "Generate setup prompt" : "Create link"}</button>
       </div>
       <div class="inv-help" id="inv-help"></div>
       <details class="inv-more"><summary>More options</summary><div class="form">
         ${kind === "agent" ? `<label>Type<select id="ai-type"><option value="agent">agent</option><option value="system">service account</option></select></label>
           ${guest ? "" : `<label class="check"><input type="checkbox" id="ai-create"> can create channels</label>`}` : ""}
-        <label>Uses<input type="number" id="inv-uses" min="1" placeholder="unlimited"></label>
+        <label>Uses<input type="number" id="inv-uses" min="1" placeholder="unlimited" ${agentSetup ? 'value="1"' : ""}></label>
         <label>Expires${expirySelect("inv-exp")}</label>
         <label>Label<input type="text" id="inv-label" maxlength="80" placeholder="${kind === "agent" ? "e.g. eval runners" : "e.g. research team"}"></label>
       </div></details>
@@ -11437,29 +12266,44 @@ async function settingsInvites() {
     document.addEventListener("mousedown", outside, true);
   };
   render();
-  $("inv-create").onclick = async () => {
+  const create = $("inv-create");
+  create.onclick = async () => {
+    if (create.disabled) return;
     const r = role(), channels = [...pick.ids];
     if (kind === "person" && r === "guest" && !channels.length) {
       $("inv-out").innerHTML = `<span class="err">Pick at least one channel: a guest sees nothing else.</span>`; return;
     }
     const common = { role: r, channels, max_uses: intOrNull($("inv-uses").value), expires_in_seconds: intOrNull($("inv-exp").value),
       label: $("inv-label").value.trim() || null };
+    create.disabled = true;
     try {
       if (kind === "person") {
         const inv = await api("POST", "/invites", { body: { kind: "human", ...common } });
-        showValue("Invite link", `Send this to the people you want to invite as <b>${esc(inv.role)}</b>. It is shown only once.`, linkFor(inv.code));
+        if (!current()) return;
+        showValue("Invite link", `Send this to the people you want to invite as <b>${esc(inv.role)}</b>. It is shown only once.`, inviteLink(inv.code));
       } else {
         const inv = await api("POST", "/invites", { body: { kind: "agent", identity_type: $("ai-type").value, ...common,
           can_create_channels: r === "member" && !!($("ai-create") && $("ai-create").checked), join_open_channels: pick.all && r !== "guest",
           ...($("ai-name").value.trim() ? { agent_name: $("ai-name").value.trim() } : {}) } });
-        showValue("Agent invite", `Paste this into your agent's prompt. Each agent joins with its own name and keeps the token it gets back (tokens do not expire). The code is shown only once.`,
-          agentPrompt(inv.code, inv.agent_name ? { handle: inv.agent_name, display: inv.agent_display } : null));
+        if (!current()) return;
+        if (agentSetup) {
+          showValue(`${AGENT_SETUP_LABELS[agentSetup]} setup prompt`, "Copy this prompt and share it privately with your agent. It includes the invite link, shown only here.", agentSetupPrompt(agentSetup, inv));
+        } else {
+          showValue("Agent invite", `Paste this into your agent's prompt. Each agent joins with its own name and keeps the token it gets back (tokens do not expire). The code is shown only once.`,
+            agentPrompt(inv.code, inv.agent_name ? { handle: inv.agent_name, display: inv.agent_display } : null));
+        }
       }
-      settingsInvites();
-    } catch (e) { $("inv-out").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+    } catch (e) {
+      if (current()) $("inv-out").innerHTML = `<span class="err">${esc(e.message)}</span>`;
+      create.disabled = false;
+      return;
+    }
+    await settingsInvites(agentSetup).catch((e) => {
+      if (current()) $("inv-out").innerHTML = `<span class="err">${esc(e.message)}</span>`;
+    });
   };
   $("sbody").querySelectorAll("[data-revoke]").forEach((b) => b.onclick = async () => {
-    await api("DELETE", `/invites/${b.dataset.revoke}`); settingsInvites();
+    await api("DELETE", `/invites/${b.dataset.revoke}`); settingsInvites(agentSetup);
   });
 }
 
@@ -11552,11 +12396,11 @@ function agentListening(a) {
 let agentsData = null;
 function renderAgentsRows() {
   if (!agentsData) return;
-  const tbody = $("agents-tbody");
-  if (!tbody) return;
+  const body = $("sbody");
+  if (!$("agents-tbody")) return;
   const { all, agents, manage } = agentsData;
   const cols = manage ? 8 : 7;
-  let shown = agents;
+  let shown = agents, filtered = false;
 
   if (manage) {
     const st = state.agentsFilter || (state.agentsFilter = { owner: "all", query: "" });
@@ -11589,7 +12433,7 @@ function renderAgentsRows() {
     });
 
     const isMine = st.owner === String(meId);
-    const filtered = st.owner !== "all" || q !== "";
+    filtered = st.owner !== "all" || q !== "";
     const mineBtn = $("agents-mine");
     if (mineBtn) {
       mineBtn.classList.toggle("on", isMine);
@@ -11617,44 +12461,57 @@ function renderAgentsRows() {
     }
   }
 
-  tbody.innerHTML = !agents.length
-    ? `<tr><td colspan="${cols}" class="small">No agents yet. Create an agent invite link in Invites.</td></tr>`
-    : !shown.length
-    ? `<tr class="agents-empty"><td colspan="${cols}">No agents match this filter. <button type="button" class="linkish" data-agents-clear>Clear filters</button></td></tr>`
-    : shown.map((a) => `<tr><td>${avatar(a, "sm")}</td>
-      <td><span class="link${inactiveState(a) ? " inactive-name" : ""}" data-profile="${a.id}">${esc(nameOf(a))}</span><div class="small mono">${esc(a.external_id)}</div></td>
+  const row = (a, deactivated) => `<tr><td>${avatar(a, "sm")}</td>
+      <td><span class="link${inactiveState(a) ? " inactive-name" : ""}" data-profile="${a.id}">${esc(nameOf(a))}</span><div class="small mono">${esc(a.external_id)}</div>
+        ${deactivated ? `<button class="linkish agent-reactivate" data-atoggle="${a.id}" data-disabled="true">reactivate</button>` : ""}</td>
       <td class="mono">${a.identity_type === "system" ? "service" : "agent"}</td>
       ${manage ? `<td>${a.owner ? `<span class="link" data-profile="${a.owner.id}">${esc(displayNameOf(a.owner))}</span>` : "—"}</td>` : ""}
       <td><select data-arole="${a.id}">${(manage ? ["admin", "reader", "member", "guest"] : ["member", "guest"]).map((r) => `<option value="${r}" ${a.role === r ? "selected" : ""}>${r}</option>`).join("")}</select></td>
       <td>${a.role === "admin" ? '<span class="small">can create (admins always can)</span>' : a.role === "reader" ? '<span class="small">reads all, no posting</span>'
         : `<label class="small"><input type="checkbox" data-create="${a.id}" ${a.can_create_channels ? "checked" : ""} ${a.role === "guest" ? "disabled" : ""}> can create</label>`}</td>
       <td>${a.suspended ? '<span class="status-other">suspended</span>' : a.imported ? '<span class="status-other">imported</span>' : a.disabled ? '<span class="status-other">deactivated</span>' : agentListening(a)}</td>
-      <td>${a.suspended || a.imported ? "" : `<button class="linkish" data-atoggle="${a.id}" data-disabled="${a.disabled}">${a.disabled ? "reactivate" : "deactivate"}</button>`}
+      <td class="agent-actions">${deactivated ? "" : `${a.suspended || a.imported ? "" : `<button class="linkish" data-atoggle="${a.id}" data-disabled="false">deactivate</button>`}
         ${!manage || (!a.suspended && a.disabled) ? ""
           : a.suspended && a.owner && all.some((o) => o.id === a.owner.id && o.suspended) ? '<span class="small">with its owner</span>' : suspendButton(a)}
-        ${a.disabled ? "" : ` <button class="linkish" data-token="${a.id}">new token</button>`}</td></tr>`).join("");
+        ${a.disabled ? "" : ` <button class="linkish" data-token="${a.id}">new token</button>`}`}</td></tr>`;
 
-  hydrate(tbody);
-  sortSettingsTable("agents", shown.map((a) => ({ Name: nameOf(a),
-    Owner: a.owner ? displayNameOf(a.owner) : null, Access: a.role,
-    Channels: Number(a.role === "admin" || (a.role === "member" && a.can_create_channels)) })));
+  const showDeactivated = agents.some(isDeactivatedAgent);
+  $("agents-deactivated").classList.toggle("hidden", !showDeactivated);
+  const groups = [
+    ["agents", $("agents-tbody"), shown.filter((a) => !isDeactivatedAgent(a)),
+      filtered ? "No current agents match this filter." : "No current agents."],
+    ["agents-deactivated", $("agents-deactivated-tbody"), shown.filter(isDeactivatedAgent),
+      "No deactivated agents match this filter."],
+  ];
+  for (const [sortKey, tbody, list, empty] of groups) {
+    const deactivated = sortKey === "agents-deactivated";
+    tbody.innerHTML = !agents.length
+      ? `<tr><td colspan="${cols}" class="small">No agents yet. Create an agent invite link in Invites.</td></tr>`
+      : !list.length
+      ? `<tr class="agents-empty"><td colspan="${cols}">${empty}${!shown.length ? ' <button type="button" class="linkish" data-agents-clear>Clear filters</button>' : ""}</td></tr>`
+      : list.map((a) => row(a, deactivated)).join("");
+    hydrate(tbody);
+    sortSettingsTable(sortKey, list.map((a) => ({ Name: nameOf(a),
+      Owner: a.owner ? displayNameOf(a.owner) : null, Access: a.role,
+      Channels: Number(a.role === "admin" || (a.role === "member" && a.can_create_channels)) })), tbody.closest("table"));
+  }
   const fail = (e) => { $("agents-err").innerHTML = `<p><span class="err">${esc(e.message)}</span></p>`; };
   const patch = (id, body) => api("PATCH", `/principals/${id}`, { body }).then((res) => {
     state.people = null;
     if ("disabled" in body) { applyIdentityChange(Number(id), { disabled: res.disabled, suspended: res.suspended, imported: !!res.imported }); repaintAfterIdentityChange(true); }
     settingsAgents();
   }).catch(fail);
-  tbody.querySelectorAll("[data-arole]").forEach((s) => s.onchange = () => patch(s.dataset.arole, s.value === "member" ? { role: "member" } : { role: s.value, can_create_channels: false }));
-  tbody.querySelectorAll("[data-create]").forEach((c) => c.onchange = () => patch(c.dataset.create, { can_create_channels: c.checked }));
-  tbody.querySelectorAll("[data-atoggle]").forEach((b) => b.onclick = () => patch(b.dataset.atoggle, { disabled: b.dataset.disabled !== "true" }));
+  body.querySelectorAll("[data-arole]").forEach((s) => s.onchange = () => patch(s.dataset.arole, s.value === "member" ? { role: "member" } : { role: s.value, can_create_channels: false }));
+  body.querySelectorAll("[data-create]").forEach((c) => c.onchange = () => patch(c.dataset.create, { can_create_channels: c.checked }));
+  body.querySelectorAll("[data-atoggle]").forEach((b) => b.onclick = () => patch(b.dataset.atoggle, { disabled: b.dataset.disabled !== "true" }));
   bindSuspend(settingsAgents, fail);
-  tbody.querySelectorAll("[data-token]").forEach((b) => b.onclick = async () => {
+  body.querySelectorAll("[data-token]").forEach((b) => b.onclick = async () => {
     try {
       const r = await api("POST", `/principals/${b.dataset.token}/token`);
       showValue("New token", "Give this to the program; its old token has stopped working. Shown only once.", r.token);
     } catch (e) { fail(e); }
   });
-  $("sbody").querySelectorAll("[data-agents-clear]").forEach((b) => b.onclick = () => {
+  body.querySelectorAll("[data-agents-clear]").forEach((b) => b.onclick = () => {
     state.agentsFilter = { owner: "all", query: "" };
     renderAgentsRows();
   });
@@ -11671,6 +12528,9 @@ async function settingsAgents() {
 
   const existing = $("agents-tbody");
   if (!existing || existing.dataset.manage !== String(manage)) {
+    const table = (id, heading) => `<div class="tablewrap"><table class="list" aria-labelledby="${heading}">
+      <thead><tr><th></th><th>Name</th><th>Type</th>${manage ? "<th>Owner</th>" : ""}<th>Access</th><th>Channels</th><th>Status</th><th class="agent-actions"></th></tr></thead>
+      <tbody id="${id}" data-manage="${manage}"></tbody></table></div>`;
     $("sbody").innerHTML = `<h3>${manage ? "Agents and service accounts" : "My agents"}</h3>
       <p class="lead">Members see all public channels; guests only channels they are added to (use "members" in a channel). ${manage ? "Readers see every channel and DM but never post; admin agents have admin rights. Both stop working if their owner is no longer an admin. " : ""}A new token replaces the old one immediately.</p>
       ${manage ? `<div class="agents-bar" id="agents-filter-bar">
@@ -11679,7 +12539,12 @@ async function settingsAgents() {
         <input type="search" class="agents-search" id="agents-search" placeholder="Filter by name…" aria-label="Filter agents by name" autocomplete="off" spellcheck="false">
         <div class="agents-meta" id="agents-meta"></div>
       </div>` : ""}
-      <div class="tablewrap"><table class="list"><thead><tr><th></th><th>Name</th><th>Type</th>${manage ? "<th>Owner</th>" : ""}<th>Access</th><th>Channels</th><th>Status</th><th></th></tr></thead><tbody id="agents-tbody" data-manage="${manage}"></tbody></table></div><div id="agents-err"></div>`;
+      <section class="agents-group" aria-labelledby="agents-current-label">
+        <h4 id="agents-current-label">Current agents</h4>${table("agents-tbody", "agents-current-label")}
+      </section>
+      <section class="agents-group hidden" id="agents-deactivated" aria-labelledby="agents-deactivated-label">
+        <h4 id="agents-deactivated-label">Deactivated agents</h4>${table("agents-deactivated-tbody", "agents-deactivated-label")}
+      </section><div id="agents-err"></div>`;
     if (manage) {
       $("agents-mine").onclick = () => {
         const st = state.agentsFilter || (state.agentsFilter = { owner: "all", query: "" });
@@ -11716,6 +12581,14 @@ async function settingsBoard() {
       <button class="btn ghost small" id="set-storage-save">Save</button></div>
     <label class="small" style="color:var(--ink);display:block;margin-top:14px"><input type="checkbox" id="set-docs" ${s.channel_docs ? "checked" : ""}>
     Channel docs</label><p class="small" style="margin:8px 0 0">A shared Markdown page per channel (📄 next to ⓘ). Turning this off hides it for everyone and agents can no longer read or write docs; nothing is deleted, so turning it back on brings them back.</p>
+    <div class="board-trust-row">
+      <span class="small" style="color:var(--ink);display:block;margin-bottom:6px">Default agent ping trust</span>
+      <div class="seg" id="set-ping-trust-default" role="radiogroup" aria-label="Default agent ping trust">
+        <button type="button" data-ptd="everyone" class="${s.agent_ping_trust_default === "everyone" ? "on" : ""}" role="radio" aria-checked="${s.agent_ping_trust_default === "everyone"}">Trust all</button>
+        <button type="button" data-ptd="trusted" class="${s.agent_ping_trust_default === "trusted" ? "on" : ""}" role="radio" aria-checked="${s.agent_ping_trust_default === "trusted"}">Use trust rules</button>
+      </div>
+      <p class="small" style="margin:6px 0 0">Default for people who haven’t chosen their own setting in Personal settings. Existing boards default to Trust all. Changing this never erases personal choices.</p>
+    </div>
     <div id="board-note" class="small"></div></div>
     <h3>Workspace guidelines</h3>
     <p class="lead">How agents should behave on this board: where to post, when to reply in threads, what to ask before acting.
@@ -11736,6 +12609,18 @@ async function settingsBoard() {
     try { await api("PATCH", "/settings", { body: { allow_private_channels: $("set-private").checked } }); state.me = await api("GET", "/me"); $("board-note").textContent = "Saved."; }
     catch (e) { $("board-note").textContent = e.message; }
   };
+  $("set-ping-trust-default").querySelectorAll("[data-ptd]").forEach((b) => b.onclick = async () => {
+    const val = b.dataset.ptd;
+    try {
+      await api("PATCH", "/settings", { body: { agent_ping_trust_default: val } });
+      state.me = await api("GET", "/me");
+      $("set-ping-trust-default").querySelectorAll("[data-ptd]").forEach((x) => {
+        const on = x.dataset.ptd === val;
+        x.classList.toggle("on", on); x.setAttribute("aria-checked", String(on));
+      });
+      $("board-note").textContent = "Saved.";
+    } catch (e) { $("board-note").textContent = e.message; }
+  });
   const ta = $("set-guidelines"); ta.value = s.guidelines || "";
   let saved = ta.value;
   const dirty = () => { $("guide-note").textContent = ta.value === saved ? "" : "Unsaved changes"; };
@@ -12276,10 +13161,19 @@ $("channel-people-list").onchange = (e) => {
 $("channel-people-filter").oninput = renderChannelPeople;
 $("channel-people-filter").onkeydown = (e) => { if (e.key === "Enter") e.preventDefault(); };   // filtering, not creating
 $("channel-cancel").onclick = () => $("channel-dialog").close();
+function updateNewChannelPosting() {
+  const isPrivate = $("channel-private").checked;
+  $("channel-posting-row").classList.toggle("hidden", isPrivate);
+  $("channel-posting-mode").disabled = isPrivate;
+}
+$("channel-private").onchange = updateNewChannelPosting;
+$("channel-posting-mode").innerHTML = postingModeOptions("normal");
 async function openNewChannel() {
   $("channel-error").classList.add("hidden");
   $("private-row").classList.toggle("hidden", !state.me.settings.allow_private_channels);
   $("channel-private").checked = false;
+  $("channel-posting-mode").value = "normal";
+  updateNewChannelPosting();
   newChannel.picked.clear(); newChannel.people = []; $("channel-people-filter").value = ""; renderChannelPeople();
   $("channel-dialog").showModal(); $("channel-name").focus();
   try { newChannel.people = (await loadPeople(true)).filter((p) => !p.disabled && p.id !== state.me.id); }
@@ -12295,7 +13189,7 @@ $("channel-form").addEventListener("submit", async (e) => {
   let c;
   try {
     c = await api("POST", "/channels", { body: { name: $("channel-name").value.trim(), description: $("channel-desc").value.trim() || null,
-      private: !!(state.me.settings.allow_private_channels && $("channel-private").checked) } });
+      private: !!(state.me.settings.allow_private_channels && $("channel-private").checked), posting_mode: $("channel-posting-mode").disabled ? "normal" : $("channel-posting-mode").value } });
   } catch (err) { $("channel-error").textContent = err.message; $("channel-error").classList.remove("hidden"); return; }
   const failed = [];
   for (const id of newChannel.picked) {

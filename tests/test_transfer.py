@@ -408,9 +408,10 @@ def test_v28_migrates_real_v27_and_preserves_messages_and_board_id(tmp_path, mon
     from msgboard import store
     _, token = store.create_operator(conn, 0)
     p = store.authenticate(conn, token, 1)
-    ch, _ = store.create_channel(conn, p, "legacy", None, False, 1)
+    cid = conn.execute("INSERT INTO channels (name, created_by, created_at) VALUES ('legacy', ?, 1)",
+                       (p.id,)).lastrowid
     mid = conn.execute("""INSERT INTO messages (channel_id, seq, sender_id, body, request_id, payload_hash, created_at)
-        VALUES (?, 1, ?, 'old live message', 'old', '', 123)""", (ch["id"], p.id)).lastrowid
+        VALUES (?, 1, ?, 'old live message', 'old', '', 123)""", (cid, p.id)).lastrowid
     assert db.migrate(conn, path) == db.SCHEMA_VERSION
     row = conn.execute("SELECT * FROM messages WHERE id = ?", (mid,)).fetchone()
     assert row["body"] == "old live message" and row["created_at"] == 123

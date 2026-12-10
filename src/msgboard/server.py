@@ -158,7 +158,8 @@ ANY_CHANNEL = -1   # notifier key woken by a post in any channel (activity long-
 # Writes that cannot change who a token belongs to or what it may do; every other write clears the auth cache.
 AUTH_SAFE_WRITES = frozenset({store.post_message, store.react, store.react_message, store.mark_read,
                               store.mark_thread_read, store.mark_all_read, store.save_presence,
-                              store.set_thread_subscription, store.set_thread_pin, store.set_dm_hidden})
+                              store.set_thread_subscription, store.set_thread_pin, store.set_dm_hidden,
+                              store.move_channel_to_group})
 
 
 class Notifier:
@@ -478,6 +479,42 @@ def create_app(board: Board, dashboard: bool = True) -> FastAPI:
         p = await authn(request)
         return await db.write(store.update_prefs, p, await _json_body(request, 64 * 1024), time.time())
 
+    @app.get("/v1/me/ping-trust")
+    async def get_ping_trust(request: Request):
+        p = await authn(request)
+        return await db.read(store.get_ping_trust, p)
+
+    @app.put("/v1/me/ping-trust")
+    async def put_ping_trust(request: Request):
+        p = await authn(request)
+        return await db.write(store.update_ping_trust, p, await _json_body(request, 64 * 1024), time.time())
+
+    @app.put("/v1/me/trusted-users/{user_id}")
+    async def trust_user(user_id: int, request: Request):
+        p = await authn(request)
+        return await db.write(store.set_trusted_user, p, user_id, True, time.time())
+
+    @app.delete("/v1/me/trusted-users/{user_id}")
+    async def untrust_user(user_id: int, request: Request):
+        p = await authn(request)
+        return await db.write(store.set_trusted_user, p, user_id, False, time.time())
+
+    @app.get("/v1/channel-groups")
+    async def list_channel_groups(request: Request):
+        """Ids and names of your sidebar groups (an agent gets its owner's), not their channels."""
+        p = await authn(request)
+        return await db.read(store.list_channel_groups, p)
+
+    @app.put("/v1/channel-groups/{group_id}/channels/{channel_id}")
+    async def move_channel_to_group(group_id: str, channel_id: int, request: Request):
+        p = await authn(request)
+        result, message = await db.write(store.move_channel_to_group, p, group_id, channel_id, time.time())
+        if message:   # an agent's move: its DM to the owner
+            board.counters["posts"] += 1
+            board.notifier.notify(message["channel_id"])
+            board.notifier.notify(ANY_CHANNEL)
+        return result
+
     @app.get("/v1/principals")
     async def list_principals(request: Request):
         p = await authn(request)
@@ -583,7 +620,7 @@ def create_app(board: Board, dashboard: bool = True) -> FastAPI:
         p = await authn(request)
         body = body_dict(await _json_body(request))
         channel, created = await db.write(store.create_channel, p, body.get("name"), body.get("description"),
-                                          body.get("private", False), time.time())
+                                          body.get("private", False), time.time(), body.get("posting_mode", "normal"))
         return JSONResponse(channel, status_code=201 if created else 200)
 
     @app.get("/v1/messages/{message_id}")
@@ -983,6 +1020,8 @@ def create_app(board: Board, dashboard: bool = True) -> FastAPI:
                                     body_dict(await _json_body(request, 32 * 1024)), key, time.time())
         if dm_id is not None:
             board.notifier.notify(dm_id)
+            if item["scope"] == "thread":
+                board.notifier.notify(channel_id)
             board.notifier.notify(ANY_CHANNEL)
         return item
 
@@ -994,13 +1033,19 @@ def create_app(board: Board, dashboard: bool = True) -> FastAPI:
     @app.post("/v1/summary-requests/{summary_id}/result")
     async def summary_result(summary_id: int, request: Request):
         p = await authn(request)
-        return await db.write(summaries.result, p, summary_id,
-                              body_dict(await _json_body(request, 40 * 1024)), time.time())
+        item, notify_cid = await db.write(summaries.result, p, summary_id,
+                                          body_dict(await _json_body(request, 40 * 1024)), time.time())
+        if notify_cid is not None:
+            board.notifier.notify(notify_cid)
+        return item
 
     @app.delete("/v1/summary-requests/{summary_id}")
     async def cancel_summary(summary_id: int, request: Request):
         p = await authn(request)
-        return await db.write(summaries.cancel, p, summary_id, time.time())
+        out, notify_cid = await db.write(summaries.cancel, p, summary_id, time.time())
+        if notify_cid is not None:
+            board.notifier.notify(notify_cid)
+        return out
 
     @app.post("/v1/channels/{channel_id}/messages")
     async def post_message(channel_id: int, request: Request):
@@ -1060,6 +1105,58 @@ def create_app(board: Board, dashboard: bool = True) -> FastAPI:
     async def remove_message_reaction(message_id: int, emoji: str, request: Request):
         p = await authn(request)
         message, changed = await db.write(store.react_message, p, message_id, unquote(emoji), False, time.time())
+        if changed:
+            board.notifier.notify(message["channel_id"])
+        return message
+
+    @app.put("/v1/channels/{channel_id}/messages/{message_id}/progress")
+    async def put_channel_message_progress(channel_id: int, message_id: int, request: Request):
+        p = await authn(request)
+        payload = await _json_body(request, store.PROGRESS_MAX_BYTES * 4)
+        message, changed = await db.write(store.set_progress, p, channel_id, message_id, payload, time.time())
+        if changed:
+            board.notifier.notify(channel_id)
+        return message
+
+    @app.delete("/v1/channels/{channel_id}/messages/{message_id}/progress")
+    async def delete_channel_message_progress(channel_id: int, message_id: int, request: Request):
+        p = await authn(request)
+        message, changed = await db.write(store.clear_progress, p, channel_id, message_id)
+        if changed:
+            board.notifier.notify(channel_id)
+        return message
+
+    @app.post("/v1/channels/{channel_id}/messages/{message_id}/progress/log")
+    async def post_channel_message_progress_log(channel_id: int, message_id: int, request: Request):
+        p = await authn(request)
+        payload = await _json_body(request, store.PROGRESS_MAX_BYTES)
+        message, changed = await db.write(store.append_progress_log, p, channel_id, message_id, payload, time.time())
+        if changed:
+            board.notifier.notify(channel_id)
+        return message
+
+    @app.put("/v1/messages/{message_id}/progress")
+    async def put_message_progress(message_id: int, request: Request):
+        p = await authn(request)
+        payload = await _json_body(request, store.PROGRESS_MAX_BYTES * 4)
+        message, changed = await db.write(store.set_message_progress, p, message_id, payload, time.time())
+        if changed:
+            board.notifier.notify(message["channel_id"])
+        return message
+
+    @app.delete("/v1/messages/{message_id}/progress")
+    async def delete_message_progress(message_id: int, request: Request):
+        p = await authn(request)
+        message, changed = await db.write(store.clear_message_progress, p, message_id)
+        if changed:
+            board.notifier.notify(message["channel_id"])
+        return message
+
+    @app.post("/v1/messages/{message_id}/progress/log")
+    async def post_message_progress_log(message_id: int, request: Request):
+        p = await authn(request)
+        payload = await _json_body(request, store.PROGRESS_MAX_BYTES)
+        message, changed = await db.write(store.append_message_progress_log, p, message_id, payload, time.time())
         if changed:
             board.notifier.notify(message["channel_id"])
         return message

@@ -138,7 +138,10 @@ def test_failed_answers_leave_the_item_open_and_post_nothing(env):
     fails(400, owner.task_action, item["id"], "answer", True, body="Invalid version")
     fails(400, owner.task_action, item["id"], "answer", item["version"], option_ids=["missing"])
     fails(400, owner.task_action, item["id"], "answer", item["version"], option_ids=["a", "b"])
-    env.op.update_channel(channel["id"], archived=True)
+    owner.update_channel(channel["id"], posting_mode="agent_only")
+    assert owner.task(item["id"])["destination_unavailable"]
+    fails(403, owner.task_action, item["id"], "answer", item["version"], body="blocked by mode")
+    owner.update_channel(channel["id"], archived=True)
     fails(409, owner.task_action, item["id"], "answer", item["version"], body="later")
     assert owner.task(item["id"])["state"] == "open"
     assert owner.read(channel["id"])["messages"] == []
@@ -412,12 +415,18 @@ def test_v30_migration_preserves_items_receipts_order_and_pending_notice(tmp_pat
         joined = store.join(conn, invite["code"], "legacy-agent", None, now)
         agent_id, agent_token = joined["principal"]["id"], joined["token"]
         agent = store.authenticate(conn, agent_token, now)
-        channel, _ = store.create_channel(conn, owner, "legacy-decisions", None, False, now)
+        cid = conn.execute("INSERT INTO channels (name, created_by, created_at) VALUES ('legacy-decisions', ?, ?)",
+                           (owner.id, now)).lastrowid
+        channel = {"id": cid}
 
         def message(sender, request_id, body, reply_to=None, channel_id=channel["id"]):
             payload, digest = store.normalize_payload(channel_id, {"body": body, "reply_to": reply_to})
-            result, _ = store.post_message(conn, sender, channel_id, request_id, payload, digest, now)
-            return result
+            seq = conn.execute("SELECT next_seq FROM channels WHERE id = ?", (channel_id,)).fetchone()[0]
+            mid = conn.execute("""INSERT INTO messages (channel_id, seq, sender_id, body, reply_to, thread_id,
+                request_id, payload_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (channel_id, seq, sender.id, payload["body"], reply_to, reply_to, request_id, digest, now)).lastrowid
+            conn.execute("UPDATE channels SET next_seq = ? WHERE id = ?", (seq + 1, channel_id))
+            return {"id": mid, "seq": seq, "body": body}
 
         root = message(agent, "legacy-question", "Original source")
         answer = message(owner, f"#queue-answer:{owner_id}:legacy-answer", "Keep the original answer", root["id"])
@@ -564,3 +573,117 @@ def test_task_attention_is_personal_durable_and_independent_of_completion(env):
     assert owner.task(first["id"])["unread"] is False
     owner.task_action(restored["id"], "done", restored["version"])
     assert unread_state(owner) == {"unread": 0, "open": 0}
+
+
+def test_task_notify_optout_suppresses_dm_without_affecting_state_or_retries(env):
+    silent_id, silent_token, silent = env.agent("silent")
+    noisy_id, noisy_token, noisy = env.agent("noisy")
+    silent_dm = env.op.open_dm(silent_id["id"])
+    noisy_dm = env.op.open_dm(noisy_id["id"])
+
+    # Silent agent exercises create, update, idempotent retries, and done/restore/dismiss with notify=False.
+    item = silent.put_task("quiet", "Quiet task", notify=False)
+    assert item["unread"] is True and env.op.tasks_unread() == 1
+    assert silent.put_task("quiet", "Quiet task", notify=False) == item
+    assert silent.put_task("quiet", "Quiet task", notify=True) == item
+
+    updated = silent.put_task("quiet", "Quiet task v2", base_version=item["version"], notify=False)
+    assert updated["version"] == item["version"] + 1 and updated["unread"] is True
+    assert silent.put_task("quiet", "Quiet task v2", base_version=item["version"], notify=False) == updated
+
+    done = silent.task_action(item["id"], "done", updated["version"], request_id="silent-done", notify=False)
+    assert (done["item"]["state"], done["item"]["closed_reason"]) == ("closed", "done")
+    assert env.op.tasks_unread() == 0
+    with env.http(silent_token) as http:
+        replayed = http.post(f"/tasks/items/{item['id']}/actions",
+                             headers={"Idempotency-Key": "silent-done"},
+                             json={"action": "done", "version": updated["version"], "notify": False})
+        assert replayed.status_code == 200 and replayed.headers.get("Idempotent-Replayed") == "true"
+        assert replayed.json() == done
+    error = fails(409, silent.task_action, item["id"], "done", updated["version"],
+                  request_id="silent-done", notify=True)
+    assert error.code == "idempotency_conflict"
+
+    restored = silent.task_action(item["id"], "restore", done["item"]["version"],
+                                  request_id="silent-restore", notify=False)["item"]
+    assert restored["state"] == "open"
+    dismissed = silent.task_action(item["id"], "dismiss", restored["version"],
+                                   request_id="silent-dismiss", notify=False)["item"]
+    assert (dismissed["state"], dismissed["closed_reason"]) == ("closed", "dismissed")
+    silent_open = silent.put_task("quiet-open", "Still unread without DM", notify=False)
+    assert silent_open["unread"] is True and env.op.tasks_unread() == 1
+
+    # Noisy agent mixes default, explicit notify=True, and notify=False in one coalesced batch (4 notified changes).
+    n1 = noisy.put_task("noisy-1", "Default notify")
+    with env.http(noisy_token) as http:
+        resp = http.put("/tasks/items/by-key/noisy-1",
+                        json={"title": "Explicit true notify", "base_version": n1["version"], "notify": True})
+        assert resp.status_code == 200
+        n1 = resp.json()
+    n2 = noisy.put_task("noisy-2", "Silent in noisy batch", notify=False)
+    n2_done = noisy.task_action(n2["id"], "done", n2["version"], request_id="noisy-silent-done", notify=False)["item"]
+    with env.http(noisy_token) as http:
+        resp = http.post(f"/tasks/items/{n2['id']}/actions",
+                         headers={"Idempotency-Key": "noisy-restore"},
+                         json={"action": "restore", "version": n2_done["version"], "notify": True})
+        assert resp.status_code == 200
+        n2_restored = resp.json()["item"]
+        replay_default = http.post(f"/tasks/items/{n2['id']}/actions",
+                                   headers={"Idempotency-Key": "noisy-restore"},
+                                   json={"action": "restore", "version": n2_done["version"]})
+        assert replay_default.status_code == 200 and replay_default.headers.get("Idempotent-Replayed") == "true"
+    noisy.task_action(n2["id"], "dismiss", n2_restored["version"], request_id="noisy-dismiss")
+
+    # Waiting for noisy's later batch to deliver guarantees silent's earlier notice window has elapsed.
+    deadline = time.monotonic() + 10
+    messages = []
+    while time.monotonic() < deadline:
+        messages = env.op.read(noisy_dm["id"], wait=1)["messages"]
+        if messages:
+            break
+    assert len(messages) == 1
+    assert messages[0]["sender"]["id"] == noisy_id["id"]
+    assert "4 changes" in messages[0]["body"] and "#tasks" in messages[0]["body"]
+    assert env.op.read(silent_dm["id"])["messages"] == []
+    assert env.op.tasks_unread() == 2
+    assert '"notify": false' in silent.guide()
+
+    with closing(db.connect(env.data_dir / "board.db")) as conn:
+        assert conn.execute("SELECT 1 FROM task_notices WHERE agent_id = ?", (silent_id["id"],)).fetchall() == []
+        actions = [r[0] for r in conn.execute(
+            "SELECT action FROM audit_log WHERE actor_id = ? AND target = ? ORDER BY id",
+            (silent_id["id"], f"task:{item['id']}"))]
+        assert actions == ["task.put", "task.put", "task.done", "task.restore", "task.dismiss"]
+
+
+def test_task_notify_validation_rejects_invalid_values(env):
+    _, _, owner = env.human("notify-owner")
+    _, _, writer = env.agent("notify-writer", owner=owner)
+    invalid = ("false", "true", 0, 1, None, [], {})
+    for bad in invalid:
+        fails(400, writer.put_task, "bad-create", "Invalid", notify=bad)
+        assert owner.tasks()["items"] == [], bad
+
+    item = writer.put_task("valid", "Valid task", notify=False)
+    for bad in invalid:
+        fails(400, writer.put_task, "valid", "Valid task", notify=bad)
+        fails(400, writer.put_task, "valid", "Changed", base_version=item["version"], notify=bad)
+        fails(400, writer.task_action, item["id"], "done", item["version"], notify=bad)
+        fails(400, writer.task_action, item["id"], "dismiss", item["version"], notify=bad)
+        assert owner.task(item["id"])["version"] == item["version"], bad
+        assert owner.task(item["id"])["state"] == "open", bad
+
+    # notify is not valid on answer (whether false, true, or non-boolean).
+    fails(400, owner.task_action, item["id"], "answer", item["version"], body="ok", notify=False)
+    with env.http(owner.token) as http:
+        for val in (True, False, "false"):
+            resp = http.post(f"/tasks/items/{item['id']}/actions",
+                             headers={"Idempotency-Key": f"ans-notify-{val}"},
+                             json={"action": "answer", "version": item["version"], "body": "ok", "notify": val})
+            assert resp.status_code == 400, val
+    assert owner.task(item["id"])["state"] == "open"
+
+    closed = writer.task_action(item["id"], "done", item["version"], notify=False)["item"]
+    for bad in invalid:
+        fails(400, writer.task_action, item["id"], "restore", closed["version"], notify=bad)
+        assert owner.task(item["id"])["state"] == "closed", bad
