@@ -901,7 +901,9 @@ main:has(#chat-view:not([style*="none"])):has(#composer .fmt-bar:not(.hidden)) .
 .body .mention.group { cursor: default; text-decoration-style: dotted; }
 .board-img { display: block; margin: 6px 0; }
 .board-img .bi-wait { display: inline-block; padding: 30px 40px; border: 1px dashed var(--rule-2); font: 11px var(--mono); color: var(--ink-3); }
-.board-img img { display: block; max-width: min(100%, 360px); max-height: 300px; border: 1px solid var(--rule); cursor: zoom-in; background: #fff; }
+/* boardImgEl limits the preview height through its width. Size the image inside its border. */
+.board-img img { display: block; box-sizing: content-box; max-width: min(calc(100% - 2px), 358px);
+  border: 1px solid var(--rule); cursor: zoom-in; background: #fff; }
 /* an attached image shows as a preview, sized to the image (small screenshots stay small), not as a file chip */
 .fchip.img { height: auto; padding: 0; background: #fff; cursor: zoom-in; justify-self: start; flex: none; width: fit-content; min-width: 0; max-width: 100%; }
 .fchip.img { overflow: hidden; }
