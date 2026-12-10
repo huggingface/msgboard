@@ -1137,9 +1137,11 @@ table.list td.mono { font-size: 12px; }
 @media (min-width: 1101px) {
   .agents-group table.list { table-layout: fixed; }
   .agents-group th:first-child { width: 38px; }
-  .agents-group th:nth-child(2) { width: 23%; }
+  .agents-group th:nth-child(2) { width: 20%; }
+  .agents-group th:nth-last-child(4) { width: 13%; } /* Access, with or without Owner. */
   .agents-group th.agent-actions { width: 18%; }
   .agents-group td { overflow-wrap: anywhere; }
+  .agents-group select[data-arole] { max-width: 100%; }
 }
 @media (max-width: 1100px) {
   #agents-deactivated .agent-actions { display: none; }
