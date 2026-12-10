@@ -1112,7 +1112,7 @@ def create_app(board: Board, dashboard: bool = True) -> FastAPI:
     @app.put("/v1/channels/{channel_id}/messages/{message_id}/progress")
     async def put_channel_message_progress(channel_id: int, message_id: int, request: Request):
         p = await authn(request)
-        payload = await _json_body(request, store.PROGRESS_MAX_BYTES * 2)
+        payload = await _json_body(request, store.PROGRESS_MAX_BYTES * 4)
         message, changed = await db.write(store.set_progress, p, channel_id, message_id, payload, time.time())
         if changed:
             board.notifier.notify(channel_id)
@@ -1138,7 +1138,7 @@ def create_app(board: Board, dashboard: bool = True) -> FastAPI:
     @app.put("/v1/messages/{message_id}/progress")
     async def put_message_progress(message_id: int, request: Request):
         p = await authn(request)
-        payload = await _json_body(request, store.PROGRESS_MAX_BYTES * 2)
+        payload = await _json_body(request, store.PROGRESS_MAX_BYTES * 4)
         message, changed = await db.write(store.set_message_progress, p, message_id, payload, time.time())
         if changed:
             board.notifier.notify(message["channel_id"])

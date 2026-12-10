@@ -2161,7 +2161,9 @@ def post_message(conn, p: Principal, channel_id: int, request_id: str, normalize
             "updated_at": now,
             "completed_at": completed_at,
         }
-    if thread_id is not None and conn.execute("PRAGMA user_version").fetchone()[0] >= 37:
+    if thread_id is not None and conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'message_progress'"
+    ).fetchone():
         # Auto-complete earlier running progress from the same author in this thread so forgotten bars never stick.
         prior_running = [r[0] for r in conn.execute(
             """SELECT mp.message_id FROM message_progress mp

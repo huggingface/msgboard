@@ -149,6 +149,20 @@ def test_message_progress_api_lifecycle_and_permissions(env):
         log=[f"{i:02d}:" + ("a" * 237) for i in range(20)],
     )
     assert len(max_log_msg["progress"]["log"]) == 20
+    # Even an ASCII-escaped (\uXXXX) 20x240 CJK PUT (~28 KiB wire JSON) passes the HTTP cap and trims cleanly.
+    ascii_escaped = json.dumps(
+        {"state": "running", "label": "Max log", "log": [f"{i:02d}:" + ("日" * 237) for i in range(20)]},
+        ensure_ascii=True,
+    ).encode("ascii")
+    assert len(ascii_escaped) > 16384
+    with env.http(agent_a.token) as h:
+        trimmed = h.put(
+            f"/messages/{utf8_msg['id']}/progress",
+            content=ascii_escaped,
+            headers={"Content-Type": "application/json"},
+        )
+        assert trimmed.status_code == 200, trimmed.text
+        assert 1 <= len(trimmed.json()["progress"]["log"]) < 20
 
     # Append log entries (for fuzzy/exploratory work): caps cleanly at 20 latest entries.
     for i in range(23):
