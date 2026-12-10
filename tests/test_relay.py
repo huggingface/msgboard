@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from datetime import datetime
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import quote
@@ -543,6 +544,71 @@ def test_source_access_rechecked_before_delivery(env, tmp_path):
             assert denied.status_code == 404
             status = (await api.get("/v1/agents/" + reg["id"], headers=admin)).json()
             assert status["delivered_total"] == 0 and status["failed"] == 1
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("push", [False, True])
+def test_transient_source_fetch_retries_before_submission(env, tmp_path, push):
+    async def check():
+        channel = env.op.create_channel("source-retry")["id"]
+        _, token, _ = new_agent(env, "retry-worker", channel)
+        faults, submissions = {}, []
+        async with httpx.AsyncClient() as upstream:
+            async def board_boundary(request):
+                fault = faults.pop(request.url.path, None)
+                if fault == "network":
+                    raise httpx.ReadTimeout("upstream unavailable", request=request)
+                if fault:
+                    return httpx.Response(fault, headers={"Retry-After": "2"})
+                return await upstream.send(request)
+
+            async def session_boundary(request):
+                if request.method == "GET":
+                    return httpx.Response(200, json={"state": "waiting"})
+                submissions.append(json.loads(request.content)["requestId"])
+                return httpx.Response(200, json={"ok": True})
+
+            adapter = HTTPAdapter({"one": {"status_url": "http://session/status", "prompt_url": "http://session/prompt"}}, transport=httpx.MockTransport(session_boundary))
+            async with running(env, tmp_path / "relay", board_transport=httpx.MockTransport(board_boundary), adapters={"session": adapter}) as (relay, api, admin):
+                reg, _ = await register(api, admin, env, token, adapter_ref="session" if push else "pull")
+                aid, worker = reg["id"], await worker_for(reg)
+                for fault in (503, 429, "network"):
+                    source = env.op.post(channel, "@retry-worker inspect")
+                    await relay.poll_once(aid)
+                    path = "/v1/messages/" + str(source["id"])
+                    faults[path] = fault
+                    before = len(submissions)
+                    started = datetime.now().timestamp()
+                    if push:
+                        assert not await relay.dispatch_once(aid)
+                    else:
+                        response = await api.post(f"/v1/agents/{aid}/next", headers=worker)
+                        assert response.status_code == (503 if fault == "network" else fault)
+                    rows = (await api.get(f"/v1/agents/{aid}/deliveries", headers=admin)).json()["deliveries"]
+                    queued = next(r for r in rows if r["message_id"] == source["id"])
+                    assert queued["state"] == "queued" and queued["accepted_at"] is None
+                    assert queued["error_code"].endswith("http_503" if fault == "network" else f"http_{fault}")
+                    due = datetime.fromisoformat(queued["retry_at"].replace("Z", "+00:00")).timestamp()
+                    assert due >= started + 2 and len(submissions) == before
+                    # Observe the persisted retry deadline; no internal clock or
+                    # database mutation can turn this into a successful retry.
+                    if push:
+                        assert not await relay.dispatch_once(aid)
+                    else:
+                        assert (await api.post(f"/v1/agents/{aid}/next", headers=worker)).status_code == 204
+                    async with asyncio.timeout(5):
+                        while datetime.now().timestamp() < due:
+                            await asyncio.sleep(.02)
+                    if push:
+                        assert await relay.dispatch_once(aid)
+                        assert submissions[before:] == [queued["id"]]
+                    else:
+                        item = await pull(api, aid, worker)
+                        assert item["id"] == queued["id"] and item["message"]["id"] == source["id"]
+                    ack = await api.post(f"/v1/deliveries/{queued['id']}/ack", headers=worker, json={"status": "handled"})
+                    assert ack.status_code == 200 and ack.json()["state"] == "handled"
+                    assert len((await api.get(f"/v1/agents/{aid}/deliveries", headers=admin)).json()["deliveries"]) == len(rows)
 
     asyncio.run(check())
 

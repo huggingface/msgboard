@@ -144,6 +144,7 @@ class Relay:
             "accepted_at": stamp(row["accepted_at"]),
             "handled_at": stamp(row["handled_at"]),
             "error_code": row["error"],
+            "retry_at": stamp(row["retry_at"]) if row["retry_at"] else None,
         }
 
     def deliveries(self, agent_id, *, state=None, after=0, limit=50):
@@ -730,6 +731,33 @@ class Relay:
             and self.delivery_row(row["id"])["state"] == "dispatching"
         )
 
+    def source_error(self, agent, row, exc):
+        # No adapter has been called yet: temporary read failures are safe to
+        # retry. This must never be used for an ambiguous prompt submission.
+        if exc.status in (408, 429) or 500 <= exc.status < 600:
+            delay = min(60, 2 ** min(row["attempts"], 6))
+            try:
+                delay = max(delay, min(300, float(exc.headers.get("Retry-After", 0))))
+            except ValueError:
+                pass
+            with self.store.write() as db:
+                current = db.execute(
+                    "SELECT * FROM deliveries WHERE id=?", (row["id"],)
+                ).fetchone()
+                if current["state"] != "dispatching":
+                    return
+                self.release(db, current, f"{exc.code}:http_{exc.status}")
+                db.execute(
+                    "UPDATE deliveries SET retry_at=? WHERE id=?",
+                    (time.time() + delay, row["id"]),
+                )
+                self.store.event(db, row["agent"], "source_retry", row["id"])
+                self.finish_removal(db, row["agent"])
+        else:
+            self.failed(row, exc.code)
+            if exc.status in (401, 403):
+                self.poll_error(agent, exc)
+
     def release(self, db, row, error):
         enabled = db.execute(
             "SELECT enabled FROM agents WHERE id=?", (row["agent"],)
@@ -749,9 +777,7 @@ class Relay:
         try:
             message = await self.source(row)
         except ApiError as exc:
-            self.failed(row, exc.code)
-            if exc.status in (401, 403):
-                self.poll_error(agent, exc)
+            self.source_error(agent, row, exc)
             return False
         outcome, error = await self.adapters[row["adapter"]].send(
             row["session"],
@@ -803,9 +829,7 @@ class Relay:
                     self.accepted(db, current)
             return self.delivery(self.delivery_row(row["id"])) | {"message": message}
         except ApiError as exc:
-            self.failed(row, exc.code)
-            if exc.status in (401, 403):
-                self.poll_error(agent, exc)
+            self.source_error(agent, row, exc)
             raise
 
     def ack(self, delivery_id):
