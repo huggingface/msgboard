@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 import secrets
 import sqlite3
@@ -1821,7 +1822,8 @@ def _message_json(row) -> dict:
         "edited_at": row["edited_at"],
         "history": bool(row["imported"]),
         "imported_from": json.loads(row["import_source"]) if row["import_source"] else None,
-        "pinned": None,   # filled in by _attach_pins where messages are read
+        "pinned": None,     # filled in by _attach_pins where messages are read
+        "progress": None,   # filled in by _attach_progress where messages are read
     }
 
 
@@ -1841,17 +1843,186 @@ def _attach_pins(conn, messages: list[dict], viewer: Principal | None = None) ->
         m["pinned"] = None if r is None else {"at": r[1], "by": None if r[2] is None else
                                               {"id": r[2], "external_id": r[3], "display_name": r[4], "identity_type": r[5],
                                                **_status_flags(r[6], r[7], r[8], r[2], vis)}}
+    _attach_progress(conn, messages)
+
+
+PROGRESS_STATES = ("running", "done", "failed", "cancelled")
+PROGRESS_TERMINAL_STATES = ("done", "failed", "cancelled")
+PROGRESS_STEP_STATUSES = ("done", "active", "pending")
+PROGRESS_MAX_STEPS = 20
+PROGRESS_MAX_LOG = 20
+PROGRESS_MAX_BYTES = 8192
+PROGRESS_ALLOWED_KEYS = frozenset({
+    "state", "label", "detail", "percent", "current", "total",
+    "expected_seconds", "eta_seconds", "steps", "text", "log",
+})
+
+
+def _encode_progress(fields: dict) -> str:
+    return json.dumps(fields, separators=(",", ":"), sort_keys=True, ensure_ascii=False)
+
+
+def _trim_and_encode_progress(fields: dict) -> str:
+    """Serialize progress as compact UTF-8 JSON, trimming oldest log lines if needed to fit PROGRESS_MAX_BYTES."""
+    encoded = _encode_progress(fields)
+    if len(encoded.encode("utf-8")) > PROGRESS_MAX_BYTES and isinstance(fields.get("log"), list):
+        log = list(fields["log"])
+        while len(encoded.encode("utf-8")) > PROGRESS_MAX_BYTES and len(log) > 1:
+            log.pop(0)
+            fields["log"] = log
+            encoded = _encode_progress(fields)
+    if len(encoded.encode("utf-8")) > PROGRESS_MAX_BYTES:
+        raise ApiError(413, "too_large", f"progress payload exceeds {PROGRESS_MAX_BYTES} bytes")
+    return encoded
+
+
+def _num(val: Any, name: str, *, lo: float = 0, hi: float | None = None, gt: float | None = None) -> int | float:
+    if isinstance(val, bool) or not isinstance(val, (int, float)) or not math.isfinite(val):
+        raise bad_request(f"progress.{name} must be a finite number")
+    if gt is not None and val <= gt:
+        raise bad_request(f"progress.{name} must be > {gt}")
+    if val < lo or (hi is not None and val > hi):
+        bound = f"{lo}..{hi}" if hi is not None else f">= {lo}"
+        raise bad_request(f"progress.{name} must be in {bound}")
+    return val
+
+
+def normalize_progress(payload: Any, *, now: float | None = None, allow_state_only: bool = False) -> tuple[str, dict]:
+    """Validate and normalize a message progress payload. Returns (state, fields_dict)."""
+    if not isinstance(payload, dict):
+        raise bad_request("progress must be a JSON object")
+    unknown = set(payload) - PROGRESS_ALLOWED_KEYS
+    if unknown:
+        raise bad_request(f"unknown progress fields: {sorted(unknown)}")
+    state = payload.get("state", "running")
+    if not isinstance(state, str) or state not in PROGRESS_STATES:
+        raise bad_request(f"progress.state must be one of {list(PROGRESS_STATES)}")
+    fields: dict[str, Any] = {}
+    if "label" in payload and payload["label"] is not None:
+        label = payload["label"]
+        if not isinstance(label, str) or len(label.strip()) > 120:
+            raise bad_request("progress.label must be a string of at most 120 characters")
+        reject_control_chars(label)
+        if label.strip():
+            fields["label"] = label.strip()
+    if "detail" in payload and payload["detail"] is not None:
+        detail = payload["detail"]
+        if not isinstance(detail, str) or len(detail.strip()) > 200:
+            raise bad_request("progress.detail must be a string of at most 200 characters")
+        reject_control_chars(detail)
+        if detail.strip():
+            fields["detail"] = detail.strip()
+    if "percent" in payload and payload["percent"] is not None:
+        fields["percent"] = _num(payload["percent"], "percent", lo=0, hi=100)
+    if "current" in payload and payload["current"] is not None:
+        fields["current"] = _num(payload["current"], "current", lo=0)
+    if "total" in payload and payload["total"] is not None:
+        fields["total"] = _num(payload["total"], "total", lo=0, gt=0)
+    if "expected_seconds" in payload and payload["expected_seconds"] is not None:
+        fields["expected_seconds"] = _num(payload["expected_seconds"], "expected_seconds", lo=0, hi=86400 * 30, gt=0)
+    if "eta_seconds" in payload and payload["eta_seconds"] is not None:
+        fields["eta_seconds"] = _num(payload["eta_seconds"], "eta_seconds", lo=0, hi=86400 * 30)
+    if "text" in payload and payload["text"] is not None:
+        text = payload["text"]
+        if not isinstance(text, str) or len(text) > 2000:
+            raise bad_request("progress.text must be a string of at most 2000 characters")
+        reject_control_chars(text)
+        if text.strip():
+            fields["text"] = text.strip()
+    if "steps" in payload and payload["steps"] is not None:
+        steps = payload["steps"]
+        if not isinstance(steps, list) or len(steps) > PROGRESS_MAX_STEPS:
+            raise bad_request(f"progress.steps must be a list of at most {PROGRESS_MAX_STEPS} items")
+        clean_steps = []
+        for item in steps:
+            if not isinstance(item, dict):
+                raise bad_request("each progress step must be an object")
+            bad_keys = set(item) - {"label", "status", "duration_s"}
+            if bad_keys:
+                raise bad_request(f"unknown progress step fields: {sorted(bad_keys)}")
+            slabel = item.get("label")
+            if not isinstance(slabel, str) or not slabel.strip() or len(slabel.strip()) > 120:
+                raise bad_request("each progress step needs a non-empty label of at most 120 characters")
+            reject_control_chars(slabel)
+            status = item.get("status", "pending")
+            if not isinstance(status, str) or status not in PROGRESS_STEP_STATUSES:
+                raise bad_request(f"progress step status must be one of {list(PROGRESS_STEP_STATUSES)}")
+            step_out: dict[str, Any] = {"label": slabel.strip(), "status": status}
+            if "duration_s" in item and item["duration_s"] is not None:
+                step_out["duration_s"] = _num(item["duration_s"], "steps[].duration_s", lo=0, hi=86400 * 30)
+            clean_steps.append(step_out)
+        if clean_steps:
+            fields["steps"] = clean_steps
+    if "log" in payload and payload["log"] is not None:
+        entries = payload["log"]
+        if not isinstance(entries, list) or len(entries) > PROGRESS_MAX_LOG:
+            raise bad_request(f"progress.log must be a list of at most {PROGRESS_MAX_LOG} items")
+        clean_log = []
+        for entry in entries:
+            if isinstance(entry, str):
+                etext, eat = entry, now
+            elif isinstance(entry, dict):
+                bad_keys = set(entry) - {"text", "at"}
+                if bad_keys:
+                    raise bad_request(f"unknown progress log fields: {sorted(bad_keys)}")
+                etext = entry.get("text")
+                eat = entry.get("at", now)
+                if eat is not None:
+                    eat = _num(eat, "log[].at", lo=0)
+            else:
+                raise bad_request("each progress log item must be a string or {text, at?}")
+            if not isinstance(etext, str) or not etext.strip() or len(etext.strip()) > 240:
+                raise bad_request("each progress log entry needs text of 1..240 characters")
+            reject_control_chars(etext)
+            clean_log.append({"text": etext.strip(), "at": eat})
+        if clean_log:
+            fields["log"] = clean_log
+    _trim_and_encode_progress(fields)
+    return state, fields
+
+
+def _attach_progress(conn, messages: list[dict]) -> None:
+    if not messages:
+        return
+    ids = [m["id"] for m in messages]
+    rows = {r["message_id"]: r for r in conn.execute(
+        f"SELECT * FROM message_progress WHERE message_id IN ({','.join('?' * len(ids))})", ids
+    )}
+    for m in messages:
+        r = rows.get(m["id"])
+        if r is None:
+            m["progress"] = None
+            continue
+        fields = json.loads(r["payload_json"]) if r["payload_json"] else {}
+        m["progress"] = {
+            **fields,
+            "state": r["state"],
+            "started_at": r["started_at"],
+            "updated_at": r["updated_at"],
+            "completed_at": r["completed_at"],
+        }
+
+
+def _bump_edit_rev(conn, channel_id: int, message_ids: list[int]) -> None:
+    if not message_ids:
+        return
+    rev = conn.execute("SELECT edit_rev FROM channels WHERE id = ?", (channel_id,)).fetchone()[0]
+    for mid in message_ids:
+        rev += 1
+        conn.execute("UPDATE messages SET edit_rev = ? WHERE id = ?", (rev, mid))
+    conn.execute("UPDATE channels SET edit_rev = ? WHERE id = ?", (rev, channel_id))
 
 
 def normalize_payload(channel_id: int, payload: Any) -> tuple[dict, str]:
     if not isinstance(payload, dict):
         raise bad_request("request body must be a JSON object")
-    unknown = set(payload) - {"body", "reply_to", "attachments"}
+    unknown = set(payload) - {"body", "reply_to", "attachments", "progress"}
     if unknown:
         raise bad_request(f"unknown fields: {sorted(unknown)}")
     body = payload.get("body")
     reply_to = payload.get("reply_to")
     attachments = payload.get("attachments") or []
+    progress_raw = payload.get("progress")
     if not isinstance(body, str):
         raise bad_request("body must be a string")
     if len(body.encode()) > LIMITS.max_body_bytes:
@@ -1861,12 +2032,18 @@ def normalize_payload(channel_id: int, payload: Any) -> tuple[dict, str]:
     if (not isinstance(attachments, list) or not all(isinstance(a, str) for a in attachments)
             or len(attachments) > LIMITS.max_attachments_per_message):
         raise bad_request(f"attachments must be a list of at most {LIMITS.max_attachments_per_message} ids")
+    progress_norm = None
+    if progress_raw is not None:
+        pstate, pfields = normalize_progress(progress_raw)
+        progress_norm = {"state": pstate, "fields": pfields}
     normalized = {
         "channel_id": channel_id,
         "body": body,
         "reply_to": reply_to,
         "attachments": list(dict.fromkeys(attachments)),   # keep the order they were attached in
     }
+    if progress_norm is not None:
+        normalized["progress"] = progress_norm
     # The fingerprint sorts attachments (order does not make a different message) and keeps
     # "metadata": None so it matches messages stored before that field was removed.
     fingerprint = dict(normalized, attachments=sorted(normalized["attachments"]), metadata=None)
@@ -1922,6 +2099,7 @@ def post_message(conn, p: Principal, channel_id: int, request_id: str, normalize
         out = _message_json(prior)
         _attach_mentions(conn, [out], p)
         _attach_reactions(conn, [out], p.id, p)
+        _attach_progress(conn, [out])
         return out, False
     if channel["archived"]:
         raise conflict("channel_archived", "channel is archived")
@@ -1962,12 +2140,52 @@ def post_message(conn, p: Principal, channel_id: int, request_id: str, normalize
         if joined.rowcount:
             audit(conn, p.id, "channel.add_member", f"channel:{channel_id}", {"principal_id": p.id}, now)
     _record_mentions(conn, channel, cur.lastrowid, normalized["body"], p.id)
+    out_progress = None
+    if normalized.get("progress") is not None:
+        pinfo = normalized["progress"]
+        pstate = pinfo["state"]
+        pfields = dict(pinfo["fields"])
+        if "log" in pfields:
+            pfields["log"] = [{"text": e["text"], "at": now if e.get("at") is None else e["at"]} for e in pfields["log"]]
+        encoded = _trim_and_encode_progress(pfields)
+        completed_at = now if pstate in PROGRESS_TERMINAL_STATES else None
+        conn.execute(
+            """INSERT INTO message_progress (message_id, state, payload_json, started_at, updated_at, completed_at)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (cur.lastrowid, pstate, encoded, now, now, completed_at),
+        )
+        out_progress = {
+            **pfields,
+            "state": pstate,
+            "started_at": now,
+            "updated_at": now,
+            "completed_at": completed_at,
+        }
+    if thread_id is not None and conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'message_progress'"
+    ).fetchone():
+        # Auto-complete earlier running progress from the same author in this thread so forgotten bars never stick.
+        prior_running = [r[0] for r in conn.execute(
+            """SELECT mp.message_id FROM message_progress mp
+               JOIN messages m ON m.id = mp.message_id
+               WHERE m.channel_id = ? AND m.sender_id = ? AND m.id != ?
+                 AND (m.id = ? OR m.thread_id = ?) AND mp.state = 'running'""",
+            (channel_id, p.id, cur.lastrowid, thread_id, thread_id),
+        )]
+        if prior_running:
+            conn.execute(
+                f"UPDATE message_progress SET state = 'done', updated_at = ?, completed_at = ? "
+                f"WHERE message_id IN ({','.join('?' * len(prior_running))})",
+                (now, now, *prior_running),
+            )
+            _bump_edit_rev(conn, channel_id, prior_running)
     if channel["kind"] == "dm":
         _unhide_dm_for_members(conn, channel_id, p.id, thread_id, cur.lastrowid)
     row = conn.execute(MESSAGE_SELECT + " WHERE m.id = ?", (cur.lastrowid,)).fetchone()
     out = _message_json(row)
     _attach_mentions(conn, [out], p)
     _attach_reactions(conn, [out], p.id, p)
+    out["progress"] = out_progress
     return out, True
 
 
@@ -2552,6 +2770,174 @@ def react_message(conn, p: Principal, message_id: int, emoji, on: bool, now: flo
         raise not_found("no such message")
     try:
         return react(conn, p, row["channel_id"], message_id, emoji, on, now)
+    except ApiError as e:
+        if e.status == 404:
+            raise not_found("no such message") from None
+        raise
+
+
+def set_progress(conn, p: Principal, channel_id: int, message_id: int, payload: Any, now: float) -> tuple[dict, bool]:
+    """Create or replace live progress attached to your own message. Bumps edit_rev (not next_seq)."""
+    channel = channel_for(conn, p, channel_id, "messages:write")
+    msg = conn.execute("SELECT id, sender_id FROM messages WHERE id = ? AND channel_id = ?",
+                       (message_id, channel_id)).fetchone()
+    if msg is None:
+        raise not_found("no such message in this channel")
+    if msg["sender_id"] != p.id:
+        raise forbidden("only the message author can update its progress")
+    if channel["archived"]:
+        raise conflict("channel_archived", "channel is archived")
+    state, fields = normalize_progress(payload, now=now)
+    existing = conn.execute("SELECT * FROM message_progress WHERE message_id = ?", (message_id,)).fetchone()
+    if existing is not None and state in PROGRESS_TERMINAL_STATES:
+        # Terminal PUTs always merge onto existing fields so steps, label and log stay inspectable;
+        # passing null explicitly clears a field.
+        prev = json.loads(existing["payload_json"]) if existing["payload_json"] else {}
+        for k, v in payload.items():
+            if k != "state" and v is None:
+                prev.pop(k, None)
+        prev.update(fields)
+        fields = prev
+    elif existing is not None and state == "running" and not fields and set(payload) <= {"state"}:
+        # Bare {"state": "running"} heartbeat preserves existing metadata and refreshes updated_at.
+        fields = json.loads(existing["payload_json"]) if existing["payload_json"] else {}
+    encoded = _trim_and_encode_progress(fields)
+    started_at = existing["started_at"] if existing is not None else now
+    completed_at = None if state == "running" else (existing["completed_at"] if existing is not None and existing["completed_at"] is not None and existing["state"] == state else now)
+    changed = (existing is None or existing["state"] != state or existing["payload_json"] != encoded)
+    if existing is None:
+        conn.execute(
+            """INSERT INTO message_progress (message_id, state, payload_json, started_at, updated_at, completed_at)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (message_id, state, encoded, started_at, now, completed_at),
+        )
+    else:
+        conn.execute(
+            """UPDATE message_progress SET state = ?, payload_json = ?, updated_at = ?, completed_at = ?
+               WHERE message_id = ?""",
+            (state, encoded, now, completed_at, message_id),
+        )
+    # Bump edit_rev on every update (even heartbeat timestamp refreshes while running) so UI staleness resets.
+    if changed or state == "running":
+        _bump_edit_rev(conn, channel_id, [message_id])
+        changed = True
+    out = _message_json(conn.execute(MESSAGE_SELECT + " WHERE m.id = ?", (message_id,)).fetchone())
+    _attach_mentions(conn, [out], p)
+    _attach_reactions(conn, [out], p.id, p)
+    _attach_pins(conn, [out], p)
+    return out, changed
+
+
+def set_message_progress(conn, p: Principal, message_id: int, payload: Any, now: float) -> tuple[dict, bool]:
+    row = conn.execute("SELECT channel_id FROM messages WHERE id = ?", (message_id,)).fetchone()
+    if row is None:
+        raise not_found("no such message")
+    try:
+        return set_progress(conn, p, row["channel_id"], message_id, payload, now)
+    except ApiError as e:
+        if e.status == 404:
+            raise not_found("no such message") from None
+        raise
+
+
+def append_progress_log(conn, p: Principal, channel_id: int, message_id: int, payload: Any, now: float) -> tuple[dict, bool]:
+    """Append one timestamped free-text line to a message's progress log (keeps the latest 20 entries)."""
+    channel = channel_for(conn, p, channel_id, "messages:write")
+    msg = conn.execute("SELECT id, sender_id FROM messages WHERE id = ? AND channel_id = ?",
+                       (message_id, channel_id)).fetchone()
+    if msg is None:
+        raise not_found("no such message in this channel")
+    if msg["sender_id"] != p.id:
+        raise forbidden("only the message author can update its progress")
+    if channel["archived"]:
+        raise conflict("channel_archived", "channel is archived")
+    if not isinstance(payload, dict):
+        raise bad_request("request body must be a JSON object")
+    unknown = set(payload) - {"text", "label", "state"}
+    if unknown:
+        raise bad_request(f"unknown fields: {sorted(unknown)}")
+    text = payload.get("text")
+    if not isinstance(text, str) or not text.strip() or len(text.strip()) > 240:
+        raise bad_request("text must be a non-empty string of at most 240 characters")
+    reject_control_chars(text)
+    existing = conn.execute("SELECT * FROM message_progress WHERE message_id = ?", (message_id,)).fetchone()
+    fields = json.loads(existing["payload_json"]) if existing is not None and existing["payload_json"] else {}
+    state = payload.get("state", existing["state"] if existing is not None else "running")
+    if not isinstance(state, str) or state not in PROGRESS_STATES:
+        raise bad_request(f"state must be one of {list(PROGRESS_STATES)}")
+    if "label" in payload and payload["label"] is not None:
+        label = payload["label"]
+        if not isinstance(label, str) or len(label.strip()) > 120:
+            raise bad_request("label must be a string of at most 120 characters")
+        reject_control_chars(label)
+        if label.strip():
+            fields["label"] = label.strip()
+    log = list(fields.get("log") or [])
+    log.append({"text": text.strip(), "at": now})
+    log = log[-PROGRESS_MAX_LOG:]
+    fields["log"] = log
+    encoded = _trim_and_encode_progress(fields)
+    started_at = existing["started_at"] if existing is not None else now
+    completed_at = None if state == "running" else (existing["completed_at"] if existing is not None and existing["completed_at"] is not None and existing["state"] == state else now)
+    if existing is None:
+        conn.execute(
+            """INSERT INTO message_progress (message_id, state, payload_json, started_at, updated_at, completed_at)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (message_id, state, encoded, started_at, now, completed_at),
+        )
+    else:
+        conn.execute(
+            """UPDATE message_progress SET state = ?, payload_json = ?, updated_at = ?, completed_at = ?
+               WHERE message_id = ?""",
+            (state, encoded, now, completed_at, message_id),
+        )
+    _bump_edit_rev(conn, channel_id, [message_id])
+    out = _message_json(conn.execute(MESSAGE_SELECT + " WHERE m.id = ?", (message_id,)).fetchone())
+    _attach_mentions(conn, [out], p)
+    _attach_reactions(conn, [out], p.id, p)
+    _attach_pins(conn, [out], p)
+    return out, True
+
+
+def append_message_progress_log(conn, p: Principal, message_id: int, payload: Any, now: float) -> tuple[dict, bool]:
+    row = conn.execute("SELECT channel_id FROM messages WHERE id = ?", (message_id,)).fetchone()
+    if row is None:
+        raise not_found("no such message")
+    try:
+        return append_progress_log(conn, p, row["channel_id"], message_id, payload, now)
+    except ApiError as e:
+        if e.status == 404:
+            raise not_found("no such message") from None
+        raise
+
+
+def clear_progress(conn, p: Principal, channel_id: int, message_id: int) -> tuple[dict, bool]:
+    """Remove the progress widget from your own message. Idempotent."""
+    channel = channel_for(conn, p, channel_id, "messages:write")
+    msg = conn.execute("SELECT id, sender_id FROM messages WHERE id = ? AND channel_id = ?",
+                       (message_id, channel_id)).fetchone()
+    if msg is None:
+        raise not_found("no such message in this channel")
+    if msg["sender_id"] != p.id:
+        raise forbidden("only the message author can clear its progress")
+    if channel["archived"]:
+        raise conflict("channel_archived", "channel is archived")
+    changed = conn.execute("DELETE FROM message_progress WHERE message_id = ?", (message_id,)).rowcount > 0
+    if changed:
+        _bump_edit_rev(conn, channel_id, [message_id])
+    out = _message_json(conn.execute(MESSAGE_SELECT + " WHERE m.id = ?", (message_id,)).fetchone())
+    _attach_mentions(conn, [out], p)
+    _attach_reactions(conn, [out], p.id, p)
+    _attach_pins(conn, [out], p)
+    return out, changed
+
+
+def clear_message_progress(conn, p: Principal, message_id: int) -> tuple[dict, bool]:
+    row = conn.execute("SELECT channel_id FROM messages WHERE id = ?", (message_id,)).fetchone()
+    if row is None:
+        raise not_found("no such message")
+    try:
+        return clear_progress(conn, p, row["channel_id"], message_id)
     except ApiError as e:
         if e.status == 404:
             raise not_found("no such message") from None

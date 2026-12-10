@@ -3316,6 +3316,70 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme="paper"] #messages .msg.open-thread .reply-summary-widget,
 [data-theme="paper"] #messages .reply-summary-widget:has(.replies.for-me) { border-color: var(--accent); box-shadow: 2px 2px 0 color-mix(in srgb, var(--accent) 24%, transparent); }
 [data-theme="grid"] #messages .msg.open-thread .reply-summary-header { background: var(--grid-open-bg); color: var(--grid-open-ink); border-color: var(--grid-hi-border); }
+
+/* ---- live message progress widget (aligned with message text in feed and thread) ---- */
+.msg-progress { margin-top: 8px; border: 1px solid var(--rule-2); border-radius: 4px; background: var(--panel); overflow: hidden; font-size: 13px; color: var(--ink); }
+.msg-progress.stale { border-style: dashed; }
+.msg-progress.terminal { border-color: var(--rule); }
+.mp-head { display: flex; align-items: center; gap: 6px 7px; min-height: 32px; padding: 5px 10px; background: var(--panel); font-size: 12px; min-width: 0; }
+.mp-head.open { border-bottom: 1px solid var(--rule); }
+.mp-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--accent, var(--ink)); box-shadow: 0 0 0 1px var(--ink); }
+.msg-progress.stale .mp-dot { background: transparent; box-shadow: none; border: 1.5px solid var(--ink-3); }
+.mp-done-ico, .mp-fail-ico, .mp-cancel-ico { width: 15px; height: 15px; border-radius: 2px; flex: none; display: grid; place-items: center; font: 700 10px/1 var(--mono); }
+.mp-done-ico { background: var(--bg); color: var(--ink-2); border: 1px solid var(--rule-2); }
+.mp-fail-ico { background: var(--ink); color: var(--bg); }
+.mp-cancel-ico { background: var(--bg); color: var(--ink-3); border: 1px dashed var(--rule-2); }
+.mp-label { font-weight: 600; color: var(--ink); flex: 1 1 6em; min-width: 4em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.msg-progress.terminal .mp-label { font-weight: 500; color: var(--ink-2); }
+.mp-summary { color: var(--ink-2); font: 400 11px/1.2 var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mp-badge { padding: 2px 5px; border-radius: 3px; background: var(--bg); color: var(--ink-2); border: 1px solid var(--rule-2); font: 600 9.5px/1.1 var(--mono); letter-spacing: .05em; text-transform: uppercase; flex: none; }
+.mp-toggle { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; padding: 3px 0; font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+.mp-toggle:hover { color: var(--ink); }
+.mp-toggle svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 1.5; flex: none; }
+.mp-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+@media (max-width: 600px) {
+  .mp-head { flex-wrap: wrap; padding: 6px 9px; gap: 4px 6px; }
+  .mp-label { flex: 1 1 8em; min-width: 5em; }
+  .mp-summary { order: 10; flex: 1 0 100%; font-size: 10.5px; padding-left: 14px; }
+}
+.mp-body { padding: 8px 10px 9px; background: var(--bg); display: flex; flex-direction: column; gap: 7px; }
+.mp-bar { height: 6px; background: var(--panel); border: 1px solid var(--rule-2); border-radius: 2px; overflow: hidden; }
+.mp-bar.thin { height: 5px; }
+.mp-fill { height: 100%; background: var(--ink); transition: width .25s ease; }
+.msg-progress.stale .mp-fill { background: repeating-linear-gradient(-45deg, var(--ink-3), var(--ink-3) 4px, var(--rule-2) 4px, var(--rule-2) 8px); }
+.mp-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.mp-step { display: flex; align-items: center; gap: 8px; font-size: 12.5px; line-height: 1.35; }
+.mp-step .ico { width: 15px; height: 15px; border-radius: 2px; display: grid; place-items: center; flex: none; font: 700 10px/1 var(--mono); }
+.mp-step.done .ico { background: var(--ink); color: var(--bg); }
+.mp-step.done .txt { color: var(--ink-2); }
+.mp-step.active .ico { background: var(--accent, var(--ink)); color: var(--on-accent, var(--bg)); box-shadow: inset 0 0 0 1px var(--ink); }
+.mp-step.active .txt { color: var(--ink); font-weight: 500; }
+.mp-step.pending .ico { background: var(--bg); border: 1px solid var(--rule-2); color: transparent; }
+.mp-step.pending .txt { color: var(--ink-3); }
+.mp-step .dur { margin-left: auto; font: 400 10.5px/1 var(--mono); font-variant-numeric: tabular-nums; color: var(--ink-3); white-space: nowrap; }
+.mp-step.active .dur { color: var(--ink-2); }
+.mp-text { font-size: 13px; line-height: 1.5; color: var(--ink); }
+.mp-text p { margin: 0 0 4px; } .mp-text p:last-child { margin-bottom: 0; }
+.mp-text ul { margin: 3px 0 4px; padding-left: 18px; }
+.mp-log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 12px; line-height: 1.4; }
+.mp-log li { display: flex; align-items: baseline; gap: 7px; min-width: 0; }
+.mp-log .at { font: 400 10.5px/1 var(--mono); font-variant-numeric: tabular-nums; color: var(--ink-3); flex: none; }
+.mp-log .txt { color: var(--ink-2); overflow-wrap: anywhere; }
+.mp-log li:last-child .txt { color: var(--ink); }
+.mp-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font: 400 11px/1.2 var(--mono); font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.mp-foot .upd { color: var(--ink-3); margin-left: auto; }
+.msg-progress.stale .mp-foot .upd { color: var(--ink); font-weight: 500; }
+[data-theme="cards"] .msg-progress { border-color: var(--line); background: var(--card2); }
+[data-theme="cards"] .mp-head { background: var(--card2); }
+[data-theme="cards"] .mp-head.open { background: var(--well); border-bottom-color: var(--hair); }
+[data-theme="cards"] .mp-dot { background: var(--mark); }
+[data-theme="cards"] .mp-step.active .ico { background: var(--mark); color: var(--mark-ink); }
+[data-theme="cards"] .mp-body { background: var(--card); }
+[data-theme="cards"] .mp-bar { background: var(--well); border-color: var(--line); }
+[data-theme="terminal"] .msg-progress { border-style: dashed; border-radius: 0; font-family: var(--mono); }
+[data-theme="grid"] .msg-progress, [data-theme="ruled"] .msg-progress { border: 1.5px solid var(--ink); border-radius: 0; }
+[data-theme="messenger"] .msg-progress { border-radius: 10px; background: color-mix(in srgb, var(--bg) 88%, transparent); }
+[data-theme="messenger"] .mp-head { background: transparent; }
 </style>
 <script>
 // Appearance (a personal preference): "light" or "dark" pin the colour scheme, anything else follows the device.
@@ -5937,7 +6001,7 @@ function applyEdit(m, fromPoll = false) {
   const copies = new Set([state.byId.get(m.id), state.panel && state.panel.root, ...state.roots, ...state.thread].filter((x) => x && x.id === m.id));
   copies.forEach((x) => {
     Object.assign(x, { body: m.body, edited_at: m.edited_at, mentions: m.mentions }, m.reactions ? { reactions: m.reactions } : {},
-      "pinned" in m ? { pinned: m.pinned } : {});
+      "pinned" in m ? { pinned: m.pinned } : {}, "progress" in m ? { progress: m.progress } : {});
     if (fromPoll || "has_thread_summary" in m) x.has_thread_summary = !!m.has_thread_summary;
     if (fromPoll) x._summaryRev = (x._summaryRev || 0) + 1;
   });
@@ -7055,6 +7119,7 @@ function messageHTML(m, first, { inThread = false, rootId = null, showChannel = 
   if (m.attachments.length) h += `<div class="files">` + m.attachments.map((a, i) => `<button class="fchip" data-att="${esc(a)}" data-msg="${m.id}" data-idx="${i}">` +
     `<span class="fprev">file</span><span class="fcopy"><span class="fname">loading…</span><span class="fmeta">&nbsp;</span></span></button>`).join("") + `</div>`;
   h += reactionsHTML(m);
+  h += progressHTML(m, where);
   if (!inThread && showInlineSummaryWidget(m)) {
     const r = m.replies || { count: 0, participants: [], last_at: m.created_at };
     const mine = state.view === "threads" ? (m.pinned_unread || 0) : (r.for_me_unread || 0);   // mentions or replies for me in this thread that I have not opened yet
@@ -7108,6 +7173,7 @@ function hydrateMessageList(container) {
   hydrateUnfurls(container);
   wireEditor(container);
   bindInlineSummaries(container);
+  bindProgressWidgets(container);
 }
 // Keep a visible part of the post, rather than an offscreen header whose text may rewrap.
 const nearBottom = (sc) => sc.scrollHeight - sc.scrollTop - sc.clientHeight < 80;
@@ -9810,6 +9876,238 @@ function renderThread(stickToBottom, force = false) {
 }
 
 // Channel summaries load only when expanded. Collapsed rows cause no per-thread requests.
+const progressCollapsed = new Set();
+const progressExpanded = new Set();
+const progressLogOpen = new Set();
+let progressTicker = null;
+function fmtDuration(sec) {
+  const s = Math.max(0, Math.round(sec));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+  if (h) return `${h}:${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
+  return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
+}
+function fmtEta(sec) {
+  const s = Math.max(0, Math.round(sec));
+  if (s < 60) return `~${s}s left`;
+  const m = Math.floor(s / 60), r = s % 60;
+  return r ? `~${m}m ${r}s left` : `~${m}m left`;
+}
+function fmtAgoShort(ts) {
+  const d = Math.max(0, Math.floor(Date.now() / 1000 - ts));
+  if (d < 5) return "just now";
+  if (d < 60) return `${d}s ago`;
+  const m = Math.floor(d / 60);
+  if (m < 60) return `${m}m ago`;
+  return `${Math.floor(m / 60)}h ago`;
+}
+function progressIsStale(p) {
+  if (!p || p.state !== "running") return false;
+  const age = Date.now() / 1000 - (p.updated_at || p.started_at || 0);
+  const threshold = p.expected_seconds ? Math.max(300, p.expected_seconds * 2) : 300;
+  return age > threshold;
+}
+function progressPercent(p) {
+  if (typeof p.percent === "number") return Math.max(0, Math.min(100, p.percent));
+  if (typeof p.current === "number" && typeof p.total === "number" && p.total > 0) {
+    return Math.max(0, Math.min(100, (p.current / p.total) * 100));
+  }
+  if (p.expected_seconds && p.started_at) {
+    const elapsed = Math.max(0, Date.now() / 1000 - p.started_at);
+    return Math.max(0, Math.min(100, (elapsed / p.expected_seconds) * 100));
+  }
+  return null;
+}
+function progressIsOpen(m) {
+  const p = m?.progress;
+  if (!p) return false;
+  return p.state === "running" ? !progressCollapsed.has(m.id) : progressExpanded.has(m.id);
+}
+function progressUpdatedText(p, stale) {
+  if (stale) return `no update for ${fmtAgoShort(p.updated_at).replace(" ago", "")}`;
+  if (p.state === "done") return `completed ${fmtAgoShort(p.completed_at || p.updated_at)}`;
+  if (p.state === "failed") return `failed ${fmtAgoShort(p.completed_at || p.updated_at)}`;
+  if (p.state === "cancelled") return `cancelled ${fmtAgoShort(p.completed_at || p.updated_at)}`;
+  return `updated ${fmtAgoShort(p.updated_at)}`;
+}
+function progressSummaryText(p) {
+  const parts = [];
+  if (typeof p.percent === "number") parts.push(`${Math.round(p.percent)}%`);
+  else if (typeof p.current === "number" && typeof p.total === "number" && p.total > 0) {
+    parts.push(`${Math.round(Math.min(100, (p.current / p.total) * 100))}%`);
+  }
+  if (Array.isArray(p.steps) && p.steps.length) {
+    const done = p.steps.filter((s) => s.status === "done").length;
+    parts.push(`${done}/${p.steps.length} steps`);
+  }
+  if (p.expected_seconds && p.started_at && p.state === "running") {
+    const elapsed = Math.max(0, Date.now() / 1000 - p.started_at);
+    parts.push(`${fmtDuration(elapsed)} / ~${fmtDuration(p.expected_seconds)}`);
+  } else if (typeof p.eta_seconds === "number" && p.state === "running") {
+    parts.push(fmtEta(p.eta_seconds));
+  } else if (p.state !== "running" && p.started_at && p.completed_at && p.completed_at - p.started_at >= 1) {
+    parts.push(fmtDuration(p.completed_at - p.started_at));
+  }
+  return parts.join(" · ");
+}
+function progressHTML(m, where = "feed") {
+  const p = m.progress;
+  if (!p) return "";
+  const running = p.state === "running", done = p.state === "done", failed = p.state === "failed", cancelled = p.state === "cancelled";
+  const stale = progressIsStale(p), open = progressIsOpen(m);
+  const label = p.label || (done ? "Done" : failed ? "Failed" : cancelled ? "Cancelled" : "Working");
+  const summary = progressSummaryText(p);
+  const pct = progressPercent(p);
+  const hasBar = pct !== null;
+  const isTimerOnly = hasBar && typeof p.percent !== "number" && !(typeof p.current === "number" && typeof p.total === "number");
+  const icon = done ? '<span class="mp-done-ico" aria-hidden="true">✓</span>'
+    : failed ? '<span class="mp-fail-ico" aria-hidden="true">×</span>'
+    : cancelled ? '<span class="mp-cancel-ico" aria-hidden="true">–</span>'
+    : '<span class="mp-dot" aria-hidden="true"></span>';
+  const badge = stale ? `<span class="mp-badge mp-badge-stale">Stale · ${esc(fmtAgoShort(p.updated_at).replace(" ago", ""))}</span>`
+    : done ? '<span class="mp-badge mp-badge-done">Done</span>'
+    : failed ? '<span class="mp-badge mp-badge-fail">Failed</span>'
+    : cancelled ? '<span class="mp-badge mp-badge-cancel">Cancelled</span>'
+    : "";
+  const bodyId = `msg-progress-${where}-${m.id}`;
+  let body = "";
+  if (open) {
+    let inner = "";
+    if (hasBar) {
+      inner += `<div class="mp-bar${isTimerOnly ? " thin" : ""}"><div class="mp-fill" style="width:${pct.toFixed(1)}%"></div></div>`;
+    }
+    if (Array.isArray(p.steps) && p.steps.length) {
+      inner += `<ul class="mp-steps">` + p.steps.map((s) => {
+        const ico = s.status === "done" ? "✓" : s.status === "active" ? "▸" : "";
+        const dur = typeof s.duration_s === "number" ? fmtDuration(s.duration_s) : (s.status === "active" && running ? "running…" : "");
+        return `<li class="mp-step ${esc(s.status)}"><span class="ico" aria-hidden="true">${ico}</span><span class="txt">${esc(s.label)}</span>${dur ? `<span class="dur">${esc(dur)}</span>` : ""}</li>`;
+      }).join("") + `</ul>`;
+    }
+    if (p.text) inner += `<div class="mp-text body">${renderDocBody(p.text)}</div>`;
+    if (Array.isArray(p.log) && p.log.length) {
+      const showAll = progressLogOpen.has(m.id) || p.log.length <= 4;
+      const shown = showAll ? p.log : p.log.slice(-4);
+      inner += `<ul class="mp-log">` + shown.map((e) => {
+        const at = e.at ? new Date(e.at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }) : "";
+        return `<li>${at ? `<span class="at">${esc(at)}</span>` : ""}<span class="txt">${esc(e.text)}</span></li>`;
+      }).join("") + `</ul>`;
+      if (p.log.length > 4) {
+        inner += `<div><button type="button" class="linkish" data-progress-log-toggle="${m.id}">${showAll ? "Show fewer updates" : `Show all ${p.log.length} updates`}</button></div>`;
+      }
+    }
+    let leftHtml = "";
+    if (p.detail) leftHtml = `<span>${esc(p.detail)}</span>`;
+    else if (typeof p.current === "number" && typeof p.total === "number") leftHtml = `<span>${esc(`${p.current.toLocaleString()} / ${p.total.toLocaleString()}`)}</span>`;
+    else if (isTimerOnly && running && p.expected_seconds && p.started_at) {
+      const rem = Math.max(0, p.expected_seconds - (Date.now() / 1000 - p.started_at));
+      leftHtml = `<span class="mp-eta">${esc(rem > 0 ? fmtEta(rem) : "past estimate")}</span>`;
+    }
+    const updText = progressUpdatedText(p, stale);
+    inner += `<div class="mp-foot">${leftHtml}<span class="upd">${esc(updText)}</span></div>`;
+    body = `<div class="mp-body" id="${bodyId}">${inner}</div>`;
+  }
+  const cls = `msg-progress${stale ? " stale" : ""}${running ? "" : " terminal"}${failed ? " failed" : ""}${done ? " done" : ""}${cancelled ? " cancelled" : ""}`;
+  return `<section class="${cls}" data-msg-progress="${m.id}" data-progress-where="${where}"${running ? " data-progress-running" : ""} aria-label="Message progress">` +
+    `<div class="mp-head${open ? " open" : ""}">${icon}<span class="mp-label">${esc(label)}</span>${summary ? `<span class="mp-summary">${esc(summary)}</span>` : ""}${badge}` +
+    `<button type="button" class="mp-toggle" data-progress-toggle="${m.id}" aria-expanded="${open}"${open ? ` aria-controls="${bodyId}"` : ""}>Progress ${summaryCaretHTML()}</button></div>${body}</section>`;
+}
+function repaintProgressNodes(mid) {
+  const m = state.byId.get(mid);
+  if (!m) return;
+  document.querySelectorAll(`[data-msg-progress="${mid}"]`).forEach((node) => {
+    const where = node.dataset.progressWhere || "feed";
+    const active = node.contains(document.activeElement) ? document.activeElement : null;
+    const focusSel = active?.hasAttribute("data-progress-toggle") ? "[data-progress-toggle]"
+      : active?.hasAttribute("data-progress-log-toggle") ? "[data-progress-log-toggle]" : null;
+    const next = progressHTML(m, where);
+    if (!next) { node.remove(); return; }
+    const wrap = document.createElement("div");
+    wrap.innerHTML = next;
+    const replacement = wrap.firstElementChild;
+    node.replaceWith(replacement);
+    bindProgressWidgets(replacement.parentElement);
+    if (focusSel) replacement.querySelector(focusSel)?.focus({ preventScroll: true });
+  });
+  syncProgressTicker();
+}
+function tickProgressNode(node, m) {
+  const p = m?.progress;
+  if (!p || p.state !== "running") return;
+  const stale = progressIsStale(p);
+  node.classList.toggle("stale", stale);
+  const head = node.querySelector(".mp-head");
+  const summary = progressSummaryText(p);
+  const summaryEl = node.querySelector(".mp-summary");
+  if (summaryEl && summaryEl.textContent !== summary) summaryEl.textContent = summary;
+  const staleEl = node.querySelector(".mp-badge-stale");
+  if (stale) {
+    const text = `Stale · ${fmtAgoShort(p.updated_at).replace(" ago", "")}`;
+    if (staleEl) { if (staleEl.textContent !== text) staleEl.textContent = text; }
+    else if (head) {
+      const span = document.createElement("span");
+      span.className = "mp-badge mp-badge-stale";
+      span.textContent = text;
+      head.insertBefore(span, head.querySelector(".mp-toggle"));
+    }
+  } else if (staleEl) {
+    staleEl.remove();
+  }
+  const isTimerOnly = typeof p.percent !== "number" && !(typeof p.current === "number" && typeof p.total === "number") && p.expected_seconds && p.started_at;
+  if (isTimerOnly) {
+    const fill = node.querySelector(".mp-fill");
+    const pct = progressPercent(p);
+    if (fill && pct !== null) fill.style.width = `${pct.toFixed(1)}%`;
+    const etaEl = node.querySelector(".mp-eta");
+    if (etaEl) {
+      const rem = Math.max(0, p.expected_seconds - (Date.now() / 1000 - p.started_at));
+      const etaText = rem > 0 ? fmtEta(rem) : "past estimate";
+      if (etaEl.textContent !== etaText) etaEl.textContent = etaText;
+    }
+  }
+  const updEl = node.querySelector(".mp-foot .upd");
+  if (updEl) {
+    const updText = progressUpdatedText(p, stale);
+    if (updEl.textContent !== updText) updEl.textContent = updText;
+  }
+}
+function syncProgressTicker() {
+  const active = document.querySelectorAll("[data-msg-progress][data-progress-running]");
+  if (!active.length) { clearInterval(progressTicker); progressTicker = null; return; }
+  if (progressTicker) return;
+  progressTicker = setInterval(() => {
+    if (document.hidden) return;
+    const nodes = document.querySelectorAll("[data-msg-progress][data-progress-running]");
+    if (!nodes.length) { clearInterval(progressTicker); progressTicker = null; return; }
+    nodes.forEach((node) => {
+      const m = state.byId.get(Number(node.dataset.msgProgress));
+      if (m) tickProgressNode(node, m);
+    });
+  }, 1000);
+}
+function bindProgressWidgets(container) {
+  if (!container) return;
+  container.querySelectorAll("[data-progress-toggle]").forEach((btn) => {
+    btn.onclick = (event) => {
+      event.stopPropagation();
+      const mid = Number(btn.dataset.progressToggle);
+      const m = state.byId.get(mid);
+      if (m?.progress?.state === "running") {
+        if (progressCollapsed.has(mid)) progressCollapsed.delete(mid); else progressCollapsed.add(mid);
+      } else {
+        if (progressExpanded.has(mid)) progressExpanded.delete(mid); else progressExpanded.add(mid);
+      }
+      repaintProgressNodes(mid);
+    };
+  });
+  container.querySelectorAll("[data-progress-log-toggle]").forEach((btn) => {
+    btn.onclick = (event) => {
+      event.stopPropagation();
+      const mid = Number(btn.dataset.progressLogToggle);
+      if (progressLogOpen.has(mid)) progressLogOpen.delete(mid); else progressLogOpen.add(mid);
+      repaintProgressNodes(mid);
+    };
+  });
+  syncProgressTicker();
+}
 const inlineSummaries = new Map();
 let inlineSummaryTimer = null;
 function inlineSummaryOpen(m) {
