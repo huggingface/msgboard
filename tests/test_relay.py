@@ -2,8 +2,8 @@
 
 import asyncio
 import json
-from datetime import datetime
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
 
@@ -19,9 +19,9 @@ def headers(token, **extra):
 
 
 @asynccontextmanager
-async def running(env, folder, **kwargs):
+async def running(env, folder, *, run_workers=False, **kwargs):
     relay = Relay(folder, allowed_boards=[env.url], **kwargs)
-    app = create_relay_app(relay, run_workers=False)
+    app = create_relay_app(relay, run_workers=run_workers)
     async with (
         app.router.lifespan_context(app),
         httpx.AsyncClient(
@@ -481,7 +481,8 @@ def test_http_adapter_ack_race_shared_session_and_ambiguous_restart(env, tmp_pat
     asyncio.run(check())
 
 
-def test_pause_during_session_readiness_check_prevents_submit(env, tmp_path):
+@pytest.mark.parametrize("busy_mentions", [False, True])
+def test_pause_during_session_readiness_check_prevents_submit(env, tmp_path, busy_mentions):
     async def check():
         channel = env.op.create_channel("status-work")["id"]
         _, token, _ = new_agent(env, "status-worker", channel)
@@ -495,7 +496,7 @@ def test_pause_during_session_readiness_check_prevents_submit(env, tmp_path):
                     json={"enabled": False},
                 )
                 assert r.status_code == 200
-                return httpx.Response(200, json={"state": "waiting"})
+                return httpx.Response(200, json={"state": "working" if busy_mentions else "waiting"})
             posts.append(request)
             return httpx.Response(200, json={"ok": True})
 
@@ -507,6 +508,7 @@ def test_pause_during_session_readiness_check_prevents_submit(env, tmp_path):
                 }
             },
             transport=httpx.MockTransport(boundary),
+            busy_mentions=busy_mentions,
         )
         async with running(
             env, tmp_path / "relay", adapters={"session-api": adapter}
@@ -525,6 +527,317 @@ def test_pause_during_session_readiness_check_prevents_submit(env, tmp_path):
             assert not posts
             status = (await api.get("/v1/agents/" + reg["id"], headers=admin)).json()
             assert status["parked"] == 1 and status["delivered_total"] == 0
+
+    asyncio.run(check())
+
+
+def test_busy_mentions_bypass_ordinary_work_and_keep_independent_acks(env, tmp_path):
+    async def check():
+        channel = env.op.create_channel("steering-work")["id"]
+        identity, token, agent = new_agent(env, "steering-worker", channel)
+        state, posts = "waiting", []
+
+        async def boundary(request):
+            if request.method == "GET":
+                return httpx.Response(200, json={"state": state})
+            posts.append(json.loads(request.content)["requestId"])
+            return httpx.Response(200, json={"ok": True})
+
+        adapter = HTTPAdapter(
+            {"one": {"status_url": "http://session/status", "prompt_url": "http://session/prompt"}},
+            busy_mentions=True, ready_states=("waiting", "idle", "working"),
+            transport=httpx.MockTransport(boundary),
+        )
+        async with running(env, tmp_path / "relay", adapters={"session": adapter}) as (relay, api, admin):
+            reg, _ = await register(api, admin, env, token, adapter_ref="session", wake="all", listen={"mode": "joined"})
+            aid, worker = reg["id"], await worker_for(reg)
+            async def rows():
+                return {r["message_id"]: r for r in (await api.get(f"/v1/agents/{aid}/deliveries", headers=admin)).json()["deliveries"]}
+            async def ack(item):
+                response = await api.post(f"/v1/deliveries/{item['id']}/ack", headers=worker, json={"status": "handled"})
+                assert response.status_code == 200
+
+            work = env.op.post(channel, "Implement the feature")
+            await relay.poll_once(aid)
+            assert await relay.dispatch_once(aid)
+            original = (await rows())[work["id"]]
+            state = "working"
+            agent.post(channel, "Working on it", reply_to=work["id"])
+            reply = env.op.post(channel, "more discussion, no request to interrupt", reply_to=work["id"])
+            ordinary = env.op.post(channel, "unrelated channel discussion")
+            dm = env.op.open_dm(identity["id"])["id"]
+            plain_dm = env.op.post(dm, "no mention here either")
+            mention = env.op.post(channel, "@steering-worker change direction", reply_to=work["id"])
+            await relay.poll_once(aid)
+            assert await relay.dispatch_once(aid)
+            current = await rows()
+            assert current[mention["id"]]["state"] == "accepted" and current[mention["id"]]["steering"]
+            assert current[original["message_id"]]["state"] == "accepted"
+            assert all(current[m["id"]]["state"] == "queued" for m in (reply, ordinary, plain_dm))
+            assert posts == [original["id"], current[mention["id"]]["id"]]
+            # Even an accepted mention cannot hide a later course correction.
+            dm_mention = env.op.post(dm, "@steering-worker status please")
+            await relay.poll_once(aid)
+            assert await relay.dispatch_once(aid)
+            current = await rows()
+            assert current[dm_mention["id"]]["state"] == "accepted"
+            await ack(current[mention["id"]])
+            current = await rows()
+            assert current[work["id"]]["state"] == current[dm_mention["id"]]["state"] == "accepted"
+            await ack(current[dm_mention["id"]])
+            await ack(current[work["id"]])
+            # A permissive ready_states setting cannot make ordinary work steer.
+            assert await relay.dispatch_once(aid)
+            assert len(posts) == 3
+            state = "waiting"
+            async with asyncio.timeout(5):
+                while True:
+                    current = await rows()
+                    if all(current[m["id"]]["state"] == "handled" for m in (reply, ordinary, plain_dm)):
+                        break
+                    await relay.dispatch_once(aid)
+                    for item in (await rows()).values():
+                        if item["state"] == "accepted":
+                            await ack(item)
+                    await asyncio.sleep(.02)
+            assert len(posts) == 6 and len(set(posts)) == 6
+            final = (await api.get(f"/v1/agents/{aid}", headers=admin)).json()
+            assert final["handled_total"] == final["delivered_total"] == 6
+            assert final["queued"] == final["accepted_unhandled"] == 0
+
+    asyncio.run(check())
+
+
+def test_busy_mention_rechecks_edits_and_current_activity_before_submit(env, tmp_path):
+    async def check():
+        channel = env.op.create_channel("steering-access", private=True)["id"]
+        identity, token, _ = new_agent(env, "steering-access-worker", channel)
+        posts, suppress = [], False
+        seen, release = asyncio.Event(), asyncio.Event()
+        async with httpx.AsyncClient() as upstream:
+            async def board_boundary(request):
+                response = await upstream.send(request)
+                if suppress and request.url.path == "/v1/activity":
+                    # A board may suppress a ping after its snapshot was queued
+                    # (for example current trust), yet GET/source still lists it.
+                    return httpx.Response(200, json={**response.json(), "messages": []})
+                return response
+
+            async def session_boundary(request):
+                if request.method == "GET":
+                    seen.set()
+                    await release.wait()
+                    return httpx.Response(200, json={"state": "working"})
+                posts.append(request)
+                return httpx.Response(200, json={"ok": True})
+
+            adapter = HTTPAdapter({"one": {"status_url": "http://session/status", "prompt_url": "http://session/prompt"}}, busy_mentions=True, transport=httpx.MockTransport(session_boundary))
+            async with running(env, tmp_path / "relay", adapters={"session": adapter}, board_transport=httpx.MockTransport(board_boundary)) as (relay, api, admin):
+                reg, _ = await register(api, admin, env, token, adapter_ref="session")
+                aid = reg["id"]
+                source = env.op.post(channel, "@steering-access-worker change this")
+                await relay.poll_once(aid)
+                cursor = (await api.get(f"/v1/agents/{aid}", headers=admin)).json()["cursor"]
+                pending = asyncio.create_task(relay.dispatch_once(aid))
+                await asyncio.wait_for(seen.wait(), 3)
+                env.op.edit(channel, source["id"], "actually, ordinary discussion")
+                release.set()
+                assert await pending
+                changed = (await api.get(f"/v1/agents/{aid}/deliveries", headers=admin)).json()["deliveries"][0]
+                assert changed["state"] == "queued" and not changed["mention"] and changed["error_code"] == "mention_changed"
+                assert not posts
+                assert (await api.get(f"/v1/agents/{aid}", headers=admin)).json()["cursor"] == cursor
+                source = env.op.post(channel, "@steering-access-worker current ping eligibility")
+                await relay.poll_once(aid)
+                suppress = True
+                await relay.dispatch_once(aid)
+                assert not posts
+                current = (await api.get(f"/v1/agents/{aid}/deliveries", headers=admin)).json()["deliveries"][-1]
+                assert current["state"] == "queued" and current["error_code"] == "mention_changed"
+                suppress = False
+                env.op.post(channel, "@steering-access-worker loses access")
+                await relay.poll_once(aid)
+                env.op.remove_member(channel, identity["id"])
+                assert not await relay.dispatch_once(aid)
+                current = (await api.get(f"/v1/agents/{aid}/deliveries", headers=admin)).json()["deliveries"][-1]
+                assert current["state"] == "failed" and not posts
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("mode", ["disabled", "refused", "accepted"])
+def test_launcher_busy_mention_capability_and_native_refusal(env, tmp_path, mode):
+    from msgboard.relay.adapters import LauncherAdapter
+
+    async def check():
+        channel = env.op.create_channel("launcher-steering")["id"]
+        _, token, _ = new_agent(env, "launcher-steering-worker", channel)
+        submitted = []
+
+        async def boundary(request):
+            assert request.headers["X-AM-Request"] == "1"
+            assert request.url.params["from"] == "controller"
+            if request.method == "GET":
+                if mode == "disabled":
+                    assert request.url.path.endswith("/wait")
+                else:
+                    assert request.url.path == "/api/agents/session"
+                return httpx.Response(200, json={"id": "session", "state": "working", "matched": False})
+            submitted.append(json.loads(request.content)["requestId"])
+            if mode == "refused":
+                return httpx.Response(409, json={"code": "codex-task-busy"})
+            return httpx.Response(200, json={"ok": True, "id": "session"})
+
+        adapter = LauncherAdapter("http://127.0.0.1:9000", "controller", {"one": "session"}, busy_mentions=mode != "disabled", transport=httpx.MockTransport(boundary))
+        async with running(env, tmp_path / "relay", adapters={"managed": adapter}) as (relay, api, admin):
+            reg, _ = await register(api, admin, env, token, adapter_ref="managed")
+            env.op.post(channel, "@launcher-steering-worker status")
+            await relay.poll_once(reg["id"])
+            assert await relay.dispatch_once(reg["id"])
+            item = (await api.get(f"/v1/agents/{reg['id']}/deliveries", headers=admin)).json()["deliveries"][0]
+            assert item["state"] == ("accepted" if mode == "accepted" else "queued")
+            assert len(submitted) == (0 if mode == "disabled" else 1)
+            if mode == "disabled":
+                assert item["error_code"] == "busy_mentions_unsupported"
+            elif mode == "refused":
+                assert item["accepted_at"] is None and item["error_code"] == "session_busy"
+
+    asyncio.run(check())
+
+
+def test_busy_mention_uncertainty_and_separate_acks_survive_restart(env, tmp_path):
+    async def check():
+        channel = env.op.create_channel("steering-restart")["id"]
+        _, token, _ = new_agent(env, "restart-steering-worker", channel)
+        _, other_token, _ = new_agent(env, "restart-steering-other", channel)
+        state, ambiguous, posts = "waiting", False, []
+
+        async def boundary(request):
+            if request.method == "GET":
+                return httpx.Response(200, json={"state": state})
+            posts.append(json.loads(request.content)["requestId"])
+            if ambiguous:
+                raise httpx.ReadTimeout("submission receipt lost", request=request)
+            return httpx.Response(200, json={"ok": True})
+
+        adapter = HTTPAdapter({"one": {"status_url": "http://session/status", "prompt_url": "http://session/prompt"}}, busy_mentions=True, transport=httpx.MockTransport(boundary))
+        options = {"adapters": {"session": adapter}}
+        async with running(env, tmp_path / "relay", **options) as (relay, api, admin):
+            reg, _ = await register(api, admin, env, token, adapter_ref="session", wake="all", listen={"mode": "joined"})
+            other, _ = await register(api, admin, env, other_token, name="other", adapter_ref="session", default_route={"session_ref": "one"})
+            aid, worker = reg["id"], await worker_for(reg)
+            source = env.op.post(channel, "ordinary initial work")
+            await relay.poll_once(aid)
+            assert await relay.dispatch_once(aid)
+            state, ambiguous = "working", True
+            mention = env.op.post(channel, "@restart-steering-worker change course")
+            await relay.poll_once(aid)
+            assert await relay.dispatch_once(aid)
+            items = (await api.get(f"/v1/agents/{aid}/deliveries", headers=admin)).json()["deliveries"]
+            assert [(r["message_id"], r["state"]) for r in items] == [(source["id"], "accepted"), (mention["id"], "uncertain")]
+            env.op.post(channel, "@restart-steering-other shared session")
+            await relay.poll_once(other["id"])
+            assert not await relay.dispatch_once(other["id"])
+        async with running(env, tmp_path / "relay", **options) as (relay, api, admin):
+            assert not await relay.dispatch_once(aid)
+            assert not await relay.dispatch_once(other["id"])
+            assert len(posts) == 2
+            for item in reversed(items):
+                r = await api.post(f"/v1/deliveries/{item['id']}/ack", headers=worker, json={"status": "handled"})
+                assert r.status_code == 200
+            status = (await api.get(f"/v1/agents/{aid}", headers=admin)).json()
+            assert status["handled_total"] == status["delivered_total"] == 2
+            ambiguous = False
+            assert await relay.dispatch_once(other["id"])
+            assert len(posts) == 3
+
+    asyncio.run(check())
+
+
+def test_busy_mention_bypasses_an_ordinary_readiness_wait(env, tmp_path):
+    async def check():
+        channel = env.op.create_channel("steering-readiness")["id"]
+        _, token, _ = new_agent(env, "readiness-steering-worker", channel)
+        waiting, release = asyncio.Event(), asyncio.Event()
+        posts = []
+
+        async def boundary(request):
+            if request.url.path == "/wait":
+                waiting.set()
+                await release.wait()
+                # A readiness response predating the steering input must not
+                # submit ordinary work after that input changes the session.
+                return httpx.Response(200, json={"state": "waiting"})
+            if request.method == "GET":
+                return httpx.Response(200, json={"state": "working"})
+            posts.append(json.loads(request.content)["requestId"])
+            return httpx.Response(200, json={"ok": True})
+
+        adapter = HTTPAdapter({"one": {"status_url": "http://session/wait", "busy_status_url": "http://session/status", "prompt_url": "http://session/prompt"}}, busy_mentions=True, transport=httpx.MockTransport(boundary))
+        async with running(env, tmp_path / "relay", adapters={"session": adapter}, run_workers=True, poll_wait=0) as (_relay, api, admin):
+            reg, _ = await register(api, admin, env, token, adapter_ref="session", wake="all", listen={"mode": "joined"})
+            aid = reg["id"]
+            ordinary = env.op.post(channel, "ordinary discussion")
+            try:
+                await asyncio.wait_for(waiting.wait(), 3)
+                mention = env.op.post(channel, "@readiness-steering-worker status")
+                async with asyncio.timeout(5):
+                    while True:
+                        items = (await api.get(f"/v1/agents/{aid}/deliveries", headers=admin)).json()["deliveries"]
+                        if any(r["message_id"] == mention["id"] and r["state"] == "accepted" for r in items):
+                            break
+                        await asyncio.sleep(.02)
+                assert len(posts) == 1
+                by_message = {r["message_id"]: r for r in items}
+                assert by_message[mention["id"]]["state"] == "accepted"
+                assert by_message[ordinary["id"]]["accepted_at"] is None
+            finally:
+                release.set()
+            async with asyncio.timeout(5):
+                while True:
+                    items = (await api.get(f"/v1/agents/{aid}/deliveries", headers=admin)).json()["deliveries"]
+                    if any(r["message_id"] == ordinary["id"] and r["state"] == "queued" for r in items):
+                        break
+                    await asyncio.sleep(.02)
+            assert len(posts) == 1
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("inactive", ["paused", "auth_failed"])
+def test_inactive_mentions_do_not_starve_a_shared_session(env, tmp_path, inactive):
+    async def check():
+        channel = env.op.create_channel("shared-priority")["id"]
+        identity, token, _ = new_agent(env, "inactive-steering-worker", channel)
+        _, other_token, _ = new_agent(env, "healthy-steering-worker", channel)
+        posts = []
+
+        async def boundary(request):
+            if request.method == "GET":
+                return httpx.Response(200, json={"state": "waiting"})
+            posts.append(json.loads(request.content)["requestId"])
+            return httpx.Response(200, json={"ok": True})
+
+        adapter = HTTPAdapter({"one": {"status_url": "http://session/status", "prompt_url": "http://session/prompt"}}, busy_mentions=True, transport=httpx.MockTransport(boundary))
+        async with running(env, tmp_path / "relay", adapters={"session": adapter}) as (relay, api, admin):
+            first, _ = await register(api, admin, env, token, adapter_ref="session")
+            env.op.post(channel, "@inactive-steering-worker queued")
+            await relay.poll_once(first["id"])
+            other, _ = await register(api, admin, env, other_token, name="other", adapter_ref="session", default_route={"session_ref": "one"}, wake="all", listen={"mode": "joined"})
+            if inactive == "paused":
+                response = await api.patch(f"/v1/agents/{first['id']}", headers={**admin, "If-Match": '"1"'}, json={"enabled": False})
+                assert response.status_code == 200
+            else:
+                env.op.update_identity(identity["id"], disabled=True)
+                assert not await relay.poll_once(first["id"])
+            status = (await api.get(f"/v1/agents/{first['id']}", headers=admin)).json()
+            assert status["status"] == inactive
+            source = env.op.post(channel, "ordinary work for the healthy session")
+            await relay.poll_once(other["id"])
+            assert await relay.dispatch_once(other["id"])
+            items = (await api.get(f"/v1/agents/{other['id']}/deliveries", headers=admin)).json()["deliveries"]
+            assert len(items) == 1 and items[0]["message_id"] == source["id"] and items[0]["state"] == "accepted"
+            assert posts == [items[0]["id"]]
 
     asyncio.run(check())
 

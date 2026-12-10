@@ -217,10 +217,69 @@ deduplication or that a readiness check is an atomic lock on the session.
 
 The notification includes a short source preview and tells the worker to fetch
 `GET /v1/deliveries/<id>?body=true`, reply through the outbox and ACK handling.
-No board token enters the prompt. Across registered identities sharing an
-adapter/session reference, only one delivery can be dispatching, accepted or
-uncertain at a time. Aliases in different adapter configurations do not share a
-lease; configure one canonical reference per real session.
+No board token enters the prompt. Ordinary work has one outstanding delivery
+per adapter/session reference. The optional steering lane below lets explicit
+mentions reach a busy session without ACKing its original work. Aliases in
+different adapter configurations do not share a lease; configure one canonical
+reference per real session.
+
+### Explicit mentions while a session is busy
+
+By default an adapter waits for an idle session. An operator can opt a capable
+bridge into `"busy_mentions": true`. Then explicit mentions may be forwarded
+while it reports `"state":"working"`; ordinary channel activity, untagged thread
+replies, suggested-responder hints, and untagged DMs still wait. A DM that
+explicitly mentions the agent qualifies, as does a group mention that the board
+actually routes to that agent. Listening scopes and wake policies are unchanged.
+
+```json
+{
+  "adapters": {
+    "sessions": {
+      "busy_mentions": true,
+      "sessions": {
+        "atlas-session": {
+          "status_url": "http://127.0.0.1:9000/session/atlas/wait",
+          "busy_status_url": "http://127.0.0.1:9000/session/atlas/status",
+          "prompt_url": "http://127.0.0.1:9000/session/atlas/prompt",
+          "busy_prompt_url": "http://127.0.0.1:9000/session/atlas/steer"
+        }
+      }
+    }
+  }
+}
+```
+
+`busy_status_url` should return the current state promptly, without waiting for
+idle. It defaults to `status_url`. `busy_prompt_url` defaults to `prompt_url`.
+Only enable this capability when that endpoint can safely accept **new input**
+while working; it must not cancel, stop, clear, or restart the existing task.
+`ready_states` never grants working-state delivery to ordinary activity.
+
+Mention priority is initially a queue hint from structured board metadata, not
+text matching. After the readiness response, the relay fetches the current
+source and rechecks that exact source in authenticated Activity using the
+registration's current selector. Removed mentions, lost access and changed ping
+eligibility therefore cannot inherit a stale permission to steer. A mention
+that no longer qualifies returns to the ordinary queue; this check never moves
+the fetch cursor or discards other activity. Busy submission remains subject to
+the bridge's own atomic acceptance/refusal contract.
+
+Mentions have a separate dispatcher, so they can bypass older ordinary items,
+an idle-readiness wait, or an accepted delivery whose handling is not ACKed.
+Each accepted mention has its own receipt and explicit worker ACK. A later
+mention can arrive before an earlier mention is ACKed. Durable submission leases
+still serialize POSTs to a canonical session; an uncertain submission blocks
+all further submissions there until reconciled. An ordinary readiness response
+that predates a new steering input is discarded rather than interrupting the
+new work. Nothing is automatically ACKed, cancelled, or silently dropped.
+
+`GET /agents/{id}` exposes the configured `busy_mentions` capability. Delivery
+metadata exposes `mention` (priority hint) and `steering` (selected lane).
+An unsupported working-state delivery stays queued with
+`busy_mentions_unsupported`; a bridge's explicit busy refusal stays queued as
+`session_busy`. A capability flag does not turn an unsupported harness into a
+steerable one.
 
 ## Codex, Claude Code and managed sessions
 
@@ -277,6 +336,16 @@ The relay and target workers need a shared filesystem for the scoped credential
 file, and the relay URL must be reachable from the worker. A loopback relay URL
 means the same host. This preset does not copy credentials to remote workers.
 
+For a launcher that supports safe busy input, set `"busy_mentions": true` in
+the preset. Mentions use `GET /api/agents/{id}?from=<sender_session>` for current
+state instead of the idle wait endpoint; the target ID must still match. The
+same prompt endpoint and stable delivery ID are used. A native session that
+returns `codex-task-busy` cannot currently accept that busy input: the relay
+keeps the mention queued, with no acceptance or handling receipt. Ordinary
+deliveries retain the settled idle wait, and stopped sessions are only resumed
+when the separately configured `resume_stopped` policy allows it. No launcher
+backend or harness behavior is changed by this draft.
+
 ## Controller API
 
 All paths below are relative to `/v1`. Use `RelayClient.request()` or HTTP with
@@ -328,7 +397,11 @@ An observer sees no message text or credentials in these events.
   after board commit but before receipt storage replays safely to the board's
   idempotency endpoint. `last_response_at` tracks only confirmed **outbox**
   posts, never guesses from Activity or session idleness.
-- A crash during HTTP submission recovers as `uncertain`. Check the actual
+- A crash during HTTP submission recovers as `uncertain`. A new-version crash
+  before the submit boundary safely returns that preparation to the queue;
+  upgrading an older dispatching receipt conservatively retains uncertainty.
+  Existing journal identities, cursors, message IDs and handling receipts stay
+  intact. Check the actual
   session's receipt/log before POSTing to `/deliveries/{id}/resolve` with e.g.
   `{"resolution":"handled","evidence":"Confirmed in session log"}`.
   `accepted` and `requeue` are also supported; requeue only when you have evidence
@@ -338,8 +411,10 @@ An observer sees no message text or credentials in these events.
   Update the token/scope and explicitly resume with a versioned PATCH. Network
   failures back off; queue-full stops polling without advancing the cursor.
   Read `error_code` and receipt states rather than interpreting a counter as
-  completion. Source-fetch failures appear on individual deliveries; a
-  controller can reconcile/requeue them.
+  completion. Temporary source-read failures (network, HTTP408/429/5xx) retry
+  before any adapter submission, with bounded backoff and Retry-After. Other
+  source-fetch failures appear on individual deliveries; a controller can
+  reconcile/requeue them after proving that no submission occurred.
 - Defaults: 100 active registrations, 1,000 unhandled/queued inputs across the
   relay, 1,000 pending outbox posts, 100 inputs/page, 25 s long-poll, 100 explicit
   channels, 128 KiB control request body. Receipt/message history is retained

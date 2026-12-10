@@ -34,8 +34,6 @@ CREATE TABLE IF NOT EXISTS deliveries (
 );
 CREATE INDEX IF NOT EXISTS delivery_agent_state ON deliveries(agent,state,seq);
 CREATE INDEX IF NOT EXISTS delivery_state ON deliveries(state);
-CREATE UNIQUE INDEX IF NOT EXISTS session_lease ON deliveries(adapter,session)
- WHERE state IN ('dispatching','accepted','uncertain');
 CREATE TABLE IF NOT EXISTS outbox (
  seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL,
  agent TEXT NOT NULL REFERENCES agents(id), request_key TEXT NOT NULL, digest TEXT NOT NULL,
@@ -112,10 +110,27 @@ class Store:
             if "strict_scope" not in {r[1] for r in self.db.execute("PRAGMA table_info(agents)")}:
                 self.db.execute("ALTER TABLE agents ADD COLUMN strict_scope INTEGER NOT NULL DEFAULT 0")
             with self.write() as db:
+                columns = {r[1] for r in db.execute("PRAGMA table_info(deliveries)")}
+                if "mention" not in columns:
+                    db.execute("ALTER TABLE deliveries ADD COLUMN mention INTEGER NOT NULL DEFAULT 0")
+                    for row in db.execute("SELECT d.id,d.message,a.principal FROM deliveries d JOIN agents a ON a.id=d.agent").fetchall():
+                        source = json.loads(row["message"])
+                        named = source.get("reason") in ("mention", "dm") and any(isinstance(p, dict) and p.get("id") == row["principal"] for p in source.get("mentions") or ())
+                        db.execute("UPDATE deliveries SET mention=? WHERE id=?", (named, row["id"]))
+                if "steering" not in columns:
+                    db.execute("ALTER TABLE deliveries ADD COLUMN steering INTEGER NOT NULL DEFAULT 0")
+                if "submission_started" not in columns:
+                    db.execute("ALTER TABLE deliveries ADD COLUMN submission_started INTEGER NOT NULL DEFAULT 0")
+                    # Older dispatching rows may already have reached a bridge.
+                    db.execute("UPDATE deliveries SET submission_started=1 WHERE state='dispatching'")
+                db.execute("DROP INDEX IF EXISTS session_lease")
+                db.execute("CREATE UNIQUE INDEX IF NOT EXISTS ordinary_session_lease ON deliveries(adapter,session) WHERE steering=0 AND state IN ('dispatching','accepted','uncertain')")
+                db.execute("CREATE UNIQUE INDEX IF NOT EXISTS mention_preparation ON deliveries(adapter,session) WHERE steering=1 AND state='dispatching'")
+                db.execute("CREATE UNIQUE INDEX IF NOT EXISTS session_submit ON deliveries(adapter,session) WHERE submission_started=1 AND state IN ('dispatching','uncertain')")
                 for row in db.execute(
-                    "SELECT id,agent,adapter FROM deliveries WHERE state='dispatching'"
+                    "SELECT id,agent,adapter,submission_started FROM deliveries WHERE state='dispatching'"
                 ).fetchall():
-                    state = "queued" if row["adapter"] == "pull" else "uncertain"
+                    state = "uncertain" if row["submission_started"] and row["adapter"] != "pull" else "queued"
                     db.execute(
                         "UPDATE deliveries SET state=?,error='interrupted_submission' WHERE id=?",
                         (state, row["id"]),

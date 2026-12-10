@@ -95,6 +95,7 @@ class Relay:
             "legacy_wake": json.loads(row["legacy_wake"]) if row["legacy_wake"] else None,
             "strict_scope": bool(row["strict_scope"]),
             "adapter_ref": row["adapter"],
+            "busy_mentions": row["adapter"] != "pull" and self.adapters[row["adapter"]].busy_mentions,
             "default_route": {"mode": "fixed", "session_ref": row["session"]},
             "last_poll_at": stamp(row["last_poll"]),
             "last_delivered_at": stamp(row["last_delivered"]),
@@ -145,6 +146,8 @@ class Relay:
             "handled_at": stamp(row["handled_at"]),
             "error_code": row["error"],
             "retry_at": stamp(row["retry_at"]) if row["retry_at"] else None,
+            "mention": bool(row["mention"]),
+            "steering": bool(row["steering"]),
         }
 
     def deliveries(self, agent_id, *, state=None, after=0, limit=50):
@@ -357,7 +360,7 @@ class Relay:
                 raise ApiError(429, "inbox_full", "Import exceeds available capacity.")
             for message, state in messages:
                 delivery_id = str(uuid.uuid4())
-                db.execute("INSERT INTO deliveries(id,agent,message_id,message,state,queued_at,evidence,error) VALUES(?,?,?,?,?,?,?,?)", (delivery_id, agent_id, message["id"], json.dumps(message), state, time.time(), data.evidence, "legacy_submission_uncertain" if state == "uncertain" else None))
+                db.execute("INSERT INTO deliveries(id,agent,message_id,message,state,queued_at,evidence,error,mention) VALUES(?,?,?,?,?,?,?,?,?)", (delivery_id, agent_id, message["id"], json.dumps(message), state, time.time(), data.evidence, "legacy_submission_uncertain" if state == "uncertain" else None, self.explicit_mention(row, message)))
                 self.store.event(db, agent_id, "delivery_imported", delivery_id)
             db.execute("UPDATE agents SET cursor=?,version=version+1 WHERE id=?", (data.cursor, agent_id))
             db.execute("INSERT INTO migration_imports VALUES(?,?,?)", (key, hashed, agent_id))
@@ -593,7 +596,7 @@ class Relay:
                     wake = LegacyWake.model_validate_json(row["legacy_wake"]).wanted(message, row["handle"])
                 state = "queued" if wake else "observed"
                 changed = db.execute(
-                    "INSERT OR IGNORE INTO deliveries(id,agent,message_id,message,state,queued_at) VALUES(?,?,?,?,?,?)",
+                    "INSERT OR IGNORE INTO deliveries(id,agent,message_id,message,state,queued_at,mention) VALUES(?,?,?,?,?,?,?)",
                     (
                         str(uuid.uuid4()),
                         agent_id,
@@ -601,6 +604,7 @@ class Relay:
                         json.dumps(message),
                         state,
                         time.time(),
+                        self.explicit_mention(row, message),
                     ),
                 ).rowcount
                 if changed and wake:
@@ -637,12 +641,18 @@ class Relay:
             ),
         )
 
-    def claim(self, agent_id, *, pull=False):
+    @staticmethod
+    def explicit_mention(agent, message):
+        return message.get("reason") in ("mention", "dm") and any(
+            isinstance(p, dict) and p.get("id") == agent["principal"] for p in message.get("mentions") or ()
+        )
+
+    def claim(self, agent_id, *, pull=False, mentions_only=None):
         with self.store.write() as db:
             row = db.execute("SELECT * FROM agents WHERE id=?", (agent_id,)).fetchone()
             if not self.active(row):
                 return None
-            if db.execute("SELECT 1 FROM deliveries WHERE agent=? AND state='uncertain'", (agent_id,)).fetchone():
+            if db.execute("SELECT 1 FROM deliveries d JOIN agents a ON a.id=d.agent WHERE d.state='uncertain' AND (d.agent=? OR (COALESCE(d.adapter,a.adapter)=? AND COALESCE(d.session,a.session)=?))", (agent_id, row["adapter"], row["session"])).fetchone():
                 return None
             if pull:
                 accepted = db.execute(
@@ -651,16 +661,17 @@ class Relay:
                 ).fetchone()
                 if accepted:
                     return accepted
+            capable = not pull and self.adapters[row["adapter"]].busy_mentions
             delivery = db.execute(
-                "SELECT * FROM deliveries WHERE agent=? AND state='queued' AND retry_at<=? ORDER BY seq LIMIT 1",
-                (agent_id, time.time()),
+                "SELECT * FROM deliveries WHERE agent=? AND state='queued' AND retry_at<=? AND (? IS NULL OR mention=?) ORDER BY CASE WHEN ? THEN mention ELSE 0 END DESC,seq LIMIT 1",
+                (agent_id, time.time(), mentions_only if capable else None, mentions_only, capable),
             ).fetchone()
             if not delivery:
                 return None
             try:
                 db.execute(
-                    "UPDATE deliveries SET state='dispatching',adapter=?,session=?,attempts=attempts+1 WHERE id=?",
-                    (row["adapter"], row["session"], delivery["id"]),
+                    "UPDATE deliveries SET state='dispatching',adapter=?,session=?,steering=?,submission_started=0,attempts=attempts+1 WHERE id=?",
+                    (row["adapter"], row["session"], capable and delivery["mention"], delivery["id"]),
                 )
             except sqlite3.IntegrityError:
                 return (
@@ -763,15 +774,70 @@ class Relay:
             "SELECT enabled FROM agents WHERE id=?", (row["agent"],)
         ).fetchone()[0]
         db.execute(
-            "UPDATE deliveries SET state=?,error=?,retry_at=? WHERE id=?",
+            "UPDATE deliveries SET state=?,error=?,retry_at=?,submission_started=0 WHERE id=?",
             ("queued" if enabled else "parked", error, time.time() + 2, row["id"]),
         )
 
-    async def dispatch_once(self, agent_id):
+    async def prepare_submission(self, agent, row, delivery, prepared_at, *, busy):
+        if busy and not row["steering"]:
+            return "session_busy"
+        if row["steering"]:
+            # An Activity snapshot is only a queue hint. Edits, permission and
+            # current notification/trust routing must still allow this mention.
+            try:
+                fresh = await self.source(row)
+                page = await self.board(
+                    self.row(agent["id"]), "/activity",
+                    params={"after": row["message_id"] - 1, "limit": 1,
+                            "channels": Listen.model_validate_json(agent["listens"]).query()},
+                )
+            except ApiError as exc:
+                self.source_error(agent, row, exc)
+                return exc.code
+            still_addressed = any(
+                m.get("id") == row["message_id"] and self.explicit_mention(agent, m)
+                for m in page.get("messages", [])
+            )
+            if not self.explicit_mention(agent, fresh) or not still_addressed:
+                with self.store.write() as db:
+                    current = db.execute("SELECT * FROM deliveries WHERE id=?", (row["id"],)).fetchone()
+                    if current["state"] == "dispatching":
+                        self.release(db, current, "mention_changed")
+                        db.execute("UPDATE deliveries SET mention=0,steering=0 WHERE id=?", (row["id"],))
+                        self.store.event(db, agent["id"], "mention_changed", row["id"])
+                return "mention_changed"
+            delivery["message"] = fresh
+        with self.store.write() as db:
+            if not self.submission_allowed(agent, row):
+                return "configuration_changed"
+            if db.execute(
+                "SELECT 1 FROM deliveries d JOIN agents a ON a.id=d.agent WHERE COALESCE(d.adapter,a.adapter)=? AND COALESCE(d.session,a.session)=? AND d.id!=? AND (d.state='uncertain' OR (d.state='dispatching' AND (d.submission_started=1 OR (?=0 AND d.steering=1))))",
+                (row["adapter"], row["session"], row["id"], row["steering"]),
+            ).fetchone():
+                return "session_busy"
+            if not row["steering"] and self.adapters[row["adapter"]].busy_mentions:
+                pending = db.execute(
+                    "SELECT 1 FROM deliveries d JOIN agents a ON a.id=d.agent WHERE a.adapter=? AND a.session=? AND a.enabled=1 AND a.status IN ('listening','backoff','backpressure') AND d.mention=1 AND d.state='queued' AND d.retry_at<=?",
+                    (row["adapter"], row["session"], time.time()),
+                ).fetchone()
+                intervened = db.execute(
+                    "SELECT 1 FROM deliveries WHERE adapter=? AND session=? AND steering=1 AND accepted_at>=?",
+                    (row["adapter"], row["session"], prepared_at),
+                ).fetchone()
+                if pending or intervened:
+                    return "session_busy"
+            try:
+                db.execute("UPDATE deliveries SET submission_started=1 WHERE id=?", (row["id"],))
+            except sqlite3.IntegrityError:
+                return "session_busy"
+        return None
+
+    async def dispatch_once(self, agent_id, *, mentions_only=None):
+        prepared_at = time.time()
         agent = self.row(agent_id)
         if agent["adapter"] == "pull":
             return False
-        row = self.claim(agent_id)
+        row = self.claim(agent_id, mentions_only=mentions_only)
         if row is None:
             return False
         try:
@@ -779,12 +845,13 @@ class Relay:
         except ApiError as exc:
             self.source_error(agent, row, exc)
             return False
+        delivery = self.delivery(row) | {"message": message}
         outcome, error = await self.adapters[row["adapter"]].send(
             row["session"],
-            self.delivery(row) | {"message": message},
+            delivery,
             relay_url=self.relay_url,
             token_file=self.store.worker_file(agent),
-            before_submit=lambda: self.submission_allowed(agent, row),
+            before_submit=lambda **kwargs: self.prepare_submission(agent, row, delivery, prepared_at, **kwargs),
         )
         with self.store.write() as db:
             current = db.execute(
@@ -873,7 +940,7 @@ class Relay:
                     "SELECT enabled FROM agents WHERE id=?", (row["agent"],)
                 ).fetchone()[0]
                 db.execute(
-                    "UPDATE deliveries SET state=?,retry_at=0,error=NULL WHERE id=?",
+                    "UPDATE deliveries SET state=?,retry_at=0,error=NULL,submission_started=0 WHERE id=?",
                     ("queued" if enabled else "parked", delivery_id),
                 )
                 self.store.event(db, row["agent"], "delivery_reconciled", delivery_id)
@@ -1043,8 +1110,9 @@ class Relay:
                     return
                 if kind == "poll":
                     changed = await self.poll_once(agent_id, wait=self.poll_wait)
-                elif kind == "dispatch":
-                    changed = await self.dispatch_once(agent_id)
+                elif kind in ("dispatch", "mentions"):
+                    capable = row["adapter"] != "pull" and self.adapters[row["adapter"]].busy_mentions
+                    changed = await self.dispatch_once(agent_id, mentions_only=kind == "mentions" if capable else None)
                 else:
                     if not self.store.rows(
                         "SELECT 1 FROM outbox WHERE agent=? AND state='queued'",
@@ -1063,6 +1131,8 @@ class Relay:
             while not self.stop.is_set():
                 for row in self.store.rows("SELECT * FROM agents"):
                     kinds = ["poll", "dispatch"] if self.active(row) else []
+                    if self.active(row) and row["adapter"] != "pull" and self.adapters[row["adapter"]].busy_mentions:
+                        kinds.append("mentions")
                     if self.store.rows(
                         "SELECT 1 FROM outbox WHERE agent=? AND state='queued'",
                         (row["id"],),

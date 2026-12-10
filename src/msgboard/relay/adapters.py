@@ -17,21 +17,27 @@ class HTTPAdapter:
         ready_states=("waiting", "idle"),
         transport: httpx.AsyncBaseTransport | None = None,
         status_timeout: float = 10,
+        busy_mentions: bool = False,
     ):
         self.sessions = sessions
         self.headers = headers or {}
         self.ready_states = set(ready_states)
         self.transport = transport
         self.status_timeout = status_timeout
+        self.busy_mentions = busy_mentions
         for target in sessions.values():
-            for key in ("status_url", "prompt_url"):
+            for key in ("status_url", "prompt_url", "busy_status_url", "busy_prompt_url"):
+                if key not in target:
+                    continue
                 url = httpx.URL(target[key])
                 if url.scheme not in ("http", "https") or url.userinfo:
                     raise ValueError(
                         "Adapter URLs must be trusted HTTP(S) URLs without userinfo."
                     )
 
-    def readiness(self, data, target):
+    def readiness(self, data, target, *, mention=False):
+        if isinstance(data, dict) and data.get("state") == "working":
+            return None if self.busy_mentions and mention else "session_busy"
         if not isinstance(data, dict) or data.get("state") not in self.ready_states:
             return "session_busy"
         return None
@@ -48,6 +54,7 @@ class HTTPAdapter:
         self, session_ref, delivery, *, relay_url, token_file, before_submit
     ):
         target = self.sessions[session_ref]
+        mention = delivery.get("mention") is True and self.busy_mentions
         async with httpx.AsyncClient(
             headers=self.headers,
             timeout=10,
@@ -55,15 +62,20 @@ class HTTPAdapter:
             transport=self.transport,
         ) as client:
             try:
-                r = await client.get(target["status_url"], timeout=self.status_timeout)
+                status_url = target.get("busy_status_url", target["status_url"]) if mention else target["status_url"]
+                r = await client.get(status_url, timeout=self.status_timeout)
                 r.raise_for_status()
-                error = self.readiness(r.json(), target)
+                status = r.json()
+                error = self.readiness(status, target, mention=mention)
                 if error:
-                    return "busy", error
+                    unsupported = delivery.get("mention") and not self.busy_mentions and error == "session_busy" and isinstance(status, dict) and status.get("state") == "working"
+                    return "busy", "busy_mentions_unsupported" if unsupported else error
             except (httpx.HTTPError, ValueError, TypeError):
                 return "busy", "session_status_unavailable"
-            if not before_submit():
-                return "cancelled", "configuration_changed"
+            busy = isinstance(status, dict) and status.get("state") == "working"
+            error = await before_submit(busy=busy)
+            if error:
+                return "cancelled", error
             message = delivery["message"]
             # No board token is copied into a prompt. The complete source remains
             # behind the worker-scoped local API; keep the notification bounded.
@@ -100,7 +112,7 @@ class HTTPAdapter:
             )
             try:
                 r = await client.post(
-                    target["prompt_url"],
+                    target.get("busy_prompt_url", target["prompt_url"]) if busy else target["prompt_url"],
                     json={"text": text, "requestId": delivery["id"]},
                     headers={"Idempotency-Key": delivery["id"]},
                 )
@@ -128,6 +140,7 @@ class LauncherAdapter(HTTPAdapter):
         worker_guides: dict[str, str] | None = None,
         board_token_files: dict[str, str] | None = None,
         resume_stopped: bool = False,
+        busy_mentions: bool = False,
         headers: dict | None = None,
         transport=None,
     ):
@@ -157,6 +170,7 @@ class LauncherAdapter(HTTPAdapter):
                     }
                 ),
                 "prompt_url": path + "/prompt?" + urlencode({"from": sender_session}),
+                "busy_status_url": path + "?" + urlencode({"from": sender_session}),
                 "target_id": target_id,
                 "worker_guide_file": (worker_guides or {}).get(ref),
                 "board_token_file": (board_token_files or {}).get(ref),
@@ -167,14 +181,17 @@ class LauncherAdapter(HTTPAdapter):
             transport=transport,
             status_timeout=35,
             ready_states=("waiting", "idle", "stopped") if resume_stopped else ("waiting", "idle"),
+            busy_mentions=busy_mentions,
         )
 
-    def readiness(self, data, target):
+    def readiness(self, data, target, *, mention=False):
         if not isinstance(data, dict) or data.get("id") != target["target_id"]:
             return "session_binding_changed"
+        if mention and self.busy_mentions:
+            return super().readiness(data, target, mention=True)
         if data.get("matched") is not True:
             return "session_busy"
-        return super().readiness(data, target)
+        return super().readiness(data, target, mention=mention)
 
     def receipt(self, response, data, target):
         if isinstance(data, dict):
