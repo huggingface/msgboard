@@ -93,6 +93,7 @@ class Relay:
             "listen": json.loads(row["listens"]),
             "wake": row["wake"],
             "legacy_wake": json.loads(row["legacy_wake"]) if row["legacy_wake"] else None,
+            "strict_scope": bool(row["strict_scope"]),
             "adapter_ref": row["adapter"],
             "default_route": {"mode": "fixed", "session_ref": row["session"]},
             "last_poll_at": stamp(row["last_poll"]),
@@ -284,7 +285,7 @@ class Relay:
                     ):
                         raise ApiError(429, "relay_full", "Registration limit reached.")
                     db.execute(
-                        "INSERT INTO agents(id,board,principal,handle,token,adapter,session,listens,wake,cursor,enabled,status,legacy_wake) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        "INSERT INTO agents(id,board,principal,handle,token,adapter,session,listens,wake,cursor,enabled,status,legacy_wake,strict_scope) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                         (
                             agent_id,
                             data.board_url,
@@ -299,6 +300,7 @@ class Relay:
                             data.enabled,
                             "listening" if data.enabled else "paused",
                             data.legacy_wake.model_dump_json() if data.legacy_wake else None,
+                            data.strict_scope,
                         ),
                     )
                     db.execute(
@@ -384,6 +386,10 @@ class Relay:
             else row["session"]
         )
         self.validate_route(row["adapter"], session)
+        strict_scope = changes.strict_scope if changes.strict_scope is not None else bool(row["strict_scope"])
+        scope_listen = changes.listen or Listen.model_validate_json(row["listens"])
+        if strict_scope and scope_listen.mode != "channels":
+            raise ApiError(422, "invalid_scope", "Strict scope requires explicit channels.")
         with self.store.write() as db:
             current = db.execute(
                 "SELECT * FROM agents WHERE id=?", (agent_id,)
@@ -434,6 +440,7 @@ class Relay:
                     (agent_id,),
                 )
             self.store.event(db, agent_id, "agent_changed")
+            db.execute("UPDATE agents SET strict_scope=? WHERE id=?", (strict_scope, agent_id))
         self.store.worker_file(self.row(agent_id))
         return self.describe(self.row(agent_id))
 
@@ -566,6 +573,12 @@ class Relay:
             if used + len(page["messages"]) > self.max_queue:
                 return False  # retain the old cursor, so the board can replay this page
             for message in page["messages"]:
+                if row["strict_scope"]:
+                    channel = message.get("channel") or {}
+                    selected = channel.get("kind") == "public" and message.get("channel_id") in listen.channel_ids
+                    own_dm = channel.get("kind") == "dm" and any(member and member.get("id") == row["principal"] for member in channel.get("members", []))
+                    if not (selected or own_dm):
+                        continue  # addressed traffic is additive in the board API; retain no out-of-scope source
                 wake = (
                     row["wake"] == "all"
                     or message.get("reason") in ("mention", "dm")
@@ -658,8 +671,15 @@ class Relay:
 
     async def source(self, row):
         agent = self.row(row["agent"])
-        fresh = await self.board(agent, "/messages/" + str(row["message_id"]))
         old = json.loads(row["message"])
+        if agent["strict_scope"]:
+            listen = Listen.model_validate_json(agent["listens"])
+            channel = old.get("channel") or {}
+            selected = channel.get("kind") == "public" and old.get("channel_id") in listen.channel_ids
+            own_dm = channel.get("kind") == "dm" and any(member and member.get("id") == agent["principal"] for member in channel.get("members", []))
+            if not (selected or own_dm):
+                raise ApiError(403, "outside_scope", "Source is outside this registration's explicit scope.")
+        fresh = await self.board(agent, "/messages/" + str(row["message_id"]))
         return {
             **old,
             **fresh,
@@ -812,6 +832,14 @@ class Relay:
             ).fetchone()
             if row is None:
                 raise ApiError(404, "not_found", "Delivery not found.")
+            if resolution.resolution == "filtered":
+                if row["state"] not in ("queued", "parked", "observed"):
+                    raise ApiError(409, "already_submitted", "Do not filter a submitted delivery.")
+                old = json.loads(row["message"])
+                metadata = {k: old[k] for k in ("id", "channel_id", "channel", "thread_id", "reason") if k in old}
+                db.execute("UPDATE deliveries SET state='observed',message=?,evidence=?,error=NULL WHERE id=?", (json.dumps(metadata), resolution.evidence, delivery_id))
+                self.store.event(db, row["agent"], "delivery_filtered", delivery_id)
+                return self.delivery(db.execute("SELECT * FROM deliveries WHERE id=?", (delivery_id,)).fetchone())
             if row["state"] not in ("uncertain", "failed", "parked"):
                 raise ApiError(
                     409, "not_unresolved", "This delivery does not need reconciliation."

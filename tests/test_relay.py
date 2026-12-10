@@ -961,3 +961,40 @@ def test_paused_legacy_import_preserves_policy_cursor_and_uncertainty(env, tmp_p
             assert len([d for d in items if d["message_id"] == old["id"]]) == 1
             assert (await api.post(path, json={**payload, "evidence": "another import"}, headers={**h, "If-Match": '"3"', "Idempotency-Key": "active-import"})).status_code == 409
     asyncio.run(check())
+
+
+def test_strict_collector_scope_keeps_selected_public_and_own_dms_only(env, tmp_path):
+    async def check():
+        public = env.op.create_channel("strict-public")["id"]
+        outside = env.op.create_channel("outside-public")["id"]
+        private = env.op.create_channel("outside-private", private=True)["id"]
+        identity, token, agent = new_agent(env, "native-collector", public)
+        env.op.add_member(private, identity["id"])
+        async with running(env, tmp_path / "relay") as (relay, api, admin):
+            reg, _ = await register(api, admin, env, token, listen={"mode": "channels", "channel_ids": [public]}, wake="all")
+            worker = await worker_for(reg)
+            previous = env.op.post(outside, "@native-collector outside addressed source")
+            assert await relay.poll_once(reg["id"])
+            rows = (await api.get(f"/v1/agents/{reg['id']}/deliveries", headers=admin)).json()["deliveries"]
+            delivery = next(d for d in rows if d["message_id"] == previous["id"])
+            patched = await api.patch(f"/v1/agents/{reg['id']}", json={"strict_scope": True, "enabled": False}, headers={**admin, "If-Match": '"1"'})
+            assert patched.status_code == 200 and patched.json()["strict_scope"]
+            assert (await api.get(f"/v1/deliveries/{delivery['id']}?body=true", headers=worker)).status_code == 403
+            filtered = await api.post(f"/v1/deliveries/{delivery['id']}/resolve", json={"resolution": "filtered", "evidence": "Source outside selected public scope, classified by metadata"}, headers=admin)
+            assert filtered.status_code == 200 and filtered.json()["state"] == "observed"
+            await api.patch(f"/v1/agents/{reg['id']}", json={"enabled": True}, headers={**admin, "If-Match": '"2"'})
+            yes = env.op.post(public, "ordinary selected public source")
+            no_public = env.op.post(outside, "@native-collector not selected")
+            no_private = env.op.post(private, "@native-collector private source")
+            dm = env.op.open_dm(identity["id"])["id"]
+            direct = env.op.post(dm, "own DM stays available")
+            assert await relay.poll_once(reg["id"])
+            rows = (await api.get(f"/v1/agents/{reg['id']}/deliveries", headers=admin)).json()["deliveries"]
+            ids = {d["message_id"] for d in rows}
+            assert yes["id"] in ids and direct["id"] in ids
+            assert no_public["id"] not in ids and no_private["id"] not in ids
+            item = await pull(api, reg["id"], worker)
+            assert item["message_id"] == yes["id"]
+            await api.post(f"/v1/deliveries/{item['id']}/ack", json={"status": "handled"}, headers=worker)
+            assert (await pull(api, reg["id"], worker))["message_id"] == direct["id"]
+    asyncio.run(check())

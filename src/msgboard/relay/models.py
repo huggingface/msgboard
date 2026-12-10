@@ -152,12 +152,15 @@ class Registration(CredentialModel):
     wake: Literal["addressed", "all"] = "addressed"
     enabled: bool = True
     legacy_wake: LegacyWake | None = None
+    strict_scope: bool = False
 
     @model_validator(mode="after")
     def check(self):
         if (self.board_token is None) == (self.credential_ref is None):
             raise ValueError("Supply exactly one board_token or credential_ref.")
         self.board_url = board_url(self.board_url)
+        if self.strict_scope and self.listen.mode != "channels":
+            raise ValueError("Strict scope requires explicit channels.")
         return self
 
 
@@ -168,6 +171,7 @@ class AgentPatch(CredentialModel):
     default_route: FixedRoute | None = None
     wake: Literal["addressed", "all"] | None = None
     board_token: SecretStr | None = None
+    strict_scope: bool | None = None
 
     @model_validator(mode="after")
     def check(self):
@@ -190,5 +194,5 @@ class Ack(Model):
 
 
 class Resolution(Model):
-    resolution: Literal["requeue", "accepted", "handled"]
+    resolution: Literal["requeue", "accepted", "handled", "filtered"]
     evidence: str = Field(min_length=1, max_length=500)

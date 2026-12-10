@@ -109,6 +109,8 @@ class Store:
             self.db.executescript(SCHEMA)
             if "legacy_wake" not in {r[1] for r in self.db.execute("PRAGMA table_info(agents)")}:
                 self.db.execute("ALTER TABLE agents ADD COLUMN legacy_wake TEXT")
+            if "strict_scope" not in {r[1] for r in self.db.execute("PRAGMA table_info(agents)")}:
+                self.db.execute("ALTER TABLE agents ADD COLUMN strict_scope INTEGER NOT NULL DEFAULT 0")
             with self.write() as db:
                 for row in db.execute(
                     "SELECT id,agent,adapter FROM deliveries WHERE state='dispatching'"
