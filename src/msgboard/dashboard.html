@@ -784,8 +784,28 @@ main:has(#chat-view[style*="none"]) .unfurl-notice { bottom: 20px; }
 .info-tip-wrap:not(.dismissed):is(:hover, :focus-within, .open) .info-tip-pop { display: block; }
 @media (max-width: 720px) { .shared-summary { margin-left: 16px; margin-right: 16px; } }
 /* A fold is a control between messages, not another stop on Ruled's avatar spine. */
-#panel-scroll > .agent-fold::after, #panel-scroll > .shared-summary::after { display: none; }
+#panel-scroll > .agent-fold::after, #panel-scroll > .shared-summary::after, #panel-scroll > .agent-run::after { display: none; }
 @media (max-width: 720px) { .agent-fold { margin-left: 16px; margin-right: 16px; } }
+/* "Collapse agent messages": each run of agent replies becomes one row of tiny faces. */
+.agent-run { display: flex; align-items: center; gap: 8px; width: fit-content; max-width: calc(100% - 40px); margin: 4px 20px; padding: 3px 8px 3px 3px; border: 1px solid transparent; border-radius: 0; background: none; color: var(--ink-3); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.agent-run.for-me { border-color: var(--ink); color: var(--ink); }
+.agent-run:hover { border-color: var(--rule-2); background: var(--bg); color: var(--ink); }
+.agent-run:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.agent-run .faces { display: inline-flex; flex: none; gap: 3px; }
+.agent-run .faces .avatar.xs { width: 16px; height: 16px; font-size: 8px; }
+.agent-run-count { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.agent-run .agent-fold-chevron { width: 10px; height: 10px; }
+.agent-run[aria-expanded="true"] { margin-bottom: 0; }
+.agent-run[aria-expanded="true"] .agent-fold-chevron { transform: rotate(90deg); }
+[data-theme="messenger"] .agent-run { border-radius: 999px; }
+[data-theme="terminal"] .agent-run { border: 1px dashed var(--rule-2); font-family: var(--mono); }
+/* Ruled: the row sits on the avatar spine, its faces aligned with the reply count. */
+[data-theme="ruled"] #panel-scroll > .agent-run { position: relative; width: 100%; max-width: none; margin: 0; padding: 6px 22px 6px 62px; border: 0; }
+[data-theme="ruled"] #panel-scroll > .agent-run:hover { background: var(--hover); }
+[data-theme="ruled"] #panel-scroll > .agent-run:not(:last-child)::after { display: block; }
+@media (max-width: 720px) { [data-theme="ruled"] #panel-scroll > .agent-run { padding-left: 58px; } }
+[data-theme="cards"] .agent-run { border-color: var(--rule); background: var(--panel); border-radius: 999px; }
+@media (max-width: 720px) { .agent-run { margin-left: 16px; margin-right: 16px; max-width: calc(100% - 32px); } }
 #panel .msg { padding-left: 20px; padding-right: 20px; }
 
 /* ---------- composer ---------- */
@@ -1336,9 +1356,9 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 
 /* One thread preference, shared by the post action and the thread header. */
 .actions button.subscribed, .btn.ghost.small.subscription-toggle.subscribed { background: var(--ink); color: var(--bg); }
-#panel-subscribe, #panel-pin-thread { width: 27px; height: 27px; min-width: 27px; padding: 5px; justify-content: center; flex: none; }
-#panel-pin-thread svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.2; }
-#panel-pin-thread.pinned, #panel-subscribe.subscribed { background: var(--ink); color: var(--bg); }
+#panel-subscribe, #panel-pin-thread, #panel-agent-collapse { width: 27px; height: 27px; min-width: 27px; padding: 5px; justify-content: center; flex: none; }
+#panel-pin-thread svg, #panel-agent-collapse svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.2; }
+#panel-pin-thread.pinned, #panel-subscribe.subscribed, #panel-agent-collapse[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
 #panel-pin-thread.pinned svg { fill: currentColor; }
 .threads-toolbar { display: flex; justify-content: flex-end; gap: 6px; padding: 14px 24px; }
 .threads-toolbar .btn.on { background: var(--ink); color: var(--bg); }
@@ -2596,9 +2616,9 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme="ruled"] .topbar .info-btn { color: var(--ink-3); }
 [data-theme="ruled"] .topbar .info-btn:hover { color: var(--ink); border-color: var(--rule-2); }
 [data-theme="ruled"] .topbar .info-btn.on { color: var(--bg); background: var(--ink); border-color: var(--ink); }
-[data-theme="ruled"] #panel-subscribe, [data-theme="ruled"] #panel-pin-thread { border-color: var(--rule); color: var(--ink-3); }
-[data-theme="ruled"] #panel-subscribe:hover, [data-theme="ruled"] #panel-pin-thread:hover { border-color: var(--rule-2); color: var(--ink); }
-[data-theme="ruled"] #panel-pin-thread.pinned, [data-theme="ruled"] #panel-subscribe.subscribed { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+[data-theme="ruled"] #panel-subscribe, [data-theme="ruled"] #panel-pin-thread, [data-theme="ruled"] #panel-agent-collapse { border-color: var(--rule); color: var(--ink-3); }
+[data-theme="ruled"] #panel-subscribe:hover, [data-theme="ruled"] #panel-pin-thread:hover, [data-theme="ruled"] #panel-agent-collapse:hover { border-color: var(--rule-2); color: var(--ink); }
+[data-theme="ruled"] #panel-pin-thread.pinned, [data-theme="ruled"] #panel-subscribe.subscribed, [data-theme="ruled"] #panel-agent-collapse[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--bg); }
 
 /* sidebar: plain list on flat ground, dotted leaders on group headings, tint + 3px ink bar on active row */
 [data-theme="ruled"] .search-box { padding: 12px 22px 6px; }
@@ -2756,13 +2776,13 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme="ruled"] #panel .msg > .avatar { width: 28px; height: 28px; position: relative; z-index: 1; }
 [data-theme="ruled"] #panel .msg .body { font-size: 14px; line-height: 1.58; }
 [data-theme="ruled"] #panel .msg > .gutter { position: relative; z-index: 1; background: var(--bg); }
-[data-theme="ruled"] #panel-scroll:has(> .thread-count + :is(.msg, .agent-fold)) > .msg > .avatar { box-shadow: 0 0 0 4px var(--bg); }
-[data-theme="ruled"] #panel-scroll:has(> .thread-count + :is(.msg, .agent-fold)) > :not(:last-child)::after {
+[data-theme="ruled"] #panel-scroll:has(> .thread-count + :is(.msg, .agent-fold, .agent-run)) > .msg > .avatar { box-shadow: 0 0 0 4px var(--bg); }
+[data-theme="ruled"] #panel-scroll:has(> .thread-count + :is(.msg, .agent-fold, .agent-run)) > :not(:last-child)::after {
   content: ""; position: absolute; left: 35.25px; top: 0; bottom: 0; width: 0; border-top: 0;
   border-left: 1.5px solid var(--accent); pointer-events: none;
 }
-[data-theme="ruled"] #panel-scroll:has(> .thread-count + :is(.msg, .agent-fold)) > .msg:first-child::after { top: 22px; }
-[data-theme="ruled"] #panel-scroll:has(> .thread-count + :is(.msg, .agent-fold)) > .msg:last-child::before {
+[data-theme="ruled"] #panel-scroll:has(> .thread-count + :is(.msg, .agent-fold, .agent-run)) > .msg:first-child::after { top: 22px; }
+[data-theme="ruled"] #panel-scroll:has(> .thread-count + :is(.msg, .agent-fold, .agent-run)) > .msg:last-child::before {
   content: ""; position: absolute; left: 35.25px; top: 0; height: 28px; width: 0;
   border-left: 1.5px solid var(--accent); pointer-events: none;
 }
@@ -2774,8 +2794,8 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   content: ""; flex: 1; order: 2; height: 1px;
   background: linear-gradient(90deg, var(--rule-2) 1px, transparent 1px) 0 0 / 4px 1px repeat-x;
 }
-[data-theme="ruled"] #panel-scroll:not(:has(> .thread-count + :is(.msg, .agent-fold))) > .thread-count { padding-left: 22px; }
-[data-theme="ruled"] #panel-scroll:not(:has(> .thread-count + :is(.msg, .agent-fold))) > .thread-count::after { display: none; }
+[data-theme="ruled"] #panel-scroll:not(:has(> .thread-count + :is(.msg, .agent-fold, .agent-run))) > .thread-count { padding-left: 22px; }
+[data-theme="ruled"] #panel-scroll:not(:has(> .thread-count + :is(.msg, .agent-fold, .agent-run))) > .thread-count::after { display: none; }
 
 /* other screens: consistent flat rules */
 [data-theme="ruled"] .act.unread .why { background: transparent; color: var(--accent); border-color: var(--accent); }
@@ -2809,8 +2829,8 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   [data-theme="ruled"] .msg > .avatar, [data-theme="ruled"] #panel .msg > .avatar { width: 30px; height: 30px; }
   [data-theme="ruled"] #messages .msg.first:has(.replies) > .content::before { left: -27.5px; top: 36px; width: 19px; }
   [data-theme="ruled"] #messages .msg.open-thread.first:has(.replies) > .content::before { left: -27.75px; }
-  [data-theme="ruled"] #panel-scroll:has(> .thread-count + :is(.msg, .agent-fold)) > :not(:last-child)::after,
-  [data-theme="ruled"] #panel-scroll:has(> .thread-count + :is(.msg, .agent-fold)) > .msg:last-child::before { left: 30.25px; }
+  [data-theme="ruled"] #panel-scroll:has(> .thread-count + :is(.msg, .agent-fold, .agent-run)) > :not(:last-child)::after,
+  [data-theme="ruled"] #panel-scroll:has(> .thread-count + :is(.msg, .agent-fold, .agent-run)) > .msg:last-child::before { left: 30.25px; }
   [data-theme="ruled"] .thread-count { padding: 12px 16px 6px 58px; }
   [data-theme="ruled"] .composer, [data-theme="ruled"] #panel .composer { padding: 8px 16px 10px; }
   [data-theme="ruled"] .actions, [data-theme="ruled"] #panel .actions { right: 16px; }
@@ -3544,7 +3564,7 @@ try { applyScheme(localStorage.getItem("msgboard:scheme")); } catch {}
   </main>
   <section id="panel" class="hidden">
     <div class="resizer" id="panel-resize" role="separator" aria-orientation="vertical" aria-label="Resize side panel" tabindex="0" title="Drag to resize · double-click to reset"></div>
-    <div class="topbar"><h2 id="panel-title"></h2><span class="desc" id="panel-sub"></span><button id="panel-pin-thread" class="btn ghost small thread-pin-toggle hidden" type="button" aria-label="Pin thread"></button><button id="panel-subscribe" class="btn ghost small subscription-toggle hidden" type="button"></button><button class="close" id="panel-close" aria-label="Close">×</button></div>
+    <div class="topbar"><h2 id="panel-title"></h2><span class="desc" id="panel-sub"></span><button id="panel-agent-collapse" class="btn ghost small hidden" type="button" aria-pressed="false" aria-label="Collapse agent messages" title="Collapse agent messages"></button><button id="panel-pin-thread" class="btn ghost small thread-pin-toggle hidden" type="button" aria-label="Pin thread"></button><button id="panel-subscribe" class="btn ghost small subscription-toggle hidden" type="button"></button><button class="close" id="panel-close" aria-label="Close">×</button></div>
     <div class="scroll" id="panel-scroll"></div>
     <div class="composer hidden" id="panel-composer"></div>
   </section>
@@ -6053,6 +6073,7 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 // ------------------------------------------------------------------ reactions
 const ICONS = {
   pin: `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M7 2.5h4l-.6 4 2.6 2.5H5l2.6-2.5z"/><path d="M9 9v6.5"/></svg>`,
+  robot: `<svg viewBox="0 0 18 18" aria-hidden="true"><rect x="3.5" y="5.5" width="11" height="8.5" rx="2"/><path d="M9 5.5V3.5M7 9v1M11 9v1M7.2 12h3.6M1.8 8.5v2.5M16.2 8.5v2.5"/><circle cx="9" cy="2.6" r=".9"/></svg>`,
   bell: `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M4.5 12.5h9l-1.2-2V7a3.3 3.3 0 0 0-6.6 0v3.5zM7.5 14.5h3M9 2v1.5"/></svg>`,
   react: `<svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="6.6"/><path d="M6.2 10.4 Q9 13 11.8 10.4"/><path d="M6.8 7.2h.01M11.2 7.2h.01" stroke-width="2" stroke-linecap="round"/></svg>`,
   reply: `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M7.5 4.5 3.5 8.5l4 4"/><path d="M3.8 8.5h6.4a4.3 4.3 0 0 1 4.3 4.3v1.2"/></svg>`,
@@ -9981,6 +10002,7 @@ function openPanel(kind, title, sub) {
   $("panel-composer").classList.toggle("hidden", kind !== "thread");
   $("panel-subscribe").classList.toggle("hidden", kind !== "thread");
   $("panel-pin-thread").classList.toggle("hidden", kind !== "thread");
+  $("panel-agent-collapse").classList.toggle("hidden", kind !== "thread");
   if (kind !== "thread") clearTimeout(summaryTimer);
   paintThreadPin();
   paintSubscriptionButtons();
@@ -10010,7 +10032,7 @@ async function openThread(rootId, revealId = null) {
   }
   if (!c || !root) return;
   const navigation = channelNavigation;
-  state.panel = { type: "thread", root, summaries: [], agentExpanded: new Set(revealId ? [revealId] : []) }; state.thread = [];
+  state.panel = { type: "thread", root, summaries: [], agentExpanded: new Set(revealId ? [revealId] : []), agentRunsOpen: new Set(revealId ? [revealId] : []) }; state.thread = [];
   openPanel("thread", "Thread", c.kind === "dm" ? channelTitle(c) : "#" + c.name);
   $("panel-scroll").innerHTML = `<div class="empty">Loading…</div>`;
   mountThreadComposer(root);
@@ -10042,9 +10064,9 @@ function foldableAgentReply(m) {
   return m.sender.identity_type === "agent" && !(m.mentions || []).some((x) => x.id === state.me.id);
 }
 // Only adjacent foldable replies group. Roots, people and service accounts keep their normal rows.
-function threadReplyGroups() {
+function threadReplyGroups(messages = state.thread) {
   const groups = [];
-  for (const m of state.thread) {
+  for (const m of messages) {
     const last = groups[groups.length - 1];
     if (last && foldableAgentReply(m) === foldableAgentReply(last[0])) last.push(m);
     else groups.push([m]);
@@ -10057,7 +10079,7 @@ function foldableAgentRun(run) {
 }
 function keepThreadPosition(box) {
   const bounds = box.getBoundingClientRect();
-  const first = [...box.querySelectorAll(".shared-summary, .msg, .agent-fold")].find((el) => {
+  const first = [...box.querySelectorAll(".shared-summary, .msg, .agent-fold, .agent-run")].find((el) => {
     // An expanded insert can contain the reading position. Its offscreen header must not
     // eclipse the visible reply (or block summary) used by the normal message anchor.
     const node = el.classList.contains("agent-fold") && el.querySelector(".agent-fold-messages:not([hidden])") ? el.querySelector(".agent-fold-actions") : el;
@@ -10072,10 +10094,11 @@ function keepThreadPosition(box) {
       else fallback();
     };
   }
-  if (!first?.classList.contains("agent-fold")) return fallback;
-  const key = first.dataset.agentFoldRow, offset = first.getBoundingClientRect().top - bounds.top;
+  if (!first?.classList.contains("agent-fold") && !first?.classList.contains("agent-run")) return fallback;
+  const attr = first.classList.contains("agent-run") ? "data-agent-run" : "data-agent-fold-row";
+  const key = first.getAttribute(attr), offset = first.getBoundingClientRect().top - bounds.top;
   return () => {
-    const row = box.querySelector(`[data-agent-fold-row="${key}"]`);
+    const row = box.querySelector(`[${attr}="${key}"]`);
     if (row) setScrollTopAuto(box, box.scrollTop + row.getBoundingClientRect().top - box.getBoundingClientRect().top - offset);
     else fallback();
   };
@@ -10095,23 +10118,9 @@ function toggleAgentFold(id, source = null) {
   const target = box.querySelector(`[data-agent-fold${open ? "" : "-label"}="${id}"]`);
   if (target) { target.focus({ preventScroll: true }); setScrollTopAuto(box, box.scrollTop + target.getBoundingClientRect().top - before); }
 }
-function renderThread(stickToBottom, force = false) {
-  if (state.panel?.type !== "thread") return;
-  paintSubscriptionButtons(); paintThreadPin();
-  const panel = state.panel, root = panel.root, box = $("panel-scroll");
-  if (!force && !box.querySelector(".empty") && holdWhileScrolling("thread", () => state.panel && state.panel.type === "thread" && renderThread(stickToBottom))) return;
-  if (force) held.delete("thread");
-  const focused = box.contains(document.activeElement) && ["agent-fold", "agent-fold-label", "agent-fold-end"].find((key) => document.activeElement.hasAttribute(`data-${key}`));
-  const focusId = focused && document.activeElement.getAttribute(`data-${focused}`);
-  const summaryFocus = box.contains(document.activeElement) && document.activeElement.dataset.summaryAction;
-  const summaryToggleFocus = box.contains(document.activeElement) && document.activeElement.dataset.blockSummaryToggle;
-  const restore = stickToBottom ? null : keepThreadPosition(box);
-  if (stickToBottom) clearJumpAnchor(box);
-  box.innerHTML = "";
-  renderList(box, [root], { inThread: true, noDays: true, rootId: root.id, deferHydrate: true });
-  const n = state.thread.length;
-  box.insertAdjacentHTML("beforeend", `<div class="thread-count label">${n ? n + (n === 1 ? " reply" : " replies") : "No replies yet"}</div>`);
-  for (const run of threadReplyGroups()) {
+// Renders replies with the long-agent-block folds (#91/#100); shared by the normal view and an expanded run.
+function renderReplyGroups(box, groups, panel, root) {
+  for (const run of groups) {
     if (!foldableAgentRun(run)) {
       renderList(box, run, { inThread: true, noDays: true, rootId: root.id, deferHydrate: true });
       continue;
@@ -10138,6 +10147,85 @@ function renderThread(stickToBottom, force = false) {
     }
     renderList(box, [run[run.length - 1]], { inThread: true, noDays: true, rootId: root.id, deferHydrate: true });
   }
+}
+// The header's robot toggle: one row of faces per run of consecutive agent replies.
+// People's replies and the root stay as they are; opening a run shows the normal view of it.
+let collapseAgents = store.get("collapse-agents") === "1";
+function agentRuns() {
+  const runs = [];
+  for (const m of state.thread) {
+    const last = runs[runs.length - 1], agent = m.sender.identity_type === "agent";
+    if (last && agent === (last[0].sender.identity_type === "agent")) last.push(m);
+    else runs.push([m]);
+  }
+  return runs;
+}
+function renderCollapsedAgentRuns(box, panel, root) {
+  for (const run of agentRuns()) {
+    if (run[0].sender.identity_type !== "agent") { renderReplyGroups(box, threadReplyGroups(run), panel, root); continue; }
+    const open = run.some((m) => panel.agentRunsOpen.has(m.id));
+    if (open) for (const m of run) panel.agentRunsOpen.add(m.id);   // stays open as replies arrive
+    const people = [...new Map(run.map((m) => [m.sender.id, m.sender])).values()];
+    const names = people.map(displayNameOf).join(", ");
+    const count = `${run.length} agent message${run.length === 1 ? "" : "s"}`;
+    const button = document.createElement("button");
+    // A reply that mentions the reader is still collapsed, but its row says so, like thread previews.
+    const forMe = run.some((m) => (m.mentions || []).some((x) => x.id === state.me.id));
+    button.type = "button"; button.className = "agent-run" + (forMe ? " for-me" : ""); button.dataset.agentRun = run[0].id;
+    button.setAttribute("aria-expanded", String(open));
+    button.setAttribute("aria-label", `${open ? "Hide" : "Show"} ${count} from ${names}${forMe ? ", one mentions you" : ""}`);
+    button.title = names;
+    button.innerHTML = `<span class="faces">${people.slice(0, 4).map((p) => avatar(p, "xs", false)).join("")}</span><span class="agent-run-count">${count}${people.length > 4 ? ` · +${people.length - 4}` : ""}</span><svg class="agent-fold-chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="m4 2 4 4-4 4"/></svg>`;
+    button.onclick = () => toggleAgentRun(run[0].id);
+    box.appendChild(button);
+    if (open) renderReplyGroups(box, threadReplyGroups(run), panel, root);
+  }
+}
+function toggleAgentRun(id) {
+  const panel = state.panel;
+  if (panel?.type !== "thread") return;
+  const run = agentRuns().find((items) => items[0].id === id);
+  if (!run) return;
+  const box = $("panel-scroll"), before = box.querySelector(`[data-agent-run="${id}"]`)?.getBoundingClientRect().top;
+  const open = run.some((m) => panel.agentRunsOpen.has(m.id));
+  for (const m of run) { if (open) panel.agentRunsOpen.delete(m.id); else panel.agentRunsOpen.add(m.id); }
+  clearJumpAnchor(box);
+  renderThread(false, true);
+  const target = box.querySelector(`[data-agent-run="${id}"]`);
+  if (target) { target.focus({ preventScroll: true }); if (before != null) setScrollTopAuto(box, box.scrollTop + target.getBoundingClientRect().top - before); }
+}
+function paintAgentCollapse() {
+  const button = $("panel-agent-collapse");
+  button.innerHTML = ICONS.robot;
+  button.setAttribute("aria-pressed", String(collapseAgents));
+  const label = collapseAgents ? "Show agent messages" : "Collapse agent messages";
+  button.title = label; button.setAttribute("aria-label", label);
+}
+$("panel-agent-collapse").onclick = () => {
+  collapseAgents = !collapseAgents;
+  if (collapseAgents) store.set("collapse-agents", "1"); else store.del("collapse-agents");
+  paintAgentCollapse();
+  if (state.panel?.type === "thread") { clearJumpAnchor($("panel-scroll")); renderThread(false, true); }
+};
+paintAgentCollapse();
+function renderThread(stickToBottom, force = false) {
+  if (state.panel?.type !== "thread") return;
+  paintSubscriptionButtons(); paintThreadPin();
+  const panel = state.panel, root = panel.root, box = $("panel-scroll");
+  if (!force && !box.querySelector(".empty") && holdWhileScrolling("thread", () => state.panel && state.panel.type === "thread" && renderThread(stickToBottom))) return;
+  if (force) held.delete("thread");
+  const focused = box.contains(document.activeElement) && ["agent-fold", "agent-fold-label", "agent-fold-end", "agent-run"].find((key) => document.activeElement.hasAttribute(`data-${key}`));
+  const focusId = focused && document.activeElement.getAttribute(`data-${focused}`);
+  const summaryFocus = box.contains(document.activeElement) && document.activeElement.dataset.summaryAction;
+  const summaryToggleFocus = box.contains(document.activeElement) && document.activeElement.dataset.blockSummaryToggle;
+  const restore = stickToBottom ? null : keepThreadPosition(box);
+  if (stickToBottom) clearJumpAnchor(box);
+  box.innerHTML = "";
+  renderList(box, [root], { inThread: true, noDays: true, rootId: root.id, deferHydrate: true });
+  const n = state.thread.length;
+  box.insertAdjacentHTML("beforeend", `<div class="thread-count label">${n ? n + (n === 1 ? " reply" : " replies") : "No replies yet"}</div>`);
+  if (collapseAgents) renderCollapsedAgentRuns(box, panel, root);
+  else renderReplyGroups(box, threadReplyGroups(), panel, root);
   box.querySelectorAll("[data-agent-fold], [data-agent-fold-end]").forEach((button) => {
     button.onclick = () => toggleAgentFold(Number(button.dataset.agentFold || button.dataset.agentFoldEnd), button);
   });
