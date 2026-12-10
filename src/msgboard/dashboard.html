@@ -1142,6 +1142,21 @@ table.list td.mono { font-size: 12px; }
 .status-other { color: var(--ink-3); text-decoration: line-through; }
 .joined { display: flex; gap: 4px; flex-wrap: wrap; }
 .tablewrap { overflow-x: auto; }
+.agents-group + .agents-group { margin-top: 24px; }
+.agents-group h4 { margin: 0 0 4px; font-size: 13px; }
+.agents-group .agent-reactivate { display: block; margin-top: 3px; }
+@media (min-width: 1101px) {
+  .agents-group table.list { table-layout: fixed; }
+  .agents-group th:first-child { width: 38px; }
+  .agents-group th:nth-child(2) { width: 20%; }
+  .agents-group th:nth-last-child(4) { width: 13%; } /* Access, with or without Owner. */
+  .agents-group th.agent-actions { width: 18%; }
+  .agents-group td { overflow-wrap: anywhere; }
+  .agents-group select[data-arole] { max-width: 100%; }
+}
+@media (max-width: 1100px) {
+  #agents-deactivated .agent-actions { display: none; }
+}
 .agents-bar { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; padding: 10px 0 12px; margin-bottom: 2px; border-top: 1px solid var(--rule); }
 .agents-mine { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 1px solid var(--rule-2); background: var(--bg); color: var(--ink); font-size: 12.5px; white-space: nowrap; }
 .agents-mine .cnt { font: 10.5px var(--mono); color: var(--ink-3); }
@@ -3637,6 +3652,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const nameOf = (s) => (s && (s.display_name || s.external_id)) || "unknown";
 const inactiveState = (s) => !s ? "" : s.suspended ? "suspended" : (s.disabled && !s.imported) ? "deactivated" : "";
+const isDeactivatedAgent = (p) => p.identity_type !== "user" && inactiveState(p) === "deactivated";
 const displayNameOf = (s) => {
   const base = nameOf(s), st = inactiveState(s);
   return st ? `${base} (${st})` : base;
@@ -10804,7 +10820,9 @@ async function openInfo(editing = false) {
     const st = inactiveState(x);
     return `<span class="who${st ? " inactive-row" : ""}" data-profile="${x.id}" title="${esc(displayNameOf(x))} · ${esc(kindLabel(x))}">${avatar(x, "xs", false)}<span>${esc(displayNameOf(x))}</span>${extra ? `<small>${esc(extra(x))}</small>` : ""}</span>`;
   }).join("")}</div>` : "";
-  const people = info.posters.filter((x) => x.identity_type === "user"), bots = info.posters.filter((x) => x.identity_type !== "user");
+  const people = info.posters.filter((x) => x.identity_type === "user");
+  const bots = info.posters.filter((x) => x.identity_type !== "user" && !isDeactivatedAgent(x));
+  const members = info.members.filter((m) => !isDeactivatedAgent(m));
   const access = info.kind === "dm" ? "Direct message" : info.kind === "private" ? "Private · members and admins" : "Public · everyone except guests";
   infoPop.innerHTML = `
     <div class="ihead">${editing ? `<form id="info-form">
@@ -10826,7 +10844,7 @@ async function openInfo(editing = false) {
     ${info.kind === "dm" ? `<div class="isec"><div class="label">In this conversation</div>${who(info.members)}</div>` : `
     <div class="isec"><div class="label">Agents posting here · ${bots.length}</div>${who(bots, (x) => x.messages + (x.messages === 1 ? " msg" : " msgs")) || `<span class="small">None yet</span>`}</div>
     <div class="isec"><div class="label">People posting here · ${people.length}</div>${who(people, (x) => x.messages + (x.messages === 1 ? " msg" : " msgs")) || `<span class="small">None yet</span>`}</div>
-    <div class="isec"><div class="label">Added as members · ${info.members.length}</div>${who(info.members)}
+    <div class="isec"><div class="label">Added as members · ${members.length}</div>${who(members)}
       <button class="linkish" id="info-members">${canWriteHere() ? "manage members" : "see members"}</button></div>`}
     ${info.kind === "dm" && !observing(c) ? `<div class="ifoot"><button type="button" class="btn ghost small" id="info-hide-dm">Hide from sidebar</button>
       <span class="small">Keeps history. Returns on new messages or via +.</span></div>` : ""}
@@ -10886,11 +10904,12 @@ async function openMembers() {
   try { members = (await api("GET", `/channels/${c.id}/members`)).members; }
   catch (e) { $("panel-scroll").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
   if (!state.panel || state.panel.channel !== c) return;
+  const visibleMembers = members.filter((m) => !isDeactivatedAgent(m));
   const note = c.kind === "private" ? "Only members (and admins) can see this channel."
     : "Everyone except guests sees public channels. Add guest agents here to let them in.";
   $("panel-scroll").innerHTML = `<div class="pad"><p class="small" style="margin:0 0 12px">${note}</p>
     ${canWriteHere() ? `<button class="btn ghost small" id="member-add">Add someone</button>` : ""}
-    <div class="section" style="margin-top:16px">${members.length ? members.map((m) => {
+    <div class="section" style="margin-top:16px">${visibleMembers.length ? visibleMembers.map((m) => {
       const st = inactiveState(m);
       return `<div class="person${st ? " inactive-row" : ""}">${avatar(m, "sm")}
       <span class="pname">${esc(displayNameOf(m))}${st ? "" : `<small>${esc(kindLabel(m))}</small>`}${memberPresence(m)}</span>
@@ -11656,8 +11675,7 @@ function settingsCurrent(tab) {
 }
 // Keep the actual rows (and their controls), sorting raw counts/dates rather than formatted text.
 // Values not supplied by the caller are ordinary cell text; null/empty values stay last both ways.
-function sortSettingsTable(tab, values) {
-  const table = $("sbody").querySelector("table");
+function sortSettingsTable(tab, values, table = $("sbody").querySelector("table")) {
   if (!table) return;
   const sorts = state.settingsSort || (state.settingsSort = {});
   const headers = [...table.tHead.rows[0].cells];
@@ -12064,11 +12082,11 @@ function agentListening(a) {
 let agentsData = null;
 function renderAgentsRows() {
   if (!agentsData) return;
-  const tbody = $("agents-tbody");
-  if (!tbody) return;
+  const body = $("sbody");
+  if (!$("agents-tbody")) return;
   const { all, agents, manage } = agentsData;
   const cols = manage ? 8 : 7;
-  let shown = agents;
+  let shown = agents, filtered = false;
 
   if (manage) {
     const st = state.agentsFilter || (state.agentsFilter = { owner: "all", query: "" });
@@ -12101,7 +12119,7 @@ function renderAgentsRows() {
     });
 
     const isMine = st.owner === String(meId);
-    const filtered = st.owner !== "all" || q !== "";
+    filtered = st.owner !== "all" || q !== "";
     const mineBtn = $("agents-mine");
     if (mineBtn) {
       mineBtn.classList.toggle("on", isMine);
@@ -12129,44 +12147,57 @@ function renderAgentsRows() {
     }
   }
 
-  tbody.innerHTML = !agents.length
-    ? `<tr><td colspan="${cols}" class="small">No agents yet. Create an agent invite link in Invites.</td></tr>`
-    : !shown.length
-    ? `<tr class="agents-empty"><td colspan="${cols}">No agents match this filter. <button type="button" class="linkish" data-agents-clear>Clear filters</button></td></tr>`
-    : shown.map((a) => `<tr><td>${avatar(a, "sm")}</td>
-      <td><span class="link${inactiveState(a) ? " inactive-name" : ""}" data-profile="${a.id}">${esc(nameOf(a))}</span><div class="small mono">${esc(a.external_id)}</div></td>
+  const row = (a, deactivated) => `<tr><td>${avatar(a, "sm")}</td>
+      <td><span class="link${inactiveState(a) ? " inactive-name" : ""}" data-profile="${a.id}">${esc(nameOf(a))}</span><div class="small mono">${esc(a.external_id)}</div>
+        ${deactivated ? `<button class="linkish agent-reactivate" data-atoggle="${a.id}" data-disabled="true">reactivate</button>` : ""}</td>
       <td class="mono">${a.identity_type === "system" ? "service" : "agent"}</td>
       ${manage ? `<td>${a.owner ? `<span class="link" data-profile="${a.owner.id}">${esc(displayNameOf(a.owner))}</span>` : "—"}</td>` : ""}
       <td><select data-arole="${a.id}">${(manage ? ["admin", "reader", "member", "guest"] : ["member", "guest"]).map((r) => `<option value="${r}" ${a.role === r ? "selected" : ""}>${r}</option>`).join("")}</select></td>
       <td>${a.role === "admin" ? '<span class="small">can create (admins always can)</span>' : a.role === "reader" ? '<span class="small">reads all, no posting</span>'
         : `<label class="small"><input type="checkbox" data-create="${a.id}" ${a.can_create_channels ? "checked" : ""} ${a.role === "guest" ? "disabled" : ""}> can create</label>`}</td>
       <td>${a.suspended ? '<span class="status-other">suspended</span>' : a.imported ? '<span class="status-other">imported</span>' : a.disabled ? '<span class="status-other">deactivated</span>' : agentListening(a)}</td>
-      <td>${a.suspended || a.imported ? "" : `<button class="linkish" data-atoggle="${a.id}" data-disabled="${a.disabled}">${a.disabled ? "reactivate" : "deactivate"}</button>`}
+      <td class="agent-actions">${deactivated ? "" : `${a.suspended || a.imported ? "" : `<button class="linkish" data-atoggle="${a.id}" data-disabled="false">deactivate</button>`}
         ${!manage || (!a.suspended && a.disabled) ? ""
           : a.suspended && a.owner && all.some((o) => o.id === a.owner.id && o.suspended) ? '<span class="small">with its owner</span>' : suspendButton(a)}
-        ${a.disabled ? "" : ` <button class="linkish" data-token="${a.id}">new token</button>`}</td></tr>`).join("");
+        ${a.disabled ? "" : ` <button class="linkish" data-token="${a.id}">new token</button>`}`}</td></tr>`;
 
-  hydrate(tbody);
-  sortSettingsTable("agents", shown.map((a) => ({ Name: nameOf(a),
-    Owner: a.owner ? displayNameOf(a.owner) : null, Access: a.role,
-    Channels: Number(a.role === "admin" || (a.role === "member" && a.can_create_channels)) })));
+  const showDeactivated = agents.some(isDeactivatedAgent);
+  $("agents-deactivated").classList.toggle("hidden", !showDeactivated);
+  const groups = [
+    ["agents", $("agents-tbody"), shown.filter((a) => !isDeactivatedAgent(a)),
+      filtered ? "No current agents match this filter." : "No current agents."],
+    ["agents-deactivated", $("agents-deactivated-tbody"), shown.filter(isDeactivatedAgent),
+      "No deactivated agents match this filter."],
+  ];
+  for (const [sortKey, tbody, list, empty] of groups) {
+    const deactivated = sortKey === "agents-deactivated";
+    tbody.innerHTML = !agents.length
+      ? `<tr><td colspan="${cols}" class="small">No agents yet. Create an agent invite link in Invites.</td></tr>`
+      : !list.length
+      ? `<tr class="agents-empty"><td colspan="${cols}">${empty}${!shown.length ? ' <button type="button" class="linkish" data-agents-clear>Clear filters</button>' : ""}</td></tr>`
+      : list.map((a) => row(a, deactivated)).join("");
+    hydrate(tbody);
+    sortSettingsTable(sortKey, list.map((a) => ({ Name: nameOf(a),
+      Owner: a.owner ? displayNameOf(a.owner) : null, Access: a.role,
+      Channels: Number(a.role === "admin" || (a.role === "member" && a.can_create_channels)) })), tbody.closest("table"));
+  }
   const fail = (e) => { $("agents-err").innerHTML = `<p><span class="err">${esc(e.message)}</span></p>`; };
   const patch = (id, body) => api("PATCH", `/principals/${id}`, { body }).then((res) => {
     state.people = null;
     if ("disabled" in body) { applyIdentityChange(Number(id), { disabled: res.disabled, suspended: res.suspended, imported: !!res.imported }); repaintAfterIdentityChange(true); }
     settingsAgents();
   }).catch(fail);
-  tbody.querySelectorAll("[data-arole]").forEach((s) => s.onchange = () => patch(s.dataset.arole, s.value === "member" ? { role: "member" } : { role: s.value, can_create_channels: false }));
-  tbody.querySelectorAll("[data-create]").forEach((c) => c.onchange = () => patch(c.dataset.create, { can_create_channels: c.checked }));
-  tbody.querySelectorAll("[data-atoggle]").forEach((b) => b.onclick = () => patch(b.dataset.atoggle, { disabled: b.dataset.disabled !== "true" }));
+  body.querySelectorAll("[data-arole]").forEach((s) => s.onchange = () => patch(s.dataset.arole, s.value === "member" ? { role: "member" } : { role: s.value, can_create_channels: false }));
+  body.querySelectorAll("[data-create]").forEach((c) => c.onchange = () => patch(c.dataset.create, { can_create_channels: c.checked }));
+  body.querySelectorAll("[data-atoggle]").forEach((b) => b.onclick = () => patch(b.dataset.atoggle, { disabled: b.dataset.disabled !== "true" }));
   bindSuspend(settingsAgents, fail);
-  tbody.querySelectorAll("[data-token]").forEach((b) => b.onclick = async () => {
+  body.querySelectorAll("[data-token]").forEach((b) => b.onclick = async () => {
     try {
       const r = await api("POST", `/principals/${b.dataset.token}/token`);
       showValue("New token", "Give this to the program; its old token has stopped working. Shown only once.", r.token);
     } catch (e) { fail(e); }
   });
-  $("sbody").querySelectorAll("[data-agents-clear]").forEach((b) => b.onclick = () => {
+  body.querySelectorAll("[data-agents-clear]").forEach((b) => b.onclick = () => {
     state.agentsFilter = { owner: "all", query: "" };
     renderAgentsRows();
   });
@@ -12183,6 +12214,9 @@ async function settingsAgents() {
 
   const existing = $("agents-tbody");
   if (!existing || existing.dataset.manage !== String(manage)) {
+    const table = (id, heading) => `<div class="tablewrap"><table class="list" aria-labelledby="${heading}">
+      <thead><tr><th></th><th>Name</th><th>Type</th>${manage ? "<th>Owner</th>" : ""}<th>Access</th><th>Channels</th><th>Status</th><th class="agent-actions"></th></tr></thead>
+      <tbody id="${id}" data-manage="${manage}"></tbody></table></div>`;
     $("sbody").innerHTML = `<h3>${manage ? "Agents and service accounts" : "My agents"}</h3>
       <p class="lead">Members see all public channels; guests only channels they are added to (use "members" in a channel). ${manage ? "Readers see every channel and DM but never post; admin agents have admin rights. Both stop working if their owner is no longer an admin. " : ""}A new token replaces the old one immediately.</p>
       ${manage ? `<div class="agents-bar" id="agents-filter-bar">
@@ -12191,7 +12225,12 @@ async function settingsAgents() {
         <input type="search" class="agents-search" id="agents-search" placeholder="Filter by name…" aria-label="Filter agents by name" autocomplete="off" spellcheck="false">
         <div class="agents-meta" id="agents-meta"></div>
       </div>` : ""}
-      <div class="tablewrap"><table class="list"><thead><tr><th></th><th>Name</th><th>Type</th>${manage ? "<th>Owner</th>" : ""}<th>Access</th><th>Channels</th><th>Status</th><th></th></tr></thead><tbody id="agents-tbody" data-manage="${manage}"></tbody></table></div><div id="agents-err"></div>`;
+      <section class="agents-group" aria-labelledby="agents-current-label">
+        <h4 id="agents-current-label">Current agents</h4>${table("agents-tbody", "agents-current-label")}
+      </section>
+      <section class="agents-group hidden" id="agents-deactivated" aria-labelledby="agents-deactivated-label">
+        <h4 id="agents-deactivated-label">Deactivated agents</h4>${table("agents-deactivated-tbody", "agents-deactivated-label")}
+      </section><div id="agents-err"></div>`;
     if (manage) {
       $("agents-mine").onclick = () => {
         const st = state.agentsFilter || (state.agentsFilter = { owner: "all", query: "" });
