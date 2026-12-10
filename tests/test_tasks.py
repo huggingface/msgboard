@@ -8,6 +8,7 @@ import time
 from argparse import Namespace
 from contextlib import closing
 
+import httpx
 import pytest
 
 from msgboard import db, store
@@ -75,6 +76,8 @@ def test_source_permissions_cover_proposer_owner_and_current_reader(env):
     fails(404, owner.task, allowed["id"])
     assert allowed["id"] not in ids(owner.tasks())
     assert owner.tasks_unread() == 1  # only the still-readable task counts
+    with env.http(owner.token) as http:
+        assert http.get("/tasks/unread").json() == {"unread": 1, "open": 1}
 
 
 def test_thread_answer_posts_exact_options_and_has_durable_idempotence(env):
@@ -479,6 +482,8 @@ def test_v30_migration_preserves_items_receipts_order_and_pending_notice(tmp_pat
         assert ids(page) == [2, 3] and page["order_version"] == 7
         assert page["counts"] == {"open": 2, "archived": 1}
         assert owner.tasks_unread() == 0  # migration does not flag the historical backlog
+        assert httpx.get(server.url + "/v1/tasks/unread",
+                         headers={"Authorization": f"Bearer {owner_token}"}).json() == {"unread": 0, "open": 2}
         assert ids(owner.tasks(archived=True)) == [2, 3, 1]
         assert owner.task(1)["sources"][0]["message"]["id"] == root["id"]
         assert owner.task(1)["answer"]["id"] == answer["id"]
@@ -510,38 +515,55 @@ def test_task_attention_is_personal_durable_and_independent_of_completion(env):
     first = agent.put_task("first", "First question")
     second = agent.put_task("second", "Second question")
     foreign = other_agent.put_task("foreign", "Someone else’s question")
+
+    def unread_state(client):
+        with env.http(client.token) as http:
+            return http.get("/tasks/unread").json()
+
+    def mark_read_state(client, item_ids):
+        with env.http(client.token) as http:
+            return http.post("/tasks/read", json={"ids": item_ids}).json()
+
     assert owner.tasks_unread() == agent.tasks_unread() == 2
+    assert unread_state(owner) == unread_state(agent) == {"unread": 2, "open": 2}
     assert first["unread"] is True
     first = agent.put_task("first", "Edited before acknowledgment", base_version=first["version"])
     assert first["unread"] is True
-    assert owner.tasks_unread() == 2
+    assert unread_state(owner) == {"unread": 2, "open": 2}
     fails(403, agent.mark_tasks_read, [first["id"]])
     fails(404, other.mark_tasks_read, [first["id"]])
     # Bad IDs and mixed-ownership batches never partially acknowledge tasks.
     for bad in ([first["id"], foreign["id"]], [0], [True], ["1"], [first["id"]] * 201):
         fails(404 if foreign["id"] in bad and bad != [True] else 400, owner.mark_tasks_read, bad)
-        assert owner.tasks_unread() == 2
-    assert owner.mark_tasks_read([]) == 2
-    assert owner.mark_tasks_read([first["id"], first["id"]]) == 1
+        assert unread_state(owner) == {"unread": 2, "open": 2}
+    assert mark_read_state(owner, []) == {"unread": 2, "open": 2}
+    assert mark_read_state(owner, [first["id"], first["id"]]) == {"unread": 1, "open": 2}
     third = agent.put_task("new-arrival", "Arrived after the old list was read")
-    assert owner.mark_tasks_read([first["id"]]) == 2
+    assert mark_read_state(owner, [first["id"]]) == {"unread": 2, "open": 3}
     assert owner.task(first["id"])["version"] == first["version"]
     assert owner.task(first["id"])["state"] == "open"
     updated = agent.put_task("first", "Updated first question", base_version=first["version"])
     assert updated["unread"] is False
-    assert owner.tasks_unread() == 2  # only the second task and new arrival are unread
+    assert unread_state(owner) == {"unread": 2, "open": 3}  # only the second task and new arrival are unread
     agent.task_action(second["id"], "done", second["version"])
-    assert owner.tasks_unread() == 1
-    assert owner.mark_tasks_read([third["id"]]) == 0
+    assert unread_state(owner) == {"unread": 1, "open": 2}
+    assert mark_read_state(owner, [third["id"]]) == {"unread": 0, "open": 2}
     closed = owner.task(second["id"])
-    owner.task_action(second["id"], "restore", closed["version"])
-    assert owner.tasks_unread() == 0
+    restored = owner.task_action(second["id"], "restore", closed["version"])["item"]
+    assert unread_state(owner) == {"unread": 0, "open": 3}
+    owner.task_action(third["id"], "dismiss", third["version"])
+    assert unread_state(owner) == {"unread": 0, "open": 2}
+    owner.task_action(first["id"], "answer", updated["version"], body="Handled")
+    assert unread_state(owner) == {"unread": 0, "open": 1}
     # Read state follows the account and survives a real server restart.
     token = owner.token
     env.restart()
     owner = env.client(token)
     assert owner.tasks_unread() == 0
+    assert unread_state(owner) == {"unread": 0, "open": 1}
     assert owner.task(first["id"])["unread"] is False
+    owner.task_action(restored["id"], "done", restored["version"])
+    assert unread_state(owner) == {"unread": 0, "open": 0}
 
 
 def test_task_notify_optout_suppresses_dm_without_affecting_state_or_retries(env):

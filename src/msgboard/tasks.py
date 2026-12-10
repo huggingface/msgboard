@@ -232,9 +232,10 @@ def get_item(conn, p, item_id):
 
 
 def _unread(conn, p):
-    rows = conn.execute("SELECT * FROM task_items WHERE owner_id = ? AND state = 'open' AND seen = 0",
+    rows = conn.execute("SELECT * FROM task_items WHERE owner_id = ? AND state = 'open'",
                         (_owner(p),)).fetchall()
-    return {"unread": sum(_visible(conn, p, row) for row in rows)}
+    visible = [row for row in rows if _visible(conn, p, row)]
+    return {"unread": sum(not row["seen"] for row in visible), "open": len(visible)}
 
 
 def unread(conn, p):

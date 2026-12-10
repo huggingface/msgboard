@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 import secrets
 import sqlite3
@@ -141,10 +142,17 @@ def _principal_row(conn, pid: int):
 MAX_GUIDELINES = 20_000
 
 
+PING_TRUST_MODES = ("everyone", "trusted")
+
+
 def get_settings(conn) -> dict:
     values = dict(conn.execute("SELECT key, value FROM settings WHERE key NOT IN ('reads_since', 'mentions_v2', 'mentions_v3')").fetchall())
+    trust_default = values.get("agent_ping_trust_default", "everyone")
+    if trust_default not in PING_TRUST_MODES:
+        trust_default = "everyone"
     return {"allow_private_channels": values.get("allow_private_channels", "true") == "true",
             "channel_docs": values.get("channel_docs", "true") == "true",
+            "agent_ping_trust_default": trust_default,
             "guidelines": values.get("guidelines", ""),
             "storage_max_file_mb": int(values.get("storage_max_file_mb", LIMITS.max_storage_file_bytes // 1024 ** 2)),
             "storage_quota_mb": int(values.get("storage_quota_mb", LIMITS.max_storage_bytes // 1024 ** 2))}
@@ -167,6 +175,8 @@ def update_settings(conn, p: Principal, changes: dict, now: float) -> dict:
     for key, value in changes.items():
         if key in ("allow_private_channels", "channel_docs") and isinstance(value, bool):
             value = "true" if value else "false"
+        elif key == "agent_ping_trust_default" and value in PING_TRUST_MODES:
+            pass
         elif key == "guidelines" and isinstance(value, str) and len(value) <= MAX_GUIDELINES:
             if p.identity_type == "agent":
                 reject_control_chars(value, "guidelines")
@@ -175,12 +185,187 @@ def update_settings(conn, p: Principal, changes: dict, now: float) -> dict:
             value = str(value)
         else:
             raise bad_request("supported settings: allow_private_channels, channel_docs (true or false), "
+                              "agent_ping_trust_default (everyone or trusted), "
                               "storage_max_file_mb (1 to 51200), storage_quota_mb (1 to 1048576), "
                               f"guidelines (markdown, at most {MAX_GUIDELINES} characters)")
         conn.execute("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
                      (key, value))
     audit(conn, p.id, "settings.update", "settings", changes, now)
     return get_settings(conn)
+
+
+# --------------------------------------------------------------- agent ping trust
+
+
+def _board_ping_trust_default(conn) -> str:
+    row = conn.execute("SELECT value FROM settings WHERE key = 'agent_ping_trust_default'").fetchone()
+    return row[0] if row and row[0] in PING_TRUST_MODES else "everyone"
+
+
+def _effective_ping_trust_mode(owner_row, board_default: str) -> str:
+    mode = owner_row["ping_trust_mode"]
+    return mode if mode in PING_TRUST_MODES else board_default
+
+
+def _requester_id(sender_row) -> int | None:
+    """Pings from a person's agent count as requests from that person."""
+    return sender_row["id"] if sender_row["identity_type"] == "user" else sender_row["owner_id"]
+
+
+def _can_ping_agent(conn, sender_row, target_row, board_default: str | None = None,
+                    owner_cache: dict[int, sqlite3.Row | None] | None = None) -> bool:
+    """Whether `sender_row` may ping/wake `target_row`. Applies only to agents/service accounts;
+    admins get no automatic bypass. Never restricts posting or reading."""
+    if target_row["identity_type"] == "user" or "listen_to_everyone" not in target_row.keys():
+        return True
+    owner_id = target_row["owner_id"]
+    if owner_id is None:
+        return True
+    req_id = _requester_id(sender_row)
+    if req_id is not None and req_id == owner_id:
+        return True
+    if target_row["listen_to_everyone"]:
+        return True
+    if owner_cache is not None and owner_id in owner_cache:
+        owner_row = owner_cache[owner_id]
+    else:
+        owner_row = conn.execute("SELECT id, ping_trust_mode FROM principals WHERE id = ?", (owner_id,)).fetchone()
+        if owner_cache is not None:
+            owner_cache[owner_id] = owner_row
+    if owner_row is None:
+        return True
+    bd = _board_ping_trust_default(conn) if board_default is None else board_default
+    if _effective_ping_trust_mode(owner_row, bd) == "everyone":
+        return True
+    if req_id is None:
+        return False
+    return conn.execute("SELECT 1 FROM trusted_users WHERE owner_id = ? AND trusted_id = ?",
+                        (owner_id, req_id)).fetchone() is not None
+
+
+def _agent_trust_clause(conn, p: Principal, sender_expr: str = "m.sender_id") -> tuple[str, dict]:
+    """SQL predicate matching messages whose sender may wake `p` (always true for humans and open agents)."""
+    if p.is_human:
+        return "1", {}
+    row = _principal_row(conn, p.id)
+    owner_id = row["owner_id"]
+    if owner_id is None or row["listen_to_everyone"]:
+        return "1", {}
+    owner = conn.execute("SELECT ping_trust_mode FROM principals WHERE id = ?", (owner_id,)).fetchone()
+    if owner is None or _effective_ping_trust_mode(owner, _board_ping_trust_default(conn)) == "everyone":
+        return "1", {}
+    clause = (
+        f"EXISTS (SELECT 1 FROM principals _ts WHERE _ts.id = {sender_expr} AND ("
+        "(_ts.identity_type = 'user' AND (_ts.id = :trust_owner OR EXISTS ("
+        "SELECT 1 FROM trusted_users _tu WHERE _tu.owner_id = :trust_owner AND _tu.trusted_id = _ts.id))) "
+        "OR (_ts.identity_type != 'user' AND _ts.owner_id IS NOT NULL AND (_ts.owner_id = :trust_owner OR EXISTS ("
+        "SELECT 1 FROM trusted_users _tu WHERE _tu.owner_id = :trust_owner AND _tu.trusted_id = _ts.owner_id)))))"
+    )
+    return clause, {"trust_owner": owner_id}
+
+
+def _validate_trust_target(conn, p: Principal, target_id: Any):
+    if type(target_id) is not int or not 0 < target_id <= (1 << 63) - 1:
+        raise bad_request("user id must be a positive integer")
+    row = _principal_row(conn, target_id)
+    _check_visible(conn, p, target_id)
+    if target_id == p.id:
+        raise bad_request("you already trust yourself for your own agents")
+    if row["identity_type"] != "user":
+        raise bad_request("trust applies to people (and automatically covers their agents)")
+    if row["joined_via"] in ("import", "bootstrap retired"):
+        raise bad_request("cannot add an imported or retired account to your trust list")
+    if row["disabled"]:
+        raise conflict("identity_disabled", "this identity is disabled")
+    return row
+
+
+def get_ping_trust(conn, p: Principal) -> dict:
+    """The caller's own private agent-ping trust configuration."""
+    if not p.is_human:
+        raise forbidden("ping trust settings belong to people")
+    row = _principal_row(conn, p.id)
+    board_default = _board_ping_trust_default(conn)
+    mode = row["ping_trust_mode"] if row["ping_trust_mode"] in PING_TRUST_MODES else None
+    vis = _visible_id_set(conn, p)
+    trusted_rows = conn.execute(
+        """SELECT t.trusted_id, t.created_at FROM trusted_users t
+           JOIN principals u ON u.id = t.trusted_id
+           WHERE t.owner_id = ? AND COALESCE(u.joined_via, '') != 'bootstrap retired'
+           ORDER BY lower(coalesce(u.display_name, u.external_id)), u.id""",
+        (p.id,),
+    ).fetchall()
+    trusted_users = []
+    for r in trusted_rows:
+        if vis is not None and r["trusted_id"] not in vis:
+            continue
+        brief = _brief(conn, r["trusted_id"], vis)
+        if brief is not None:
+            trusted_users.append(brief)
+    return {
+        "mode": mode,
+        "effective_mode": mode or board_default,
+        "board_default": board_default,
+        "trusted_users": trusted_users,
+    }
+
+
+def update_ping_trust(conn, p: Principal, changes: Any, now: float) -> dict:
+    """Update your own ping trust mode (null inherits the board default) and/or replace your trusted list."""
+    if not p.is_human:
+        raise forbidden("ping trust settings belong to people")
+    if not isinstance(changes, dict) or not changes or set(changes) - {"mode", "trusted_user_ids"}:
+        raise bad_request("supported fields: mode (everyone, trusted, or null for board default), trusted_user_ids")
+    detail: dict[str, Any] = {}
+    if "mode" in changes:
+        mode = changes["mode"]
+        if mode is not None and mode not in PING_TRUST_MODES:
+            raise bad_request("mode must be everyone, trusted, or null to follow the board default")
+        conn.execute("UPDATE principals SET ping_trust_mode = ? WHERE id = ?", (mode, p.id))
+        detail["mode"] = mode
+    if "trusted_user_ids" in changes:
+        raw_ids = changes["trusted_user_ids"]
+        if not isinstance(raw_ids, list) or len(raw_ids) > 1000:
+            raise bad_request("trusted_user_ids must be a list of at most 1000 user ids")
+        clean_ids: list[int] = []
+        for tid in raw_ids:
+            _validate_trust_target(conn, p, tid)
+            if tid not in clean_ids:
+                clean_ids.append(tid)
+        conn.execute("DELETE FROM trusted_users WHERE owner_id = ?", (p.id,))
+        conn.executemany(
+            "INSERT INTO trusted_users (owner_id, trusted_id, created_at) VALUES (?, ?, ?)",
+            [(p.id, tid, now) for tid in clean_ids],
+        )
+        detail["trusted_count"] = len(clean_ids)
+    audit(conn, p.id, "ping_trust.update", f"principal:{p.id}", detail, now)
+    return get_ping_trust(conn, p)
+
+
+def set_trusted_user(conn, p: Principal, target_id: int, trusted: bool, now: float) -> dict:
+    """Idempotently trust (True) or untrust (False) one person for pinging your agents."""
+    if not p.is_human:
+        raise forbidden("ping trust settings belong to people")
+    if trusted:
+        _validate_trust_target(conn, p, target_id)
+        cur = conn.execute(
+            "INSERT OR IGNORE INTO trusted_users (owner_id, trusted_id, created_at) VALUES (?, ?, ?)",
+            (p.id, target_id, now),
+        )
+        if cur.rowcount:
+            audit(conn, p.id, "ping_trust.trust", f"principal:{p.id}", {"trusted_id": target_id}, now)
+    else:
+        if type(target_id) is not int or not 0 < target_id <= (1 << 63) - 1:
+            raise bad_request("user id must be a positive integer")
+        # Allow removing your own trust row even if the user left your visible directory;
+        # always return the same response so untrust never reveals whether an invisible id exists.
+        cur = conn.execute(
+            "DELETE FROM trusted_users WHERE owner_id = ? AND trusted_id = ?",
+            (p.id, target_id),
+        )
+        if cur.rowcount:
+            audit(conn, p.id, "ping_trust.untrust", f"principal:{p.id}", {"trusted_id": target_id}, now)
+    return {"user_id": target_id, "trusted": trusted, "ping_trust": get_ping_trust(conn, p)}
 
 
 # ------------------------------------------------------------------ visibility
@@ -275,12 +460,58 @@ def create_operator(conn, now: float) -> tuple[int, str]:
 
 
 def rotate_operator(conn, now: float) -> str:
-    row = conn.execute("SELECT id FROM principals WHERE issuer = 'local' AND external_id = 'operator'").fetchone()
+    row = conn.execute("SELECT * FROM principals WHERE issuer = 'local' AND external_id = 'operator'").fetchone()
     if row is None:
         raise RuntimeError("board has no operator; run `msgboard init` first")
+    if row["joined_via"] == "bootstrap retired":
+        raise RuntimeError("bootstrap access is retired; use a human administrator's account")
     _, token = _new_credential(conn, row["id"], None, now)
     audit(conn, None, "operator.rotate", f"principal:{row['id']}", None, now)
     return token
+
+
+def first_human_admin(conn):
+    """An approved person, never the local bootstrap identity or an arbitrary signup."""
+    return conn.execute("""SELECT * FROM principals
+        WHERE identity_type = 'user' AND role = 'admin' AND disabled = 0
+          AND NOT (issuer = 'local' AND external_id = 'operator')
+        ORDER BY created_at, id LIMIT 1""").fetchone()
+
+
+def retire_bootstrap_operator(conn, now: float) -> int | None:
+    """Hand bootstrap-owned agents to the first human admin, in the caller's transaction.
+
+    The old row remains only for historical foreign keys. Its credentials and
+    agent invitations cannot become a second route into the person's authority.
+    Other people's agents and personal Tasks are not merged into the new owner.
+    """
+    bootstrap = conn.execute("SELECT * FROM principals WHERE issuer = 'local' AND external_id = 'operator'").fetchone()
+    if bootstrap is None or bootstrap["joined_via"] == "bootstrap retired":
+        return None
+    owner = first_human_admin(conn)
+    if owner is None:
+        return None
+    actor = _principal_obj(owner)
+    agents = conn.execute("SELECT id FROM principals WHERE owner_id = ? AND identity_type != 'user'",
+                          (bootstrap["id"],)).fetchall()
+    for agent in agents:
+        # Reuse the audited transfer: credentials/history survive, but pending
+        # summaries and old delegated invitations must not cross ownership.
+        update_principal(conn, actor, agent["id"], {"owner_id": owner["id"]}, now)
+    # A shared people invite must keep admitting people after the handover.
+    # Agent invites cannot simply change issuer: rejoining could duplicate an
+    # existing identity or re-key it under a different person's authority.
+    conn.execute("UPDATE invites SET created_by = ? WHERE created_by = ? AND kind = 'human'",
+                 (owner["id"], bootstrap["id"]))
+    conn.execute("UPDATE invites SET revoked_at = ? WHERE created_by = ? AND revoked_at IS NULL",
+                 (now, bootstrap["id"]))
+    conn.execute("UPDATE credentials SET revoked_at = ? WHERE principal_id = ? AND revoked_at IS NULL",
+                 (now, bootstrap["id"]))
+    conn.execute("UPDATE principals SET disabled = 1, role = 'viewer', joined_via = 'bootstrap retired' WHERE id = ?",
+                 (bootstrap["id"],))
+    audit(conn, owner["id"], "operator.retire", f"principal:{bootstrap['id']}",
+          {"owner_id": owner["id"], "agents_transferred": len(agents)}, now)
+    return owner["id"]
 
 
 # --------------------------------------------------------------------- people
@@ -326,6 +557,8 @@ def principal_json(conn, row, visible: set[int] | None = None) -> dict:
         "owner": _brief(conn, row["owner_id"], visible),
         "can_create_channels": bool(row["can_create_channels"]) if row["identity_type"] != "user"
                                else row["role"] in ("admin", "member"),
+        "listen_to_everyone": (bool(row["listen_to_everyone"]) if "listen_to_everyone" in row.keys() else False)
+                              if row["identity_type"] != "user" else None,
         "hf_username": row["hf_username"],
         "created_at": row["created_at"],
         "avatar": _avatar_version(conn, row["id"]),
@@ -372,8 +605,20 @@ def get_prefs(conn, pid: int) -> dict:
 TAB_COLORS = ("#dc2626", "#ea580c", "#ca8a04", "#16a34a", "#0d9488", "#2563eb", "#7c3aed", "#db2777")
 # The reading themes the dashboard offers and the primary colours each can take (kept in step with
 # THEMES and THEME_COLORS in dashboard.html). No theme means the standard look.
-THEMES = ("swiss", "ledger", "terminal", "messenger")
+THEMES = ("swiss", "ledger", "terminal", "messenger", "paper", "grid", "ruled", "cards")
 THEME_COLORS = ("ink", "green", "blue", "rust", "violet", "amber")
+
+
+def _board_url_ok(url: str) -> bool:
+    """A board tab must be served over https; plain http only for a board on this machine (local development)."""
+    try:
+        u = urlsplit(url)
+        host = u.hostname
+    except ValueError:
+        return False
+    if not host or u.username is not None or u.password is not None:
+        return False
+    return u.scheme == "https" or (u.scheme == "http" and host in ("localhost", "127.0.0.1"))
 
 
 def update_prefs(conn, p: Principal, changes, now: float) -> dict:
@@ -383,13 +628,42 @@ def update_prefs(conn, p: Principal, changes, now: float) -> dict:
     `theme`: how the board looks for you; `theme_colors`: your primary colour for each theme;
     `line_limit`: cap a theme's message text at a reading width (off: the text uses the full width);
     `appearance`: "light" or "dark", or null to follow the device;
-    `hide_unjoined`: list only joined channels in the sidebar (default on; the open channel stays visible)."""
-    supported = {"channel_order", "channel_groups", "show_private", "hide_archived", "hidden_dms", "tab_color",
-                 "theme", "theme_colors", "line_limit", "appearance", "hide_unjoined"}
+    `hide_unjoined`: list only joined channels in the sidebar (default on; the open channel stays visible);
+    `channel_groups`: your sidebar groups, with `channel_groups_rev` the revision they were edited from
+    (a mismatch answers 409 so a stale page cannot overwrite a newer layout)."""
+    supported = {"channel_order", "channel_groups", "channel_groups_rev", "show_private", "hide_archived", "hidden_dms",
+                 "tab_color", "theme", "theme_colors", "line_limit", "appearance", "hide_unjoined", "boards",
+                 "summary_agent_id", "summary_prompt"}
     if not isinstance(changes, dict) or set(changes) - supported:
-        raise bad_request("supported preferences: channel_order, channel_groups, show_private, hide_archived, hidden_dms, "
-                          "tab_color, theme, theme_colors, line_limit, appearance, hide_unjoined")
+        raise bad_request("supported preferences: channel_order, channel_groups, channel_groups_rev, show_private, "
+                          "hide_archived, hidden_dms, tab_color, theme, theme_colors, line_limit, appearance, hide_unjoined, boards, "
+                          "summary_agent_id, summary_prompt")
     prefs = get_prefs(conn, p.id)
+    if "channel_groups_rev" in changes:
+        base = changes["channel_groups_rev"]
+        if "channel_groups" not in changes or not isinstance(base, int) or isinstance(base, bool):
+            raise bad_request("channel_groups_rev must be an integer sent with channel_groups")
+        # Every write of the groups bumps their revision, which is kept even when the list is cleared.
+        if base != prefs.get("channel_groups_rev", 0):
+            raise ApiError(409, "groups_changed", "your channel groups changed since you loaded them; reload and retry",
+                           details={"channel_groups_rev": prefs.get("channel_groups_rev", 0)})
+    if "summary_agent_id" in changes or "summary_prompt" in changes:
+        from . import summaries
+        if not p.is_human:
+            raise forbidden("summary settings belong to people")
+        if "summary_agent_id" in changes:
+            aid = changes["summary_agent_id"]
+            if aid is None:
+                prefs.pop("summary_agent_id", None)
+            else:
+                summaries.agent(conn, p, aid)
+                prefs["summary_agent_id"] = aid
+        if "summary_prompt" in changes:
+            prompt = changes["summary_prompt"]
+            if not isinstance(prompt, str) or len(prompt) > summaries.MAX_PROMPT:
+                raise bad_request("summary_prompt must be at most 2000 characters")
+            reject_control_chars(prompt, "summary_prompt")
+            prefs["summary_prompt"] = prompt
     if "tab_color" in changes:
         color = changes["tab_color"]
         if color is not None and color not in TAB_COLORS:
@@ -414,6 +688,23 @@ def update_prefs(conn, p: Principal, changes, now: float) -> dict:
             prefs["appearance"] = mode
         else:
             prefs.pop("appearance", None)
+    if "boards" in changes:   # other boards shown as tabs in this one: [{"url": "https://…", "label": "…"}]
+        boards = changes["boards"]
+        if boards is None:
+            boards = []
+        if not isinstance(boards, list) or len(boards) > 12:
+            raise bad_request("boards must be a list of at most 12 {url, label} entries, or null")
+        clean = []
+        for b in boards:
+            url, label = (b.get("url"), b.get("label")) if isinstance(b, dict) and set(b) <= {"url", "label"} else (None, None)
+            if (not isinstance(url, str) or len(url) > 300 or not isinstance(label, str) or not 0 < len(label.strip()) <= 40
+                    or not _board_url_ok(url)):
+                raise bad_request("each board needs an https:// url (at most 300 characters) and a label of 1 to 40 characters")
+            clean.append({"url": url, "label": label.strip()})
+        if clean:
+            prefs["boards"] = clean
+        else:
+            prefs.pop("boards", None)
     if "line_limit" in changes:
         if not isinstance(changes["line_limit"], bool):
             raise bad_request("line_limit must be true or false")
@@ -502,8 +793,68 @@ def update_prefs(conn, p: Principal, changes, now: float) -> dict:
             prefs["channel_groups"] = cleaned
         else:
             prefs.pop("channel_groups", None)
+        prefs["channel_groups_rev"] = prefs.get("channel_groups_rev", 0) + 1
     conn.execute("UPDATE principals SET prefs = ? WHERE id = ?", (json.dumps(prefs) if prefs else None, p.id))
     return prefs
+
+
+def _groups_owner(conn, p: Principal):
+    """Whose sidebar groups p arranges: a person's own, or, for an agent, the person who owns it."""
+    if p.is_human:
+        return p
+    row = _principal_row(conn, p.id)   # the current owner, not one cached with the token
+    try:
+        owner = _human_owner(conn, row)
+    except ApiError:
+        raise forbidden("only an agent with a human owner can arrange that person's channel groups")
+    if owner["disabled"] or owner["role"] not in auth.owner_roles_for(row["role"]):
+        raise forbidden("this agent's owner is no longer active")
+    return _principal_obj(owner)
+
+
+def list_channel_groups(conn, p: Principal) -> dict:
+    """The ids and names of your groups (an agent sees its owner's), without the channels in them."""
+    owner = _groups_owner(conn, p)
+    groups = get_prefs(conn, owner.id).get("channel_groups") or []
+    return {"owner_id": owner.id, "groups": [{"id": g["id"], "name": g["name"]} for g in groups]}
+
+
+def move_channel_to_group(conn, p: Principal, group_id: str, channel_id: int, now: float) -> tuple[dict, dict | None]:
+    """Atomically put one channel into one existing sidebar group, taking it out of any other.
+    A person arranges their own groups; an agent arranges its owner's, never anyone else's, and the
+    owner gets a DM from it. Groups are never created, renamed or removed here, and the channel
+    must be readable by both the caller and the owner. Returns the result and the DM posted, if any."""
+    owner = _groups_owner(conn, p)
+    if not p.is_human and not p.may_post:
+        raise forbidden("read-only agents cannot arrange channel groups")
+    ch = channel_for(conn, p, channel_id)
+    if ch["kind"] == "dm":
+        raise bad_request("direct messages stay out of channel groups")
+    if not can_see(conn, owner, ch):
+        raise forbidden("the owner of these groups cannot read this channel")
+    prefs = get_prefs(conn, owner.id)
+    groups = prefs.get("channel_groups") or []
+    target = next((g for g in groups if g["id"] == group_id), None)
+    if target is None:
+        raise not_found("group not found")
+    moved, message = channel_id not in target["channels"], None
+    if moved:
+        for g in groups:
+            g["channels"] = [cid for cid in g["channels"] if cid != channel_id]
+        target["channels"].append(channel_id)
+        if sum(len(g["channels"]) for g in groups) > 1000:
+            raise bad_request("channel_groups may contain at most 1000 channel ids")
+        prefs["channel_groups_rev"] = prefs.get("channel_groups_rev", 0) + 1
+        conn.execute("UPDATE principals SET prefs = ? WHERE id = ?", (json.dumps(prefs), owner.id))
+        audit(conn, p.id, "channel_groups.move", f"principal:{owner.id}",
+              {"channel_id": channel_id, "group_id": group_id}, now)
+        if not p.is_human:
+            dm, _ = open_dm(conn, p, owner.id, now)
+            body = f'I moved #{ch["name"]} into your sidebar group "{target["name"]}".'
+            normalized, digest = normalize_payload(dm["id"], {"body": body})
+            message, _ = post_message(conn, p, dm["id"], f"#group-move:{owner.id}:{prefs['channel_groups_rev']}",
+                                      normalized, digest, now)
+    return {"channel_id": channel_id, "group_id": group_id, "group_name": target["name"], "moved": moved}, message
 
 
 def set_dm_hidden(conn, p: Principal, channel_id: int, hidden: bool, now: float) -> dict:
@@ -543,6 +894,8 @@ def me(conn, p: Principal) -> dict:
         "manage": p.is_admin,
     }
     out["settings"] = get_settings(conn)
+    if p.is_human:
+        out["ping_trust"] = get_ping_trust(conn, p)
     return out
 
 
@@ -569,6 +922,8 @@ def list_principals(conn, p: Principal) -> list[dict]:
     rows = conn.execute("SELECT * FROM principals ORDER BY identity_type DESC, lower(coalesce(display_name, external_id))")
     out = []
     for row in rows:
+        if row["joined_via"] == "bootstrap retired":
+            continue
         if vis is not None and row["id"] not in vis:
             continue
         item = principal_json(conn, row, vis)
@@ -661,6 +1016,8 @@ def update_principal(conn, p: Principal, target_id: int, changes: dict, now: flo
     if not isinstance(changes, dict):
         raise bad_request("request body must be a JSON object")
     t = _principal_row(conn, target_id)
+    if t["joined_via"] == "bootstrap retired":
+        raise forbidden("the bootstrap identity is retired")
     is_owner = t["owner_id"] is not None and t["owner_id"] == p.id
     allowed = set()
     if p.id == target_id:
@@ -675,8 +1032,13 @@ def update_principal(conn, p: Principal, target_id: int, changes: dict, now: flo
         allowed.add("role")
         if t["identity_type"] != "user":
             allowed.add("can_create_channels")
+    # Only the agent's owner may toggle listen_to_everyone (admins cannot bypass another owner's trust rules).
+    if is_owner and t["identity_type"] != "user":
+        allowed.add("listen_to_everyone")
     if t["identity_type"] == "user" and not p.is_admin:
         allowed -= {"role", "disabled"}
+    if p.is_admin and t["identity_type"] != "user":
+        allowed.add("owner_id")
     unknown = set(changes) - allowed
     if unknown:
         raise forbidden(f"you may not change: {sorted(unknown)}")
@@ -711,6 +1073,20 @@ def update_principal(conn, p: Principal, target_id: int, changes: dict, now: flo
         if not isinstance(changes["can_create_channels"], bool):
             raise bad_request("can_create_channels must be true or false")
         updates["can_create_channels"] = int(changes["can_create_channels"])
+    if "listen_to_everyone" in changes:
+        if not isinstance(changes["listen_to_everyone"], bool):
+            raise bad_request("listen_to_everyone must be true or false")
+        updates["listen_to_everyone"] = int(changes["listen_to_everyone"])
+    if "owner_id" in changes:
+        owner_id = changes["owner_id"]
+        if type(owner_id) is not int or not 0 < owner_id <= (1 << 63) - 1:
+            raise bad_request("owner_id must be a positive integer")
+        owner = _principal_row(conn, owner_id)
+        if owner["identity_type"] != "user" or owner["disabled"]:
+            raise bad_request("the new owner must be an active person")
+        if owner["role"] not in auth.owner_roles_for(updates.get("role", t["role"])):
+            raise bad_request("the new owner's role cannot own this agent's role")
+        updates["owner_id"] = owner_id
     if updates.get("role") in auth.ADMIN_ONLY_AGENT_ROLES and t["identity_type"] != "user" and not p.is_admin:
         raise forbidden("only admins can make an agent an admin or a reader")
     if t["identity_type"] == "user" and t["role"] == "admin" \
@@ -720,12 +1096,31 @@ def update_principal(conn, p: Principal, target_id: int, changes: dict, now: flo
     if updates:
         conn.execute(f"UPDATE principals SET {', '.join(k + ' = ?' for k in updates)} WHERE id = ?",
                      (*updates.values(), target_id))
+        if "owner_id" in updates and updates["owner_id"] != t["owner_id"]:
+            # Pending jobs still belong to their requesting person. They must not
+            # follow the agent or deduplicate a new owner's request into old work.
+            conn.execute("UPDATE summary_requests SET status = 'cancelled' WHERE agent_id = ? AND status = 'pending'",
+                         (target_id,))
+            # Existing credentials stay valid; old delegated invitation codes
+            # must not mint identities under the new person's authority.
+            conn.execute("UPDATE invites SET revoked_at = ? WHERE created_by = ? AND revoked_at IS NULL",
+                         (now, target_id))
+            # Reset per-agent listen_to_everyone so a new owner never unknowingly inherits an open agent.
+            if t["listen_to_everyone"]:
+                conn.execute("UPDATE principals SET listen_to_everyone = 0 WHERE id = ?", (target_id,))
         if updates.get("role") == "guest" and t["identity_type"] == "user":
             # a person who becomes a guest takes their agents down with them (admin and reader agents
             # already stop working without an admin owner; member agents become guests)
             conn.execute("UPDATE principals SET role = 'guest', can_create_channels = 0 WHERE owner_id = ? AND role = 'member'",
                          (target_id,))
-        audit(conn, p.id, "principal.update", f"principal:{target_id}", changes, now)
+        detail = dict(changes)
+        if "owner_id" in updates:
+            detail["previous_owner_id"] = t["owner_id"]
+            if updates["owner_id"] != t["owner_id"] and t["listen_to_everyone"]:
+                detail["previous_listen_to_everyone"] = True
+        audit(conn, p.id, "principal.update", f"principal:{target_id}", detail, now)
+        if t["identity_type"] == "user" and updates.get("role") == "admin":
+            retire_bootstrap_operator(conn, now)
     return principal_json(conn, _principal_row(conn, target_id))
 
 
@@ -760,6 +1155,8 @@ def unsuspend(conn, p: Principal, target_id: int, now: float) -> dict:
     if not p.is_admin:
         raise forbidden("only admins can lift a suspension")
     t = _principal_row(conn, target_id)
+    if t["joined_via"] == "bootstrap retired":
+        raise forbidden("the bootstrap identity is retired")
     if t["suspended_at"] is None:
         raise conflict("not_suspended", "this account is not suspended")
     if t["suspended_via"] is not None:
@@ -1338,6 +1735,7 @@ def join(conn, code, name, display_name, now: float) -> dict:
         conn.execute("UPDATE invites SET uses = uses + 1 WHERE id = ?", (row["id"],))
         _join_channels(conn, row, pid, now)
         _join_general(conn, now, pid)
+        retire_bootstrap_operator(conn, now)
         _, token = _new_credential(conn, pid, inviter["id"], now)
         audit(conn, pid, "join.human", f"principal:{pid}", {"invite": row["id"], "role": row["role"]}, now)
         return {"token": token, "principal": principal_json(conn, _principal_row(conn, pid)), "created": True, "next": JOIN_NEXT}
@@ -1360,6 +1758,9 @@ def join(conn, code, name, display_name, now: float) -> dict:
     existing = conn.execute("SELECT * FROM principals WHERE issuer = ? AND external_id = ?", (issuer, name)).fetchone()
     if existing is not None:
         # The same program starting again: same identity, fresh token (the old one stops working).
+        if existing["owner_id"] != owner["id"]:
+            raise conflict("identity_owner_changed", "this agent has a different owner; use its existing token "
+                           "or ask its current owner for a new one")
         if existing["disabled"]:
             raise conflict("identity_disabled", "this agent was removed by its owner")
         _join_channels(conn, row, existing["id"], now)
@@ -1421,7 +1822,8 @@ def _message_json(row) -> dict:
         "edited_at": row["edited_at"],
         "history": bool(row["imported"]),
         "imported_from": json.loads(row["import_source"]) if row["import_source"] else None,
-        "pinned": None,   # filled in by _attach_pins where messages are read
+        "pinned": None,     # filled in by _attach_pins where messages are read
+        "progress": None,   # filled in by _attach_progress where messages are read
     }
 
 
@@ -1441,17 +1843,186 @@ def _attach_pins(conn, messages: list[dict], viewer: Principal | None = None) ->
         m["pinned"] = None if r is None else {"at": r[1], "by": None if r[2] is None else
                                               {"id": r[2], "external_id": r[3], "display_name": r[4], "identity_type": r[5],
                                                **_status_flags(r[6], r[7], r[8], r[2], vis)}}
+    _attach_progress(conn, messages)
+
+
+PROGRESS_STATES = ("running", "done", "failed", "cancelled")
+PROGRESS_TERMINAL_STATES = ("done", "failed", "cancelled")
+PROGRESS_STEP_STATUSES = ("done", "active", "pending")
+PROGRESS_MAX_STEPS = 20
+PROGRESS_MAX_LOG = 20
+PROGRESS_MAX_BYTES = 8192
+PROGRESS_ALLOWED_KEYS = frozenset({
+    "state", "label", "detail", "percent", "current", "total",
+    "expected_seconds", "eta_seconds", "steps", "text", "log",
+})
+
+
+def _encode_progress(fields: dict) -> str:
+    return json.dumps(fields, separators=(",", ":"), sort_keys=True, ensure_ascii=False)
+
+
+def _trim_and_encode_progress(fields: dict) -> str:
+    """Serialize progress as compact UTF-8 JSON, trimming oldest log lines if needed to fit PROGRESS_MAX_BYTES."""
+    encoded = _encode_progress(fields)
+    if len(encoded.encode("utf-8")) > PROGRESS_MAX_BYTES and isinstance(fields.get("log"), list):
+        log = list(fields["log"])
+        while len(encoded.encode("utf-8")) > PROGRESS_MAX_BYTES and len(log) > 1:
+            log.pop(0)
+            fields["log"] = log
+            encoded = _encode_progress(fields)
+    if len(encoded.encode("utf-8")) > PROGRESS_MAX_BYTES:
+        raise ApiError(413, "too_large", f"progress payload exceeds {PROGRESS_MAX_BYTES} bytes")
+    return encoded
+
+
+def _num(val: Any, name: str, *, lo: float = 0, hi: float | None = None, gt: float | None = None) -> int | float:
+    if isinstance(val, bool) or not isinstance(val, (int, float)) or not math.isfinite(val):
+        raise bad_request(f"progress.{name} must be a finite number")
+    if gt is not None and val <= gt:
+        raise bad_request(f"progress.{name} must be > {gt}")
+    if val < lo or (hi is not None and val > hi):
+        bound = f"{lo}..{hi}" if hi is not None else f">= {lo}"
+        raise bad_request(f"progress.{name} must be in {bound}")
+    return val
+
+
+def normalize_progress(payload: Any, *, now: float | None = None, allow_state_only: bool = False) -> tuple[str, dict]:
+    """Validate and normalize a message progress payload. Returns (state, fields_dict)."""
+    if not isinstance(payload, dict):
+        raise bad_request("progress must be a JSON object")
+    unknown = set(payload) - PROGRESS_ALLOWED_KEYS
+    if unknown:
+        raise bad_request(f"unknown progress fields: {sorted(unknown)}")
+    state = payload.get("state", "running")
+    if not isinstance(state, str) or state not in PROGRESS_STATES:
+        raise bad_request(f"progress.state must be one of {list(PROGRESS_STATES)}")
+    fields: dict[str, Any] = {}
+    if "label" in payload and payload["label"] is not None:
+        label = payload["label"]
+        if not isinstance(label, str) or len(label.strip()) > 120:
+            raise bad_request("progress.label must be a string of at most 120 characters")
+        reject_control_chars(label)
+        if label.strip():
+            fields["label"] = label.strip()
+    if "detail" in payload and payload["detail"] is not None:
+        detail = payload["detail"]
+        if not isinstance(detail, str) or len(detail.strip()) > 200:
+            raise bad_request("progress.detail must be a string of at most 200 characters")
+        reject_control_chars(detail)
+        if detail.strip():
+            fields["detail"] = detail.strip()
+    if "percent" in payload and payload["percent"] is not None:
+        fields["percent"] = _num(payload["percent"], "percent", lo=0, hi=100)
+    if "current" in payload and payload["current"] is not None:
+        fields["current"] = _num(payload["current"], "current", lo=0)
+    if "total" in payload and payload["total"] is not None:
+        fields["total"] = _num(payload["total"], "total", lo=0, gt=0)
+    if "expected_seconds" in payload and payload["expected_seconds"] is not None:
+        fields["expected_seconds"] = _num(payload["expected_seconds"], "expected_seconds", lo=0, hi=86400 * 30, gt=0)
+    if "eta_seconds" in payload and payload["eta_seconds"] is not None:
+        fields["eta_seconds"] = _num(payload["eta_seconds"], "eta_seconds", lo=0, hi=86400 * 30)
+    if "text" in payload and payload["text"] is not None:
+        text = payload["text"]
+        if not isinstance(text, str) or len(text) > 2000:
+            raise bad_request("progress.text must be a string of at most 2000 characters")
+        reject_control_chars(text)
+        if text.strip():
+            fields["text"] = text.strip()
+    if "steps" in payload and payload["steps"] is not None:
+        steps = payload["steps"]
+        if not isinstance(steps, list) or len(steps) > PROGRESS_MAX_STEPS:
+            raise bad_request(f"progress.steps must be a list of at most {PROGRESS_MAX_STEPS} items")
+        clean_steps = []
+        for item in steps:
+            if not isinstance(item, dict):
+                raise bad_request("each progress step must be an object")
+            bad_keys = set(item) - {"label", "status", "duration_s"}
+            if bad_keys:
+                raise bad_request(f"unknown progress step fields: {sorted(bad_keys)}")
+            slabel = item.get("label")
+            if not isinstance(slabel, str) or not slabel.strip() or len(slabel.strip()) > 120:
+                raise bad_request("each progress step needs a non-empty label of at most 120 characters")
+            reject_control_chars(slabel)
+            status = item.get("status", "pending")
+            if not isinstance(status, str) or status not in PROGRESS_STEP_STATUSES:
+                raise bad_request(f"progress step status must be one of {list(PROGRESS_STEP_STATUSES)}")
+            step_out: dict[str, Any] = {"label": slabel.strip(), "status": status}
+            if "duration_s" in item and item["duration_s"] is not None:
+                step_out["duration_s"] = _num(item["duration_s"], "steps[].duration_s", lo=0, hi=86400 * 30)
+            clean_steps.append(step_out)
+        if clean_steps:
+            fields["steps"] = clean_steps
+    if "log" in payload and payload["log"] is not None:
+        entries = payload["log"]
+        if not isinstance(entries, list) or len(entries) > PROGRESS_MAX_LOG:
+            raise bad_request(f"progress.log must be a list of at most {PROGRESS_MAX_LOG} items")
+        clean_log = []
+        for entry in entries:
+            if isinstance(entry, str):
+                etext, eat = entry, now
+            elif isinstance(entry, dict):
+                bad_keys = set(entry) - {"text", "at"}
+                if bad_keys:
+                    raise bad_request(f"unknown progress log fields: {sorted(bad_keys)}")
+                etext = entry.get("text")
+                eat = entry.get("at", now)
+                if eat is not None:
+                    eat = _num(eat, "log[].at", lo=0)
+            else:
+                raise bad_request("each progress log item must be a string or {text, at?}")
+            if not isinstance(etext, str) or not etext.strip() or len(etext.strip()) > 240:
+                raise bad_request("each progress log entry needs text of 1..240 characters")
+            reject_control_chars(etext)
+            clean_log.append({"text": etext.strip(), "at": eat})
+        if clean_log:
+            fields["log"] = clean_log
+    _trim_and_encode_progress(fields)
+    return state, fields
+
+
+def _attach_progress(conn, messages: list[dict]) -> None:
+    if not messages:
+        return
+    ids = [m["id"] for m in messages]
+    rows = {r["message_id"]: r for r in conn.execute(
+        f"SELECT * FROM message_progress WHERE message_id IN ({','.join('?' * len(ids))})", ids
+    )}
+    for m in messages:
+        r = rows.get(m["id"])
+        if r is None:
+            m["progress"] = None
+            continue
+        fields = json.loads(r["payload_json"]) if r["payload_json"] else {}
+        m["progress"] = {
+            **fields,
+            "state": r["state"],
+            "started_at": r["started_at"],
+            "updated_at": r["updated_at"],
+            "completed_at": r["completed_at"],
+        }
+
+
+def _bump_edit_rev(conn, channel_id: int, message_ids: list[int]) -> None:
+    if not message_ids:
+        return
+    rev = conn.execute("SELECT edit_rev FROM channels WHERE id = ?", (channel_id,)).fetchone()[0]
+    for mid in message_ids:
+        rev += 1
+        conn.execute("UPDATE messages SET edit_rev = ? WHERE id = ?", (rev, mid))
+    conn.execute("UPDATE channels SET edit_rev = ? WHERE id = ?", (rev, channel_id))
 
 
 def normalize_payload(channel_id: int, payload: Any) -> tuple[dict, str]:
     if not isinstance(payload, dict):
         raise bad_request("request body must be a JSON object")
-    unknown = set(payload) - {"body", "reply_to", "attachments"}
+    unknown = set(payload) - {"body", "reply_to", "attachments", "progress"}
     if unknown:
         raise bad_request(f"unknown fields: {sorted(unknown)}")
     body = payload.get("body")
     reply_to = payload.get("reply_to")
     attachments = payload.get("attachments") or []
+    progress_raw = payload.get("progress")
     if not isinstance(body, str):
         raise bad_request("body must be a string")
     if len(body.encode()) > LIMITS.max_body_bytes:
@@ -1461,12 +2032,18 @@ def normalize_payload(channel_id: int, payload: Any) -> tuple[dict, str]:
     if (not isinstance(attachments, list) or not all(isinstance(a, str) for a in attachments)
             or len(attachments) > LIMITS.max_attachments_per_message):
         raise bad_request(f"attachments must be a list of at most {LIMITS.max_attachments_per_message} ids")
+    progress_norm = None
+    if progress_raw is not None:
+        pstate, pfields = normalize_progress(progress_raw)
+        progress_norm = {"state": pstate, "fields": pfields}
     normalized = {
         "channel_id": channel_id,
         "body": body,
         "reply_to": reply_to,
         "attachments": list(dict.fromkeys(attachments)),   # keep the order they were attached in
     }
+    if progress_norm is not None:
+        normalized["progress"] = progress_norm
     # The fingerprint sorts attachments (order does not make a different message) and keeps
     # "metadata": None so it matches messages stored before that field was removed.
     fingerprint = dict(normalized, attachments=sorted(normalized["attachments"]), metadata=None)
@@ -1476,11 +2053,14 @@ def normalize_payload(channel_id: int, payload: Any) -> tuple[dict, str]:
 
 def _unhide_dm_for_members(conn, channel_id: int, sender_id: int, thread_id: int | None, message_id: int):
     rows = conn.execute(
-        """SELECT p.id, p.prefs FROM principals p
+        """SELECT p.* FROM principals p
            JOIN channel_members cm ON cm.principal_id = p.id
            WHERE cm.channel_id = ? AND p.prefs IS NOT NULL""",
         (channel_id,),
     ).fetchall()
+    sender_row = _principal_row(conn, sender_id) if rows else None
+    board_default = _board_ping_trust_default(conn) if rows else "everyone"
+    owner_cache: dict[int, sqlite3.Row | None] = {}
     unsubscribed: set[int] = set()
     mentioned: set[int] = set()
     if thread_id is not None and rows:
@@ -1491,6 +2071,8 @@ def _unhide_dm_for_members(conn, channel_id: int, sender_id: int, thread_id: int
             mentioned = {r[0] for r in conn.execute(
                 "SELECT principal_id FROM message_mentions WHERE message_id = ?", (message_id,))}
     for row in rows:
+        if row["id"] != sender_id and not _can_ping_agent(conn, sender_row, row, board_default, owner_cache):
+            continue
         if thread_id is not None and row["id"] != sender_id and row["id"] in unsubscribed and row["id"] not in mentioned:
             continue
         prefs = json.loads(row["prefs"])
@@ -1517,6 +2099,7 @@ def post_message(conn, p: Principal, channel_id: int, request_id: str, normalize
         out = _message_json(prior)
         _attach_mentions(conn, [out], p)
         _attach_reactions(conn, [out], p.id, p)
+        _attach_progress(conn, [out])
         return out, False
     if channel["archived"]:
         raise conflict("channel_archived", "channel is archived")
@@ -1557,12 +2140,52 @@ def post_message(conn, p: Principal, channel_id: int, request_id: str, normalize
         if joined.rowcount:
             audit(conn, p.id, "channel.add_member", f"channel:{channel_id}", {"principal_id": p.id}, now)
     _record_mentions(conn, channel, cur.lastrowid, normalized["body"], p.id)
+    out_progress = None
+    if normalized.get("progress") is not None:
+        pinfo = normalized["progress"]
+        pstate = pinfo["state"]
+        pfields = dict(pinfo["fields"])
+        if "log" in pfields:
+            pfields["log"] = [{"text": e["text"], "at": now if e.get("at") is None else e["at"]} for e in pfields["log"]]
+        encoded = _trim_and_encode_progress(pfields)
+        completed_at = now if pstate in PROGRESS_TERMINAL_STATES else None
+        conn.execute(
+            """INSERT INTO message_progress (message_id, state, payload_json, started_at, updated_at, completed_at)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (cur.lastrowid, pstate, encoded, now, now, completed_at),
+        )
+        out_progress = {
+            **pfields,
+            "state": pstate,
+            "started_at": now,
+            "updated_at": now,
+            "completed_at": completed_at,
+        }
+    if thread_id is not None and conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'message_progress'"
+    ).fetchone():
+        # Auto-complete earlier running progress from the same author in this thread so forgotten bars never stick.
+        prior_running = [r[0] for r in conn.execute(
+            """SELECT mp.message_id FROM message_progress mp
+               JOIN messages m ON m.id = mp.message_id
+               WHERE m.channel_id = ? AND m.sender_id = ? AND m.id != ?
+                 AND (m.id = ? OR m.thread_id = ?) AND mp.state = 'running'""",
+            (channel_id, p.id, cur.lastrowid, thread_id, thread_id),
+        )]
+        if prior_running:
+            conn.execute(
+                f"UPDATE message_progress SET state = 'done', updated_at = ?, completed_at = ? "
+                f"WHERE message_id IN ({','.join('?' * len(prior_running))})",
+                (now, now, *prior_running),
+            )
+            _bump_edit_rev(conn, channel_id, prior_running)
     if channel["kind"] == "dm":
         _unhide_dm_for_members(conn, channel_id, p.id, thread_id, cur.lastrowid)
     row = conn.execute(MESSAGE_SELECT + " WHERE m.id = ?", (cur.lastrowid,)).fetchone()
     out = _message_json(row)
     _attach_mentions(conn, [out], p)
     _attach_reactions(conn, [out], p.id, p)
+    out["progress"] = out_progress
     return out, True
 
 
@@ -1689,6 +2312,12 @@ def _attach_thread_summaries(conn, messages: list[dict], viewer: Principal | Non
     if not roots:
         return
     marks = ",".join("?" * len(roots))
+    has_summary = {r[0] for r in conn.execute(
+        f"""SELECT DISTINCT thread_id FROM summary_requests
+            WHERE thread_id IN ({marks}) AND scope = 'thread' AND status IN ('ready', 'pending')""", roots)}
+    for m in messages:
+        if m["id"] in has_summary:
+            m["has_thread_summary"] = True
     counts = {r[0]: (r[1], r[2]) for r in conn.execute(
         f"""SELECT thread_id, COUNT(*), MAX(created_at) FROM messages
             WHERE thread_id IN ({marks}) GROUP BY thread_id""", roots)}
@@ -1720,17 +2349,19 @@ def _threads_for_me(conn, p: Principal, roots: list[int], messages: list[dict]) 
     for m in messages:
         if m["id"] in roots:
             by_channel.setdefault(m["channel_id"], []).append(m["id"])
+    trust_sql, trust_params = _agent_trust_clause(conn, p, "m.sender_id")
+    for_me = _for_me(":dm", trust_sql)
     for cid, ids in by_channel.items():
         ch = conn.execute("SELECT * FROM channels WHERE id = ?", (cid,)).fetchone()
         row = conn.execute("SELECT thread_floor FROM channel_reads WHERE principal_id = ? AND channel_id = ?", (p.id, cid)).fetchone()
         params = {"me": p.id, "floor": row[0] if row else 0, "has_row": 1 if row else 0, "baseline": _reads_baseline(conn, p),
-                  "dm": 1 if ch["kind"] == "dm" and _is_channel_member(conn, cid, p.id) else 0}
+                  "dm": 1 if ch["kind"] == "dm" and _is_channel_member(conn, cid, p.id) else 0, **trust_params}
         marks = ",".join(str(int(i)) for i in ids)
         for tid, n in conn.execute(f"""
                 SELECT m.thread_id, COUNT(*) FROM messages m
                 LEFT JOIN message_mentions mm ON mm.message_id = m.id AND mm.principal_id = :me
                 LEFT JOIN thread_reads tr ON tr.principal_id = :me AND tr.thread_id = m.thread_id
-                WHERE m.imported = 0 AND m.thread_id IN ({marks}) AND m.sender_id != :me AND {FOR_ME} AND {THREAD_UNREAD}
+                WHERE m.imported = 0 AND m.thread_id IN ({marks}) AND m.sender_id != :me AND {for_me} AND {THREAD_UNREAD}
                   AND (:has_row = 1 OR m.created_at > :baseline)
                 GROUP BY m.thread_id""", params):
             out[tid] = n
@@ -1855,6 +2486,10 @@ def profile(conn, viewer: Principal, target_id: int, now: float, days: int = 30)
     if viewer.is_admin and row["suspended_at"] is not None:
         out["suspension"] = {"at": row["suspended_at"], "by": _brief(conn, row["suspended_by"]),
                              "reason": row["suspend_reason"], "via": _brief(conn, row["suspended_via"])}
+    if viewer.is_human and row["identity_type"] == "user" and viewer.id != target_id:
+        out["trusted_by_me"] = conn.execute(
+            "SELECT 1 FROM trusted_users WHERE owner_id = ? AND trusted_id = ?", (viewer.id, target_id)
+        ).fetchone() is not None
     return out
 
 
@@ -1966,20 +2601,22 @@ def _mention_names(row, former: tuple = ()) -> set[str]:
     return {n.strip().lower() for n in names if n and n.strip()}
 
 
-def _mention_candidates(conn) -> list:
+def _mention_candidates(conn, active_only: bool = True) -> list:
     former: dict[int, list] = {}
     for pid, name in conn.execute("SELECT principal_id, name FROM former_names"):
         former.setdefault(pid, []).append(name)
-    return sorted(((name, row) for row in conn.execute("SELECT * FROM principals WHERE disabled = 0")
+    rows = conn.execute("SELECT * FROM principals" + (" WHERE disabled = 0" if active_only else ""))
+    return sorted(((name, row) for row in rows
                    for name in _mention_names(row, tuple(former.get(row["id"], ())))), key=lambda c: -len(c[0]))
 
 
-def find_mention_spans(conn, body: str) -> list[tuple]:
+def find_mention_spans(conn, body: str, candidates: list | None = None) -> list[tuple]:
     """(identity row, the text after @ as written) for each identity mentioned in `body`. At each @, the
-    longest matching name wins, so `@Loubna Ben Allal` beats a shorter `@Loubna`; it must end at a word boundary."""
+    longest matching name wins, so `@Loubna Ben Allal` beats a shorter `@Loubna`; it must end at a word boundary.
+    `candidates` (from _mention_candidates) replaces the default: every active identity."""
     if "@" not in body:
         return []
-    candidates = _mention_candidates(conn)
+    candidates = _mention_candidates(conn) if candidates is None else candidates
     low, found = body.lower(), {}
     for i, ch in enumerate(body):
         if ch != "@" or (i and (body[i - 1].isalnum() or body[i - 1] in "@/_")):
@@ -2016,10 +2653,18 @@ def group_mentions(body: str) -> set[str]:
 def _record_mentions(conn, channel, message_id: int, body: str, sender_id: int) -> None:
     groups = sorted(group_mentions(body), key=lambda g: (g != "myagents", len(GROUP_MENTIONS[g]), g))
     kinds = {k for g in groups for k in GROUP_MENTIONS[g]}
+    spans = find_mention_spans(conn, body)
+    if not spans and not kinds:
+        return
+    sender_row = _principal_row(conn, sender_id)
+    board_default = _board_ping_trust_default(conn)
+    owner_cache: dict[int, sqlite3.Row | None] = {}
     # a personal mention first (it keeps the exact text), then the groups fill in everyone else
-    for row, text in find_mention_spans(conn, body):
+    for row, text in spans:
         # only people who can read the channel get the mention: it must not reveal the channel to anyone else
         if row["id"] == sender_id or not can_see(conn, _principal_obj(row), channel):
+            continue
+        if not _can_ping_agent(conn, sender_row, row, board_default, owner_cache):
             continue
         conn.execute("INSERT OR IGNORE INTO message_mentions (message_id, principal_id, mentioned_as) VALUES (?, ?, ?)",
                      (message_id, row["id"], text))
@@ -2030,7 +2675,8 @@ def _record_mentions(conn, channel, message_id: int, body: str, sender_id: int) 
                                 (channel["id"], *sorted(kinds))):
             group = next((g for g in groups if row["identity_type"] in GROUP_MENTIONS[g]
                           and (g != "myagents" or row["owner_id"] == sender_id)), None)
-            if group and row["id"] != sender_id and can_see(conn, _principal_obj(row), channel):
+            if (group and row["id"] != sender_id and can_see(conn, _principal_obj(row), channel)
+                    and _can_ping_agent(conn, sender_row, row, board_default, owner_cache)):
                 conn.execute("INSERT OR IGNORE INTO message_mentions (message_id, principal_id, mentioned_as) VALUES (?, ?, ?)",
                              (message_id, row["id"], group))
 
@@ -2124,6 +2770,174 @@ def react_message(conn, p: Principal, message_id: int, emoji, on: bool, now: flo
         raise not_found("no such message")
     try:
         return react(conn, p, row["channel_id"], message_id, emoji, on, now)
+    except ApiError as e:
+        if e.status == 404:
+            raise not_found("no such message") from None
+        raise
+
+
+def set_progress(conn, p: Principal, channel_id: int, message_id: int, payload: Any, now: float) -> tuple[dict, bool]:
+    """Create or replace live progress attached to your own message. Bumps edit_rev (not next_seq)."""
+    channel = channel_for(conn, p, channel_id, "messages:write")
+    msg = conn.execute("SELECT id, sender_id FROM messages WHERE id = ? AND channel_id = ?",
+                       (message_id, channel_id)).fetchone()
+    if msg is None:
+        raise not_found("no such message in this channel")
+    if msg["sender_id"] != p.id:
+        raise forbidden("only the message author can update its progress")
+    if channel["archived"]:
+        raise conflict("channel_archived", "channel is archived")
+    state, fields = normalize_progress(payload, now=now)
+    existing = conn.execute("SELECT * FROM message_progress WHERE message_id = ?", (message_id,)).fetchone()
+    if existing is not None and state in PROGRESS_TERMINAL_STATES:
+        # Terminal PUTs always merge onto existing fields so steps, label and log stay inspectable;
+        # passing null explicitly clears a field.
+        prev = json.loads(existing["payload_json"]) if existing["payload_json"] else {}
+        for k, v in payload.items():
+            if k != "state" and v is None:
+                prev.pop(k, None)
+        prev.update(fields)
+        fields = prev
+    elif existing is not None and state == "running" and not fields and set(payload) <= {"state"}:
+        # Bare {"state": "running"} heartbeat preserves existing metadata and refreshes updated_at.
+        fields = json.loads(existing["payload_json"]) if existing["payload_json"] else {}
+    encoded = _trim_and_encode_progress(fields)
+    started_at = existing["started_at"] if existing is not None else now
+    completed_at = None if state == "running" else (existing["completed_at"] if existing is not None and existing["completed_at"] is not None and existing["state"] == state else now)
+    changed = (existing is None or existing["state"] != state or existing["payload_json"] != encoded)
+    if existing is None:
+        conn.execute(
+            """INSERT INTO message_progress (message_id, state, payload_json, started_at, updated_at, completed_at)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (message_id, state, encoded, started_at, now, completed_at),
+        )
+    else:
+        conn.execute(
+            """UPDATE message_progress SET state = ?, payload_json = ?, updated_at = ?, completed_at = ?
+               WHERE message_id = ?""",
+            (state, encoded, now, completed_at, message_id),
+        )
+    # Bump edit_rev on every update (even heartbeat timestamp refreshes while running) so UI staleness resets.
+    if changed or state == "running":
+        _bump_edit_rev(conn, channel_id, [message_id])
+        changed = True
+    out = _message_json(conn.execute(MESSAGE_SELECT + " WHERE m.id = ?", (message_id,)).fetchone())
+    _attach_mentions(conn, [out], p)
+    _attach_reactions(conn, [out], p.id, p)
+    _attach_pins(conn, [out], p)
+    return out, changed
+
+
+def set_message_progress(conn, p: Principal, message_id: int, payload: Any, now: float) -> tuple[dict, bool]:
+    row = conn.execute("SELECT channel_id FROM messages WHERE id = ?", (message_id,)).fetchone()
+    if row is None:
+        raise not_found("no such message")
+    try:
+        return set_progress(conn, p, row["channel_id"], message_id, payload, now)
+    except ApiError as e:
+        if e.status == 404:
+            raise not_found("no such message") from None
+        raise
+
+
+def append_progress_log(conn, p: Principal, channel_id: int, message_id: int, payload: Any, now: float) -> tuple[dict, bool]:
+    """Append one timestamped free-text line to a message's progress log (keeps the latest 20 entries)."""
+    channel = channel_for(conn, p, channel_id, "messages:write")
+    msg = conn.execute("SELECT id, sender_id FROM messages WHERE id = ? AND channel_id = ?",
+                       (message_id, channel_id)).fetchone()
+    if msg is None:
+        raise not_found("no such message in this channel")
+    if msg["sender_id"] != p.id:
+        raise forbidden("only the message author can update its progress")
+    if channel["archived"]:
+        raise conflict("channel_archived", "channel is archived")
+    if not isinstance(payload, dict):
+        raise bad_request("request body must be a JSON object")
+    unknown = set(payload) - {"text", "label", "state"}
+    if unknown:
+        raise bad_request(f"unknown fields: {sorted(unknown)}")
+    text = payload.get("text")
+    if not isinstance(text, str) or not text.strip() or len(text.strip()) > 240:
+        raise bad_request("text must be a non-empty string of at most 240 characters")
+    reject_control_chars(text)
+    existing = conn.execute("SELECT * FROM message_progress WHERE message_id = ?", (message_id,)).fetchone()
+    fields = json.loads(existing["payload_json"]) if existing is not None and existing["payload_json"] else {}
+    state = payload.get("state", existing["state"] if existing is not None else "running")
+    if not isinstance(state, str) or state not in PROGRESS_STATES:
+        raise bad_request(f"state must be one of {list(PROGRESS_STATES)}")
+    if "label" in payload and payload["label"] is not None:
+        label = payload["label"]
+        if not isinstance(label, str) or len(label.strip()) > 120:
+            raise bad_request("label must be a string of at most 120 characters")
+        reject_control_chars(label)
+        if label.strip():
+            fields["label"] = label.strip()
+    log = list(fields.get("log") or [])
+    log.append({"text": text.strip(), "at": now})
+    log = log[-PROGRESS_MAX_LOG:]
+    fields["log"] = log
+    encoded = _trim_and_encode_progress(fields)
+    started_at = existing["started_at"] if existing is not None else now
+    completed_at = None if state == "running" else (existing["completed_at"] if existing is not None and existing["completed_at"] is not None and existing["state"] == state else now)
+    if existing is None:
+        conn.execute(
+            """INSERT INTO message_progress (message_id, state, payload_json, started_at, updated_at, completed_at)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (message_id, state, encoded, started_at, now, completed_at),
+        )
+    else:
+        conn.execute(
+            """UPDATE message_progress SET state = ?, payload_json = ?, updated_at = ?, completed_at = ?
+               WHERE message_id = ?""",
+            (state, encoded, now, completed_at, message_id),
+        )
+    _bump_edit_rev(conn, channel_id, [message_id])
+    out = _message_json(conn.execute(MESSAGE_SELECT + " WHERE m.id = ?", (message_id,)).fetchone())
+    _attach_mentions(conn, [out], p)
+    _attach_reactions(conn, [out], p.id, p)
+    _attach_pins(conn, [out], p)
+    return out, True
+
+
+def append_message_progress_log(conn, p: Principal, message_id: int, payload: Any, now: float) -> tuple[dict, bool]:
+    row = conn.execute("SELECT channel_id FROM messages WHERE id = ?", (message_id,)).fetchone()
+    if row is None:
+        raise not_found("no such message")
+    try:
+        return append_progress_log(conn, p, row["channel_id"], message_id, payload, now)
+    except ApiError as e:
+        if e.status == 404:
+            raise not_found("no such message") from None
+        raise
+
+
+def clear_progress(conn, p: Principal, channel_id: int, message_id: int) -> tuple[dict, bool]:
+    """Remove the progress widget from your own message. Idempotent."""
+    channel = channel_for(conn, p, channel_id, "messages:write")
+    msg = conn.execute("SELECT id, sender_id FROM messages WHERE id = ? AND channel_id = ?",
+                       (message_id, channel_id)).fetchone()
+    if msg is None:
+        raise not_found("no such message in this channel")
+    if msg["sender_id"] != p.id:
+        raise forbidden("only the message author can clear its progress")
+    if channel["archived"]:
+        raise conflict("channel_archived", "channel is archived")
+    changed = conn.execute("DELETE FROM message_progress WHERE message_id = ?", (message_id,)).rowcount > 0
+    if changed:
+        _bump_edit_rev(conn, channel_id, [message_id])
+    out = _message_json(conn.execute(MESSAGE_SELECT + " WHERE m.id = ?", (message_id,)).fetchone())
+    _attach_mentions(conn, [out], p)
+    _attach_reactions(conn, [out], p.id, p)
+    _attach_pins(conn, [out], p)
+    return out, changed
+
+
+def clear_message_progress(conn, p: Principal, message_id: int) -> tuple[dict, bool]:
+    row = conn.execute("SELECT channel_id FROM messages WHERE id = ?", (message_id,)).fetchone()
+    if row is None:
+        raise not_found("no such message")
+    try:
+        return clear_progress(conn, p, row["channel_id"], message_id)
     except ApiError as e:
         if e.status == 404:
             raise not_found("no such message") from None
@@ -2232,12 +3046,12 @@ FOLLOWED_REPLY = f"""(m.thread_id IN {MY_THREADS} OR m.thread_id IN (
     SELECT thread_id FROM thread_subscriptions WHERE principal_id = :me AND subscribed = 1 AND m.seq > after_seq))"""
 
 
-def _dm_notification(dm: str) -> str:
-    return f"({dm} = 1 AND (m.thread_id IS NULL OR m.thread_id NOT IN {OVERRIDDEN_THREADS}))"
+def _dm_notification(dm: str, trust: str = "1") -> str:
+    return f"({dm} = 1 AND {trust} AND (m.thread_id IS NULL OR m.thread_id NOT IN {OVERRIDDEN_THREADS}))"
 
 
-def _for_me(dm: str) -> str:
-    return f"({_dm_notification(dm)} OR mm.principal_id IS NOT NULL OR {FOLLOWED_REPLY})"
+def _for_me(dm: str, trust: str = "1") -> str:
+    return f"({_dm_notification(dm, trust)} OR mm.principal_id IS NOT NULL OR ({FOLLOWED_REPLY} AND {trust}))"
 
 
 def _attach_thread_subscriptions(conn, messages: list[dict], p: Principal) -> None:
@@ -2403,14 +3217,16 @@ def unread_counts(conn, p: Principal, channel) -> dict:
 
 def _unread_counts(conn, p: Principal, channel, row, baseline: float, dm: bool) -> dict:
     """Count one channel using its read position, baseline and DM membership."""
+    trust_sql, trust_params = _agent_trust_clause(conn, p, "m.sender_id")
+    for_me = _for_me(":dm", trust_sql)
     params = {"me": p.id, "c": channel["id"], "lr": row["last_read_seq"] if row else 0,
               "floor": row["thread_floor"] if row else 0,
-              "has_row": 1 if row else 0, "baseline": baseline, "dm": int(dm)}
+              "has_row": 1 if row else 0, "baseline": baseline, "dm": int(dm), **trust_params}
     r = conn.execute(f"""
         SELECT COALESCE(SUM(CASE WHEN m.thread_id IS NULL AND m.seq > :lr THEN 1 ELSE 0 END), 0),
-               COALESCE(SUM(CASE WHEN {FOR_ME} AND ((m.thread_id IS NULL AND m.seq > :lr)
+               COALESCE(SUM(CASE WHEN {for_me} AND ((m.thread_id IS NULL AND m.seq > :lr)
                                                 OR (m.thread_id IS NOT NULL AND {THREAD_UNREAD})) THEN 1 ELSE 0 END), 0),
-               COUNT(DISTINCT CASE WHEN m.thread_id IS NOT NULL AND {FOR_ME} AND {THREAD_UNREAD} THEN m.thread_id END)
+               COUNT(DISTINCT CASE WHEN m.thread_id IS NOT NULL AND {for_me} AND {THREAD_UNREAD} THEN m.thread_id END)
         FROM messages m LEFT JOIN message_mentions mm ON mm.message_id = m.id AND mm.principal_id = :me
         LEFT JOIN thread_reads tr ON tr.principal_id = :me AND tr.thread_id = m.thread_id
         WHERE m.imported = 0 AND m.channel_id = :c AND m.sender_id != :me AND (m.seq > :lr OR (m.thread_id IS NOT NULL AND m.seq > :floor))
@@ -2421,7 +3237,8 @@ def _unread_counts(conn, p: Principal, channel, row, baseline: float, dm: bool) 
 def _channel_unread_counts(conn, p: Principal, channels: list) -> dict[int, dict]:
     """Count all listed channels in one query, sharing read state and thread membership."""
     ids = ",".join(str(int(c["id"])) for c in channels)
-    for_me, thread_unread = _for_me("s.dm"), _thread_unread("s.floor")
+    trust_sql, trust_params = _agent_trust_clause(conn, p, "m.sender_id")
+    for_me, thread_unread = _for_me("s.dm", trust_sql), _thread_unread("s.floor")
     rows = conn.execute(f"""
         WITH state AS (
             SELECT c.id AS channel_id, COALESCE(cr.last_read_seq, 0) AS lr,
@@ -2443,7 +3260,7 @@ def _channel_unread_counts(conn, p: Principal, channels: list) -> dict[int, dict
              AND (s.has_row = 1 OR m.created_at > :baseline)
         LEFT JOIN message_mentions mm ON mm.message_id = m.id AND mm.principal_id = :me
         LEFT JOIN thread_reads tr ON tr.principal_id = :me AND tr.thread_id = m.thread_id
-        GROUP BY s.channel_id""", {"me": p.id, "baseline": _reads_baseline(conn, p)})
+        GROUP BY s.channel_id""", {"me": p.id, "baseline": _reads_baseline(conn, p), **trust_params})
     return {r[0]: {"last_read": r[1], "unread": r[2], "for_me": r[3], "threads_for_me": r[4]} for r in rows}
 
 
@@ -2516,15 +3333,20 @@ def activity(conn, p: Principal, limit: int = 50, after: int | None = None, foll
     order = "DESC" if after is None else "ASC"
     # Capture the boundary before reading: a later post must remain available to the next poll.
     through = conn.execute("SELECT COALESCE(MAX(id), 0) FROM messages").fetchone()[0]
+    trust_sql, trust_params = _agent_trust_clause(conn, p, "m.sender_id")
+    dm_cond = _dm_notification(
+        "(m.channel_id IN (SELECT c.id FROM channels c JOIN channel_members cm ON cm.channel_id = c.id WHERE c.kind = 'dm' AND cm.principal_id = :me))",
+        trust_sql,
+    )
 
     def fetch(n: int, upto: int) -> list:
         return conn.execute(MESSAGE_SELECT + f"""
             WHERE m.imported = 0 AND m.sender_id != :me AND m.id > :after AND m.id <= :through{scope} AND (
                 m.id IN (SELECT message_id FROM message_mentions WHERE principal_id = :me)
-                OR {FOLLOWED_REPLY}
-                OR {_dm_notification("(m.channel_id IN (SELECT c.id FROM channels c JOIN channel_members cm ON cm.channel_id = c.id WHERE c.kind = 'dm' AND cm.principal_id = :me))")}{followed})
+                OR ({FOLLOWED_REPLY} AND {trust_sql})
+                OR {dm_cond}{followed})
             ORDER BY m.id {order} LIMIT :limit""", {"me": p.id, "limit": n, "after": after or 0,
-                                                   "through": upto}).fetchall()
+                                                   "through": upto, **trust_params}).fetchall()
 
     if unread and after is None:
         messages, upto, scanned, has_more = [], through, 0, False
@@ -2532,7 +3354,7 @@ def activity(conn, p: Principal, limit: int = 50, after: int | None = None, foll
             rows = fetch(200, upto)
             page = [_message_json(r) for r in rows]
             _attach_mentions(conn, page, p)
-            _annotate_activity(conn, p, page)
+            _annotate_activity(conn, p, page, suggest=False)
             messages += [m for m in page if m["unread"]]
             scanned += len(rows)
             if len(messages) > limit:
@@ -2542,6 +3364,7 @@ def activity(conn, p: Principal, limit: int = 50, after: int | None = None, foll
                 has_more = len(rows) == 200   # stopped at the cap with older notifications left unchecked
                 break
             upto = page[-1]["id"] - 1
+        _attach_suggested_responder(conn, p, messages)   # once, for the kept items only
         _attach_reactions(conn, messages, p.id, p)
         _attach_pins(conn, messages, p)
         return {"messages": messages, "next_cursor": through, "has_more": has_more}
@@ -2568,8 +3391,8 @@ def activity(conn, p: Principal, limit: int = 50, after: int | None = None, foll
 ACTIVITY_UNREAD_SCAN = 20000   # notifications an unread-only read walks back through, at most
 
 
-def _annotate_activity(conn, p: Principal, messages: list[dict]) -> None:
-    """Add `channel`, `reason` (why it is for me) and `unread` to activity messages."""
+def _annotate_activity(conn, p: Principal, messages: list[dict], suggest: bool = True) -> None:
+    """Add `channel`, `reason` (why it is for me), `unread` and (with `suggest`) `suggested_responder`."""
     my_threads = {r[0] for r in conn.execute(MY_THREADS.strip()[1:-1], {"me": p.id})} if messages else set()
     subscriptions = {r[0]: (r[1], r[2]) for r in conn.execute(
         "SELECT thread_id, subscribed, after_seq FROM thread_subscriptions WHERE principal_id = ?", (p.id,))} if messages else {}
@@ -2577,6 +3400,10 @@ def _annotate_activity(conn, p: Principal, messages: list[dict]) -> None:
     floors = dict(conn.execute("SELECT channel_id, thread_floor FROM channel_reads WHERE principal_id = ?", (p.id,)).fetchall())
     thread_reads = dict(conn.execute("SELECT thread_id, last_read_seq FROM thread_reads WHERE principal_id = ?", (p.id,)).fetchall())
     baseline = _reads_baseline(conn, p)
+    p_row = None if p.is_human or not messages else _principal_row(conn, p.id)
+    board_default = _board_ping_trust_default(conn) if p_row is not None else "everyone"
+    owner_cache: dict[int, sqlite3.Row | None] = {}
+    sender_trust: dict[int, bool] = {}
     channels = {}
     for m in messages:
         cid = m["channel_id"]
@@ -2584,17 +3411,131 @@ def _annotate_activity(conn, p: Principal, messages: list[dict]) -> None:
             channels[cid] = _channel_json(conn, conn.execute("SELECT * FROM channels WHERE id = ?", (cid,)).fetchone())
         m["channel"] = {k: channels[cid][k] for k in ("id", "name", "kind")} | (
             {"members": channels[cid]["members"]} if channels[cid]["kind"] == "dm" else {})
+        if p_row is None:
+            trusted = True
+        else:
+            sid = m["sender"]["id"]
+            if sid not in sender_trust:
+                sender_trust[sid] = _can_ping_agent(conn, _principal_row(conn, sid), p_row, board_default, owner_cache)
+            trusted = sender_trust[sid]
         sub = subscriptions.get(m["thread_id"])
-        followed_reply = m["thread_id"] in my_threads or bool(sub and sub[0] and m["seq"] > sub[1])
+        followed_reply = trusted and (m["thread_id"] in my_threads or bool(sub and sub[0] and m["seq"] > sub[1]))
         mentioned = any(x["id"] == p.id for x in m["mentions"])
-        direct = (channels[cid]["kind"] == "dm" and any(x and x["id"] == p.id for x in channels[cid]["members"])
-                  and (sub is None or followed_reply or mentioned))
+        direct = trusted and (channels[cid]["kind"] == "dm" and any(x and x["id"] == p.id for x in channels[cid]["members"])
+                              and (sub is None or followed_reply or mentioned))
         m["reason"] = "dm" if direct else "mention" if mentioned else "reply" if followed_reply else "channel"
         if m["thread_id"]:
             tr = thread_reads.get(m["thread_id"])
             m["unread"] = m["seq"] > max(tr or 0, floors.get(cid, 0)) and (cid in reads or m["created_at"] > baseline)
         else:
             m["unread"] = m["seq"] > reads.get(cid, 0) and (cid in reads or m["created_at"] > baseline)
+    if suggest:
+        _attach_suggested_responder(conn, p, messages)
+
+
+# Agent `a` (owner `o`) can answer in channel `c`: it can sign in (authenticate, _owner_allows_role) and post
+# there (can_post). Kept in SQL so the fallback can walk a thread's index and stop at the first match.
+_OWNER_ROLE_OK = "CASE a.role " + " ".join(
+    f"WHEN '{role}' THEN o.role IN ({', '.join(repr(r) for r in auth.owner_roles_for(role))})" for role in auth.ROLES
+) + " ELSE 0 END"
+RESPONDER = f"""(a.identity_type != 'user' AND a.disabled = 0 AND a.suspended_at IS NULL
+    AND (a.owner_id IS NULL OR (o.disabled = 0 AND {_OWNER_ROLE_OK}))
+    AND a.role NOT IN ('viewer', 'reader') AND c.archived = 0
+    AND ((c.kind != 'dm' AND (a.role = 'admin' OR (c.kind = 'public' AND a.role = 'member')))
+         OR EXISTS (SELECT 1 FROM channel_members cm WHERE cm.channel_id = c.id AND cm.principal_id = a.id)))"""
+
+
+def _attach_suggested_responder(conn, p: Principal, messages: list[dict]) -> None:
+    """`suggested_responder` on an agent's activity: true when this agent is the one expected to answer a
+    person's reply in a channel thread. Advisory only; delivery and `reason` do not depend on it. In order:
+    1. A reply that @mentions anyone this agent may look up is addressed: the agents it names are suggested
+       (several names, several agents), and nobody else, even if the one named cannot answer. Without names,
+       group tags (@agents, @all, ...) suggest every agent they reached.
+    2. A reply to an earlier agent reply (not to the root) suggests that reply's author, if it can answer.
+    3. Otherwise the last agent that posted in the thread before it and can answer (RESPONDER).
+    Each step is a bounded batched query: no thread history is read beyond the nearest such agent."""
+    if p.is_human:
+        return
+    for m in messages:
+        m["suggested_responder"] = False
+    asks = [m for m in messages if m["thread_id"] is not None and m["sender"]["identity_type"] == "user"
+            and m["channel"]["kind"] != "dm"]
+    if not asks:
+        return
+    cids = ",".join(str(int(c)) for c in {m["channel_id"] for m in asks})
+    able = {r[0] for r in conn.execute(f"""SELECT c.id FROM channels c JOIN principals a ON a.id = ?
+                                           LEFT JOIN principals o ON o.id = a.owner_id
+                                           WHERE c.id IN ({cids}) AND {RESPONDER}""", (p.id,))}
+    p_row = _principal_row(conn, p.id)
+    board_default = _board_ping_trust_default(conn)
+    owner_cache: dict[int, sqlite3.Row | None] = {}
+    sender_trust: dict[int, bool] = {}
+    trusted_asks = []
+    for m in asks:
+        if m["channel_id"] not in able:
+            continue
+        sid = m["sender"]["id"]
+        if sid not in sender_trust:
+            sender_trust[sid] = _can_ping_agent(conn, _principal_row(conn, sid), p_row, board_default, owner_cache)
+        if sender_trust[sid]:
+            trusted_asks.append(m)
+    asks = trusted_asks     # an agent that cannot answer or does not trust the sender is never suggested
+    if not asks:
+        return
+    ids = ",".join(str(int(m["id"])) for m in asks)
+    named: dict[int, set[int]] = {}                  # message -> who it @mentions by name
+    tagged: dict[int, set[int]] = {}                 # message -> who its group tags reached
+    for mid, pid, as_ in conn.execute(f"SELECT message_id, principal_id, mentioned_as FROM message_mentions "
+                                      f"WHERE message_id IN ({ids})"):
+        (tagged if as_ in GROUP_MENTIONS else named).setdefault(mid, set()).add(pid)
+    candidates = None
+    open_asks = []
+    for m in asks:
+        if m["id"] in named:
+            m["suggested_responder"] = p.id in named[m["id"]]
+            continue
+        if "@" in m["body"]:
+            # A name the board knows but did not record (a disabled or suspended agent) still addresses the
+            # reply, before any group tag. Only names this agent may look up count, so a hidden identity
+            # behaves exactly like an unknown name.
+            if candidates is None:
+                visible = _visible_id_set(conn, p)
+                candidates = [c for c in _mention_candidates(conn, active_only=False)
+                              if visible is None or c[1]["id"] in visible]
+            if find_mention_spans(conn, m["body"], candidates):
+                continue
+        if group_mentions(m["body"]):
+            m["suggested_responder"] = p.id in tagged.get(m["id"], ())
+        else:
+            open_asks.append(m)
+    if not open_asks:
+        return
+    targets = {m["reply_to"] for m in open_asks if m["reply_to"] not in (None, m["thread_id"])}
+    replied = dict(conn.execute(f"""SELECT m.id, m.sender_id FROM messages m JOIN channels c ON c.id = m.channel_id
+                                    JOIN principals a ON a.id = m.sender_id LEFT JOIN principals o ON o.id = a.owner_id
+                                    WHERE m.id IN ({",".join(str(int(t)) for t in targets)})
+                                      AND m.thread_id IS NOT NULL AND {RESPONDER}""").fetchall()) if targets else {}
+    last = [m for m in open_asks if m["reply_to"] not in replied]
+    for m in open_asks:
+        if m["reply_to"] in replied:
+            m["suggested_responder"] = replied[m["reply_to"]] == p.id
+    if not last:
+        return
+    # The nearest earlier reply by an agent that can answer and trusts this sender, walking the thread index
+    # back from each ask; the root's author only when no reply qualifies.
+    poster = """SELECT m.sender_id FROM messages m JOIN channels c ON c.id = m.channel_id
+                JOIN principals a ON a.id = m.sender_id LEFT JOIN principals o ON o.id = a.owner_id"""
+    trust_responder = """(a.owner_id IS NULL OR a.owner_id = asks.sender_id OR a.listen_to_everyone = 1
+        OR COALESCE(o.ping_trust_mode, ?) = 'everyone'
+        OR EXISTS (SELECT 1 FROM trusted_users _tu WHERE _tu.owner_id = a.owner_id AND _tu.trusted_id = asks.sender_id))"""
+    rows = conn.execute(f"""WITH asks(id, thread, seq, sender_id) AS (VALUES {",".join("(?, ?, ?, ?)" for _ in last)})
+        SELECT asks.id, COALESCE(
+            ({poster} WHERE m.thread_id = asks.thread AND m.seq < asks.seq AND {RESPONDER} AND {trust_responder} ORDER BY m.seq DESC LIMIT 1),
+            ({poster} WHERE m.id = asks.thread AND {RESPONDER} AND {trust_responder}))
+        FROM asks""", [v for m in last for v in (m["id"], m["thread_id"], m["seq"], m["sender"]["id"])] + [board_default, board_default])
+    chosen = dict(rows.fetchall())
+    for m in last:
+        m["suggested_responder"] = chosen.get(m["id"]) == p.id
 
 
 def joined_channel_ids(conn, p: Principal) -> list[int]:

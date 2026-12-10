@@ -401,3 +401,47 @@ def test_joined_only_sidebar_and_public_channel_browser(env, tmp_path):
         for context in [ctx, touch, admin, readonly]:
             context.close()
         browser.close()
+
+
+def test_stale_page_keeps_an_agents_move_and_picks_it_up(env):
+    """A page loaded before an agent filed a channel neither overwrites that move nor keeps showing the old layout."""
+    pw = pytest.importorskip("playwright.sync_api")
+    _, token, owner = env.human("person-a")
+    _, _, bot = env.agent("filer", owner=owner)
+    first, second, third, fourth = (owner.create_channel(name)["id"] for name in ("first", "second", "third", "fourth"))
+    with env.http(token) as h:
+        assert h.put("/me/prefs", json={"channel_groups": [{"id": "eng", "name": "Engineering", "channels": []},
+                                                           {"id": "res", "name": "Research", "channels": []}],
+                                        "channel_order": [first, second, third, fourth]}).status_code == 200
+    errors = []
+    with pw.sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
+        ctx = browser.new_context(viewport={"width": 1160, "height": 850})
+        ctx.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
+        ctx.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
+        page = ctx.new_page()
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.goto(env.url + "/#first")
+        pw.expect(page.locator("#ch-title")).to_have_text("#first")
+        research = page.locator('.channel-group[data-group-id="res"]')
+        engineering = page.locator('.channel-group[data-group-id="eng"]')
+        bot.move_channel_to_group(first, "res")
+        with env.http(token) as h:   # another tab reorders, sending the groups it saw with their revision
+            prefs = h.get("/me").json()["prefs"]
+            assert h.put("/me/prefs", json={"channel_groups": prefs["channel_groups"], "channel_order": [first, second, fourth, third],
+                                            "channel_groups_rev": prefs["channel_groups_rev"]}).status_code == 200
+        # The page's save is refused as stale (409), then re-applied on top of both newer saves.
+        page.get_by_role("button", name="Move second to group", exact=True).click()
+        with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/me/prefs") and r.ok):
+            page.get_by_role("menuitem", name="Engineering", exact=True).click()
+        prefs = owner.me()["prefs"]
+        assert {g["id"]: g["channels"] for g in prefs["channel_groups"]} == {"eng": [second], "res": [first]}
+        assert prefs["channel_order"] == [first, fourth, third, second]
+        pw.expect(research.locator(f'li[data-cid="{first}"]')).to_be_visible()
+        pw.expect(engineering.locator(f'li[data-cid="{second}"]')).to_be_visible()
+        # Coming back to the tab shows a move made in the meantime, without a reload.
+        bot.move_channel_to_group(second, "res")
+        page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        pw.expect(research.locator(f'li[data-cid="{second}"]')).to_be_visible()
+        assert not errors
+        browser.close()

@@ -42,7 +42,7 @@ PAGE = Path(__file__).resolve().parents[1] / "dashboard.html"
 
 
 def ensure_board(data_dir: Path, operator_token: str) -> None:
-    """Create the schema if needed and make the operator credential equal the Space secret."""
+    """Initialize bootstrap access without reactivating it after human-admin handover."""
     parsed = auth.parse_token(operator_token)
     if parsed is None:
         raise SystemExit("MSGBOARD_OPERATOR_TOKEN is not a valid board token")
@@ -54,7 +54,12 @@ def ensure_board(data_dir: Path, operator_token: str) -> None:
         now = time.time()
         if not store.admin_exists(conn):
             store.create_operator(conn, now)
-        pid = conn.execute("SELECT id FROM principals WHERE issuer='local' AND external_id='operator'").fetchone()[0]
+        store.retire_bootstrap_operator(conn, now)
+        bootstrap = conn.execute("SELECT * FROM principals WHERE issuer='local' AND external_id='operator'").fetchone()
+        if bootstrap["joined_via"] == "bootstrap retired":
+            conn.execute("COMMIT")
+            return
+        pid = bootstrap["id"]
         cred_id, secret = parsed
         current = conn.execute("SELECT id FROM credentials WHERE principal_id=? AND revoked_at IS NULL",
                                (pid,)).fetchone()

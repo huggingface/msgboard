@@ -29,10 +29,17 @@ class Env:
 
     def __init__(self, data_dir: Path):
         self.data_dir = data_dir
-        self.operator_token = init_board(data_dir)
+        bootstrap_token = init_board(data_dir)
         self.server = ThreadedServer(data_dir).start()
         self.url = self.server.url
-        self.op = Client(self.url, self.operator_token)
+        # Most tests exercise a board already claimed by a real administrator.
+        # The bootstrap credential is deliberately unusable after this join.
+        with Client(self.url, bootstrap_token) as bootstrap:
+            invite = bootstrap.create_invite("human", role="admin")
+        self.op = Client.join(self.url, invite["code"], "board-admin")
+        self.operator_token = self.op.token
+        self.admin_handle = self.op.me()["external_id"]
+        self.admin_storage = f"/v1/storage/{self.admin_handle}"
         self._clients = [self.op]
 
     def client(self, token: str, **kw) -> Client:
@@ -56,7 +63,7 @@ class Env:
 
     def agent(self, name: str, owner: Client | None = None, role: str = "member", identity_type: str = "agent",
               can_create_channels: bool = False, channels=(), display_name: str | None = None):
-        """An agent that joined with an invite from `owner` (default: the operator), added to `channels`."""
+        """An agent invited by `owner` (default: the human board admin), added to `channels`."""
         owner = owner or self.op
         invite = owner.create_invite("agent", role=role, identity_type=identity_type,
                                      can_create_channels=can_create_channels)

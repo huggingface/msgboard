@@ -32,6 +32,7 @@ from .errors import ApiError, bad_request, forbidden
 from .presence import PRESENCE_FLUSH_SECONDS, Presence
 from . import transfer
 from . import tasks as personal_tasks
+from . import summaries
 from .reservations import Reservations
 from .auth import DOWNLOAD_TTL_SECONDS, DownloadLinks
 
@@ -157,7 +158,8 @@ ANY_CHANNEL = -1   # notifier key woken by a post in any channel (activity long-
 # Writes that cannot change who a token belongs to or what it may do; every other write clears the auth cache.
 AUTH_SAFE_WRITES = frozenset({store.post_message, store.react, store.react_message, store.mark_read,
                               store.mark_thread_read, store.mark_all_read, store.save_presence,
-                              store.set_thread_subscription, store.set_thread_pin, store.set_dm_hidden})
+                              store.set_thread_subscription, store.set_thread_pin, store.set_dm_hidden,
+                              store.move_channel_to_group})
 
 
 class Notifier:
@@ -223,6 +225,7 @@ class Board:
             conn = self.db._writer_conn
             conn.execute("BEGIN IMMEDIATE")
             try:
+                store.retire_bootstrap_operator(conn, time.time())
                 store.backfill_mentions(conn)
                 store.backfill_mentioned_as(conn)
                 conn.execute("COMMIT")
@@ -475,6 +478,42 @@ def create_app(board: Board, dashboard: bool = True) -> FastAPI:
     async def put_prefs(request: Request):
         p = await authn(request)
         return await db.write(store.update_prefs, p, await _json_body(request, 64 * 1024), time.time())
+
+    @app.get("/v1/me/ping-trust")
+    async def get_ping_trust(request: Request):
+        p = await authn(request)
+        return await db.read(store.get_ping_trust, p)
+
+    @app.put("/v1/me/ping-trust")
+    async def put_ping_trust(request: Request):
+        p = await authn(request)
+        return await db.write(store.update_ping_trust, p, await _json_body(request, 64 * 1024), time.time())
+
+    @app.put("/v1/me/trusted-users/{user_id}")
+    async def trust_user(user_id: int, request: Request):
+        p = await authn(request)
+        return await db.write(store.set_trusted_user, p, user_id, True, time.time())
+
+    @app.delete("/v1/me/trusted-users/{user_id}")
+    async def untrust_user(user_id: int, request: Request):
+        p = await authn(request)
+        return await db.write(store.set_trusted_user, p, user_id, False, time.time())
+
+    @app.get("/v1/channel-groups")
+    async def list_channel_groups(request: Request):
+        """Ids and names of your sidebar groups (an agent gets its owner's), not their channels."""
+        p = await authn(request)
+        return await db.read(store.list_channel_groups, p)
+
+    @app.put("/v1/channel-groups/{group_id}/channels/{channel_id}")
+    async def move_channel_to_group(group_id: str, channel_id: int, request: Request):
+        p = await authn(request)
+        result, message = await db.write(store.move_channel_to_group, p, group_id, channel_id, time.time())
+        if message:   # an agent's move: its DM to the owner
+            board.counters["posts"] += 1
+            board.notifier.notify(message["channel_id"])
+            board.notifier.notify(ANY_CHANNEL)
+        return result
 
     @app.get("/v1/principals")
     async def list_principals(request: Request):
@@ -961,6 +1000,53 @@ def create_app(board: Board, dashboard: bool = True) -> FastAPI:
         return await db.write(personal_tasks.move_item, p, item_id,
                               body_dict(await _json_body(request)), time.time())
 
+    @app.get("/v1/summary-agents")
+    async def summary_agents(request: Request, channel_id: int | None = None):
+        p = await authn(request)
+        return await db.read(summaries.agents, p, time.time(), channel_id)
+
+    @app.get("/v1/channels/{channel_id}/threads/{thread_id}/summaries")
+    async def thread_summaries(channel_id: int, thread_id: int, request: Request):
+        p = await authn(request)
+        return await db.read(summaries.listing, p, channel_id, thread_id, time.time())
+
+    @app.post("/v1/channels/{channel_id}/threads/{thread_id}/summaries")
+    async def request_summary(channel_id: int, thread_id: int, request: Request):
+        p = await authn(request)
+        key = request.headers.get("idempotency-key", "")
+        if not store.CLIENT_ID.fullmatch(key):
+            raise bad_request("a valid Idempotency-Key header is required")
+        item, dm_id = await db.write(summaries.request, p, channel_id, thread_id,
+                                    body_dict(await _json_body(request, 32 * 1024)), key, time.time())
+        if dm_id is not None:
+            board.notifier.notify(dm_id)
+            if item["scope"] == "thread":
+                board.notifier.notify(channel_id)
+            board.notifier.notify(ANY_CHANNEL)
+        return item
+
+    @app.get("/v1/summary-requests/{summary_id}")
+    async def summary_detail(summary_id: int, request: Request):
+        p = await authn(request)
+        return await db.read(summaries.detail, p, summary_id, time.time())
+
+    @app.post("/v1/summary-requests/{summary_id}/result")
+    async def summary_result(summary_id: int, request: Request):
+        p = await authn(request)
+        item, notify_cid = await db.write(summaries.result, p, summary_id,
+                                          body_dict(await _json_body(request, 40 * 1024)), time.time())
+        if notify_cid is not None:
+            board.notifier.notify(notify_cid)
+        return item
+
+    @app.delete("/v1/summary-requests/{summary_id}")
+    async def cancel_summary(summary_id: int, request: Request):
+        p = await authn(request)
+        out, notify_cid = await db.write(summaries.cancel, p, summary_id, time.time())
+        if notify_cid is not None:
+            board.notifier.notify(notify_cid)
+        return out
+
     @app.post("/v1/channels/{channel_id}/messages")
     async def post_message(channel_id: int, request: Request):
         p = await authn(request)
@@ -1019,6 +1105,58 @@ def create_app(board: Board, dashboard: bool = True) -> FastAPI:
     async def remove_message_reaction(message_id: int, emoji: str, request: Request):
         p = await authn(request)
         message, changed = await db.write(store.react_message, p, message_id, unquote(emoji), False, time.time())
+        if changed:
+            board.notifier.notify(message["channel_id"])
+        return message
+
+    @app.put("/v1/channels/{channel_id}/messages/{message_id}/progress")
+    async def put_channel_message_progress(channel_id: int, message_id: int, request: Request):
+        p = await authn(request)
+        payload = await _json_body(request, store.PROGRESS_MAX_BYTES * 4)
+        message, changed = await db.write(store.set_progress, p, channel_id, message_id, payload, time.time())
+        if changed:
+            board.notifier.notify(channel_id)
+        return message
+
+    @app.delete("/v1/channels/{channel_id}/messages/{message_id}/progress")
+    async def delete_channel_message_progress(channel_id: int, message_id: int, request: Request):
+        p = await authn(request)
+        message, changed = await db.write(store.clear_progress, p, channel_id, message_id)
+        if changed:
+            board.notifier.notify(channel_id)
+        return message
+
+    @app.post("/v1/channels/{channel_id}/messages/{message_id}/progress/log")
+    async def post_channel_message_progress_log(channel_id: int, message_id: int, request: Request):
+        p = await authn(request)
+        payload = await _json_body(request, store.PROGRESS_MAX_BYTES)
+        message, changed = await db.write(store.append_progress_log, p, channel_id, message_id, payload, time.time())
+        if changed:
+            board.notifier.notify(channel_id)
+        return message
+
+    @app.put("/v1/messages/{message_id}/progress")
+    async def put_message_progress(message_id: int, request: Request):
+        p = await authn(request)
+        payload = await _json_body(request, store.PROGRESS_MAX_BYTES * 4)
+        message, changed = await db.write(store.set_message_progress, p, message_id, payload, time.time())
+        if changed:
+            board.notifier.notify(message["channel_id"])
+        return message
+
+    @app.delete("/v1/messages/{message_id}/progress")
+    async def delete_message_progress(message_id: int, request: Request):
+        p = await authn(request)
+        message, changed = await db.write(store.clear_message_progress, p, message_id)
+        if changed:
+            board.notifier.notify(message["channel_id"])
+        return message
+
+    @app.post("/v1/messages/{message_id}/progress/log")
+    async def post_message_progress_log(message_id: int, request: Request):
+        p = await authn(request)
+        payload = await _json_body(request, store.PROGRESS_MAX_BYTES)
+        message, changed = await db.write(store.append_message_progress_log, p, message_id, payload, time.time())
         if changed:
             board.notifier.notify(message["channel_id"])
         return message
@@ -1416,5 +1554,22 @@ def create_app(board: Board, dashboard: bool = True) -> FastAPI:
         async def dashboard_page():
             return FileResponse(page, media_type="text/html",
                                 headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"})
+
+        @app.get("/embed", include_in_schema=False)
+        async def dashboard_embedded():
+            """The dashboard as a tab inside another board. Boards load other boards hidden from this path, so an older
+            board that predates tabs answers 404 here and never runs (or marks anything read) behind another tab."""
+            return FileResponse(page, media_type="text/html",
+                                headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"})
+
+        fonts = {f.name: f for f in page.with_name("fonts").glob("*.woff2")}
+
+        @app.get("/fonts/{name}", include_in_schema=False)
+        async def dashboard_font(name: str):
+            """The faces some themes use. A theme's CSS asks for them, so they load only when it is on."""
+            if name not in fonts:
+                raise ApiError(404, "not_found", "no such font")
+            return FileResponse(fonts[name], media_type="font/woff2",
+                                headers={"Cache-Control": "public, max-age=604800", "X-Content-Type-Options": "nosniff"})
 
     return app

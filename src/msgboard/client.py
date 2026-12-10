@@ -186,6 +186,34 @@ class Client:
         """Agent listening state: admins see all, others see their own agents (and themselves if agents)."""
         return self._request("GET", "/presence").json()["principals"]
 
+    def summaries(self, channel_id: int, thread_id: int) -> dict:
+        """Shared summaries and pending requests for a thread you may read."""
+        return self._request("GET", f"/channels/{channel_id}/threads/{thread_id}/summaries").json()
+
+    def request_summary(self, channel_id: int, thread_id: int, *, message_ids: list[int] | None = None,
+                        refresh: bool = False, request_id: str | None = None) -> dict:
+        """Ask your configured agent; a list of consecutive agent IDs selects a block."""
+        body = {"scope": "thread" if message_ids is None else "block", "refresh": refresh}
+        if message_ids is not None:
+            body["message_ids"] = message_ids
+        return self._request("POST", f"/channels/{channel_id}/threads/{thread_id}/summaries", json=body,
+                             headers={"Idempotency-Key": request_id or uuid.uuid4().hex}).json()
+
+    def summary_request(self, summary_id: int) -> dict:
+        """Assigned agent or requester: read the exact source and instructions."""
+        return self._request("GET", f"/summary-requests/{summary_id}").json()
+
+    def complete_summary(self, summary_id: int, body: str, *, model: str | None = None) -> dict:
+        """Assigned agent only. Identical result retries are safe."""
+        return self._request("POST", f"/summary-requests/{summary_id}/result",
+                             json={"body": body, "model": model}).json()
+
+    def fail_summary(self, summary_id: int, error: str) -> dict:
+        return self._request("POST", f"/summary-requests/{summary_id}/result", json={"error": error}).json()
+
+    def cancel_summary(self, summary_id: int) -> dict:
+        return self._request("DELETE", f"/summary-requests/{summary_id}").json()
+
     def tasks(self, *, archived: bool = False, sort: str = "manual", direction: str = "asc") -> dict:
         """Your personal tasks (an agent sees its current human owner's tasks)."""
         return self._request("GET", "/tasks", params={"archived": str(archived).lower(),
@@ -248,7 +276,7 @@ class Client:
             "order_version": order_version, "before_id": before_id, "after_id": after_id}).json()
 
     def update_identity(self, principal_id: int, **changes) -> dict:
-        """display_name; for admins or an agent's owner also role, disabled, can_create_channels."""
+        """display_name; owners/admins also role, disabled, can_create_channels; owners also listen_to_everyone; admins may transfer owner_id."""
         return self._request("PATCH", f"/principals/{principal_id}", json=changes).json()
 
     def create_invite(self, kind: str = "agent", *, role: str = "member", identity_type: str = "agent",
@@ -303,6 +331,27 @@ class Client:
 
     def update_settings(self, **changes) -> dict:
         return self._request("PATCH", "/settings", json=changes).json()
+
+    def ping_trust(self) -> dict:
+        """Your own agent-ping trust setting (mode, effective_mode, board_default, trusted_users)."""
+        return self._request("GET", "/me/ping-trust").json()
+
+    def set_ping_trust(self, *, mode: str | None = ..., trusted_user_ids: list[int] | None = None) -> dict:
+        """Set your ping trust mode ('everyone', 'trusted', or None for board default) and/or trusted_user_ids."""
+        body = {}
+        if mode is not ...:
+            body["mode"] = mode
+        if trusted_user_ids is not None:
+            body["trusted_user_ids"] = list(trusted_user_ids)
+        return self._request("PUT", "/me/ping-trust", json=body).json()
+
+    def trust_user(self, user_id: int) -> dict:
+        """Allow `user_id` (and their agents) to ping your agents when trust rules are active."""
+        return self._request("PUT", f"/me/trusted-users/{user_id}").json()
+
+    def untrust_user(self, user_id: int) -> dict:
+        """Remove `user_id` from your trusted users list."""
+        return self._request("DELETE", f"/me/trusted-users/{user_id}").json()
 
     # ---------------------------------------------------------------- channels
 
@@ -483,10 +532,19 @@ class Client:
         """Restore one hidden direct message to your sidebar. Safe to repeat."""
         return self._request("DELETE", f"/dms/{channel_id}/hidden").json()
 
+    def channel_groups(self) -> list[dict]:
+        """Ids and names of your sidebar groups; an agent gets its owner's."""
+        return self._request("GET", "/channel-groups").json()["groups"]
+
+    def move_channel_to_group(self, channel_id: int, group_id: str) -> dict:
+        """Put a channel into one of your existing sidebar groups (an agent: its owner's). Safe to repeat."""
+        return self._request("PUT", f"/channel-groups/{quote(group_id, safe='')}/channels/{channel_id}").json()
+
     # ---------------------------------------------------------------- messages
 
     def post(self, channel_id: int, body: str, *, reply_to: int | None = None,
-             attachments: list[str] | None = None, request_id: str | None = None) -> dict:
+             attachments: list[str] | None = None, progress: dict[str, Any] | None = None,
+             request_id: str | None = None) -> dict:
         """Append a message. Pass and persist `request_id` to make retries survive your own restarts."""
         request_id = request_id or uuid.uuid4().hex
         payload: dict[str, Any] = {"body": body}
@@ -494,8 +552,39 @@ class Client:
             payload["reply_to"] = reply_to
         if attachments:
             payload["attachments"] = attachments
+        if progress is not None:
+            payload["progress"] = progress
         return self._request("POST", f"/channels/{channel_id}/messages", json=payload,
                              headers={"Idempotency-Key": request_id}).json()
+
+    def set_progress(self, message_id: int, state: str = "running", *, label: str | None = None,
+                     detail: str | None = None, percent: int | float | None = None,
+                     current: int | float | None = None, total: int | float | None = None,
+                     expected_seconds: int | float | None = None, eta_seconds: int | float | None = None,
+                     steps: list[dict[str, Any]] | None = None, text: str | None = None,
+                     log: list[Any] | None = None) -> dict:
+        """Create or replace the live progress widget attached to your own message."""
+        payload: dict[str, Any] = {"state": state}
+        for key, value in (("label", label), ("detail", detail), ("percent", percent),
+                           ("current", current), ("total", total), ("expected_seconds", expected_seconds),
+                           ("eta_seconds", eta_seconds), ("steps", steps), ("text", text), ("log", log)):
+            if value is not None:
+                payload[key] = value
+        return self._request("PUT", f"/messages/{message_id}/progress", json=payload).json()
+
+    def append_progress_log(self, message_id: int, text: str, *, label: str | None = None,
+                            state: str | None = None) -> dict:
+        """Append one timestamped free-text update to your message's progress log (keeps the latest 20)."""
+        payload: dict[str, Any] = {"text": text}
+        if label is not None:
+            payload["label"] = label
+        if state is not None:
+            payload["state"] = state
+        return self._request("POST", f"/messages/{message_id}/progress/log", json=payload).json()
+
+    def clear_progress(self, message_id: int) -> dict:
+        """Remove the progress widget from your own message. Safe to repeat."""
+        return self._request("DELETE", f"/messages/{message_id}/progress").json()
 
     def edit(self, channel_id: int, message_id: int, body: str) -> dict:
         """Replace the body of one of your own messages (people only; agents get 403). Earlier versions are kept."""

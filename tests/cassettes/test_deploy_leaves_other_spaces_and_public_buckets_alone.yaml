@@ -15,12 +15,12 @@ interactions:
       host:
       - huggingface.co
       x-amzn-trace-id:
-      - b5d9ff68-793b-4b59-ba60-aed417a28e98
+      - 3f67d99c-111a-4395-ba2f-580ced175e93
     method: POST
     uri: https://huggingface.co/api/repos/create
   response:
     body:
-      string: '{"url":"https://huggingface.co/spaces/lvwerra/msgboard-tasks-rec-3","name":"lvwerra/msgboard-tasks-rec-3","id":"6afade3e5a3305da959f1647","filesCopyPending":false}'
+      string: '{"url":"https://huggingface.co/spaces/lvwerra/msgboard-tasks-rec-3","name":"lvwerra/msgboard-tasks-rec-3","id":"6b1680449b840688cce2cb39","filesCopyPending":false}'
     headers:
       access-control-allow-origin:
       - https://huggingface.co
@@ -37,9 +37,9 @@ interactions:
       cross-origin-opener-policy:
       - same-origin
       date:
-      - Mon, 16 Nov 2026 10:43:10 GMT
+      - Mon, 07 Dec 2026 09:45:40 GMT
       etag:
-      - W/"a3-WJHhxI2hPwYBIbRCKsS6CK8nOC8"
+      - W/"a3-+PuO1Vtk0MTg7q1lcYPrM15z+DA"
       referrer-policy:
       - strict-origin-when-cross-origin
       vary:
@@ -47,7 +47,7 @@ interactions:
       x-powered-by:
       - huggingface-moon
       x-request-id:
-      - Root=1-6afade3e-60ad3c1702defc470a41b984;b5d9ff68-793b-4b59-ba60-aed417a28e98
+      - Root=1-6b168044-3b25cf8156c589d373bda18d;3f67d99c-111a-4395-ba2f-580ced175e93
     status:
       code: 200
       message: OK
@@ -67,12 +67,12 @@ interactions:
       host:
       - huggingface.co
       x-amzn-trace-id:
-      - 22bce7df-09bd-4c2c-a44d-72bca7236c56
+      - 19b5796c-8ecf-401f-be91-2fbd3c57fca6
     method: POST
     uri: https://huggingface.co/api/buckets/lvwerra/msgboard-tasks-rec-3-public
   response:
     body:
-      string: '{"url":"https://huggingface.co/buckets/lvwerra/msgboard-tasks-rec-3-public","name":"lvwerra/msgboard-tasks-rec-3-public","id":"6afade3e3bc4e68e2ef8ca0a"}'
+      string: '{"url":"https://huggingface.co/buckets/lvwerra/msgboard-tasks-rec-3-public","name":"lvwerra/msgboard-tasks-rec-3-public","id":"6b1680441bdcb8bbbf9e2695"}'
     headers:
       access-control-allow-origin:
       - https://huggingface.co
@@ -89,9 +89,9 @@ interactions:
       cross-origin-opener-policy:
       - same-origin
       date:
-      - Mon, 16 Nov 2026 10:43:10 GMT
+      - Mon, 07 Dec 2026 09:45:40 GMT
       etag:
-      - W/"99-4fvgXSuMB0ODqyQe4WwznR3vhpc"
+      - W/"99-assyniuUe7pi190ELBkLNNgEve8"
       referrer-policy:
       - strict-origin-when-cross-origin
       vary:
@@ -99,7 +99,7 @@ interactions:
       x-powered-by:
       - huggingface-moon
       x-request-id:
-      - Root=1-6afade3e-3c6287526d5bb2e811078a41;22bce7df-09bd-4c2c-a44d-72bca7236c56
+      - Root=1-6b168044-7e174b3f41a0e8b1519fc119;19b5796c-8ecf-401f-be91-2fbd3c57fca6
     status:
       code: 200
       message: OK
@@ -115,13 +115,13 @@ interactions:
       host:
       - huggingface.co
       x-amzn-trace-id:
-      - 7897c911-1d7a-4339-bf5c-3200c39bb01b
+      - 3985873f-33e2-4033-874e-cfccf60d9ef8
     method: GET
     uri: https://huggingface.co/api/spaces/lvwerra/msgboard-tasks-rec-3
   response:
     body:
-      string: "{\"_id\":\"6afade3e5a3305da959f1647\",\"id\":\"lvwerra/msgboard-tasks-rec-3\",\"sdk\":\"static\",\"likes\":0,\"tags\":[\"static\",\"region:us\"],\"private\":true,\"author\":\"lvwerra\",\"sha\":\"964e58f53ca527a9c894c429a4ae8101fd3d6309\",\"lastModified\":\"2026-11-16T10:43:10.000Z\",\"cardData\":{\"title\":\"Msgboard
-        Tasks Rec 3\",\"emoji\":\"\U0001F980\",\"colorFrom\":\"gray\",\"colorTo\":\"red\",\"sdk\":\"static\",\"pinned\":false},\"subdomain\":\"lvwerra-msgboard-tasks-rec-3\",\"gated\":false,\"disabled\":false,\"host\":\"https://lvwerra-msgboard-tasks-rec-3.static.hf.space\",\"region\":\"us\",\"visibility\":\"private\",\"siblings\":[{\"rfilename\":\".gitattributes\"},{\"rfilename\":\"README.md\"},{\"rfilename\":\"index.html\"},{\"rfilename\":\"style.css\"}],\"createdAt\":\"2026-11-16T10:43:10.000Z\",\"usedStorage\":0,\"runtime\":{\"stage\":\"RUNNING\",\"hardware\":{\"current\":null,\"requested\":null},\"replicas\":{\"requested\":1,\"current\":1}}}"
+      string: "{\"_id\":\"6b1680449b840688cce2cb39\",\"id\":\"lvwerra/msgboard-tasks-rec-3\",\"sdk\":\"static\",\"likes\":0,\"tags\":[\"static\",\"region:us\"],\"private\":true,\"author\":\"lvwerra\",\"sha\":\"bff004b8cfc1238729708b0c51dee78aa79e0a6f\",\"lastModified\":\"2026-12-07T09:45:40.000Z\",\"cardData\":{\"title\":\"Msgboard
+        Tasks Rec 3\",\"emoji\":\"\U0001F422\",\"colorFrom\":\"green\",\"colorTo\":\"yellow\",\"sdk\":\"static\",\"pinned\":false},\"subdomain\":\"lvwerra-msgboard-tasks-rec-3\",\"gated\":false,\"disabled\":false,\"host\":\"https://lvwerra-msgboard-tasks-rec-3.static.hf.space\",\"region\":\"us\",\"visibility\":\"private\",\"siblings\":[{\"rfilename\":\".gitattributes\"},{\"rfilename\":\"README.md\"},{\"rfilename\":\"index.html\"},{\"rfilename\":\"style.css\"}],\"createdAt\":\"2026-12-07T09:45:40.000Z\",\"usedStorage\":0,\"runtime\":{\"stage\":\"RUNNING\",\"hardware\":{\"current\":null,\"requested\":null},\"replicas\":{\"requested\":1,\"current\":1}}}"
     headers:
       access-control-allow-origin:
       - https://huggingface.co
@@ -132,15 +132,15 @@ interactions:
       connection:
       - keep-alive
       content-length:
-      - '839'
+      - '843'
       content-type:
       - application/json; charset=utf-8
       cross-origin-opener-policy:
       - same-origin
       date:
-      - Mon, 16 Nov 2026 10:43:10 GMT
+      - Mon, 07 Dec 2026 09:45:40 GMT
       etag:
-      - W/"347-QIjrHsl3kE5t5xt3Xy7OInIEvfE"
+      - W/"34b-3gHeZF/xtfzL+q5T9uOCEPF4/gc"
       referrer-policy:
       - strict-origin-when-cross-origin
       vary:
@@ -148,7 +148,7 @@ interactions:
       x-powered-by:
       - huggingface-moon
       x-request-id:
-      - Root=1-6afade3e-0c6e994363dc85301886c4dc;7897c911-1d7a-4339-bf5c-3200c39bb01b
+      - Root=1-6b168044-2e87c51d5fe858ae181e57eb;3985873f-33e2-4033-874e-cfccf60d9ef8
     status:
       code: 200
       message: OK
@@ -164,7 +164,7 @@ interactions:
       host:
       - huggingface.co
       x-amzn-trace-id:
-      - ae109f70-ed4d-46de-8087-cfc74c73d9ca
+      - bae0ab5b-0daa-4967-92aa-141bf9d7d8ea
     method: GET
     uri: https://huggingface.co/api/spaces/lvwerra/msgboard-tasks-rec-3-new
   response:
@@ -186,7 +186,7 @@ interactions:
       cross-origin-opener-policy:
       - same-origin
       date:
-      - Mon, 16 Nov 2026 10:43:10 GMT
+      - Mon, 07 Dec 2026 09:45:40 GMT
       etag:
       - W/"20-bITJowpdmeRi6flSV9yCp5Fkq5k"
       referrer-policy:
@@ -200,7 +200,7 @@ interactions:
       x-powered-by:
       - huggingface-moon
       x-request-id:
-      - Root=1-6afade3e-1712de4368fd7aad7720e6c7;ae109f70-ed4d-46de-8087-cfc74c73d9ca
+      - Root=1-6b168044-5652ffac22f38e6a2e5d5fdb;bae0ab5b-0daa-4967-92aa-141bf9d7d8ea
     status:
       code: 404
       message: Not Found
@@ -216,12 +216,12 @@ interactions:
       host:
       - huggingface.co
       x-amzn-trace-id:
-      - a6a986f5-ab01-46e7-895d-761e375d81ea
+      - 494f8014-6710-4011-8bbf-630bfab980ae
     method: GET
     uri: https://huggingface.co/api/buckets/lvwerra/msgboard-tasks-rec-3-public
   response:
     body:
-      string: '{"_id":"6afade3e3bc4e68e2ef8ca0a","id":"lvwerra/msgboard-tasks-rec-3-public","author":"lvwerra","private":false,"createdAt":"2026-11-16T10:43:10.000Z","updatedAt":"2026-11-16T10:43:10.728Z","size":0,"totalFiles":0,"repoType":"bucket","cdnRegions":[]}'
+      string: '{"_id":"6b1680441bdcb8bbbf9e2695","id":"lvwerra/msgboard-tasks-rec-3-public","author":"lvwerra","private":false,"createdAt":"2026-12-07T09:45:40.000Z","updatedAt":"2026-12-07T09:45:40.719Z","size":0,"totalFiles":0,"repoType":"bucket","cdnRegions":[]}'
     headers:
       access-control-allow-origin:
       - https://huggingface.co
@@ -238,9 +238,9 @@ interactions:
       cross-origin-opener-policy:
       - same-origin
       date:
-      - Mon, 16 Nov 2026 10:43:10 GMT
+      - Mon, 07 Dec 2026 09:45:40 GMT
       etag:
-      - W/"fa-EUB+PvDrczsZTLMDYuZm3lFCpV8"
+      - W/"fa-rCzwgowN6nUjTZ6SU11RzU+jCwI"
       referrer-policy:
       - strict-origin-when-cross-origin
       vary:
@@ -248,7 +248,7 @@ interactions:
       x-powered-by:
       - huggingface-moon
       x-request-id:
-      - Root=1-6afade3e-47b82d5138460afb0251c32a;a6a986f5-ab01-46e7-895d-761e375d81ea
+      - Root=1-6b168044-68ed5f7433a003aa24cae14f;494f8014-6710-4011-8bbf-630bfab980ae
     status:
       code: 200
       message: OK
@@ -268,7 +268,7 @@ interactions:
       host:
       - huggingface.co
       x-amzn-trace-id:
-      - 8a7e88c6-649b-4313-a069-9286a2171ea0
+      - b31671a6-b287-49a1-aea8-70ef5ecbbc50
     method: DELETE
     uri: https://huggingface.co/api/repos/delete
   response:
@@ -290,7 +290,7 @@ interactions:
       cross-origin-opener-policy:
       - same-origin
       date:
-      - Mon, 16 Nov 2026 10:43:10 GMT
+      - Mon, 07 Dec 2026 09:45:41 GMT
       etag:
       - W/"2-nOO9QiTIwXgNtWtBJezz8kv3SLc"
       referrer-policy:
@@ -300,7 +300,7 @@ interactions:
       x-powered-by:
       - huggingface-moon
       x-request-id:
-      - Root=1-6afade3e-1af1894b569ef71f6934ff41;8a7e88c6-649b-4313-a069-9286a2171ea0
+      - Root=1-6b168044-5917e4504ff47d7a3d7a088d;b31671a6-b287-49a1-aea8-70ef5ecbbc50
     status:
       code: 200
       message: OK
@@ -316,7 +316,7 @@ interactions:
       host:
       - huggingface.co
       x-amzn-trace-id:
-      - fc4ae756-0531-4556-8a80-88a6e0ce783f
+      - a62d4dab-88e4-4ad8-aac0-e23ec9b15b77
     method: DELETE
     uri: https://huggingface.co/api/buckets/lvwerra/msgboard-tasks-rec-3-public
   response:
@@ -334,7 +334,7 @@ interactions:
       cross-origin-opener-policy:
       - same-origin
       date:
-      - Mon, 16 Nov 2026 10:43:11 GMT
+      - Mon, 07 Dec 2026 09:45:41 GMT
       etag:
       - W/"a-bAsFyilMr4Ra1hIU5PyoyFRunpI"
       referrer-policy:
@@ -344,7 +344,7 @@ interactions:
       x-powered-by:
       - huggingface-moon
       x-request-id:
-      - Root=1-6afade3e-41c92c0d1cbbd9713872a14c;fc4ae756-0531-4556-8a80-88a6e0ce783f
+      - Root=1-6b168045-14bc93f416c7480f56cf6bc6;a62d4dab-88e4-4ad8-aac0-e23ec9b15b77
     status:
       code: 204
       message: No Content
@@ -364,7 +364,7 @@ interactions:
       host:
       - huggingface.co
       x-amzn-trace-id:
-      - 45b02840-080d-457e-b8bd-496cda733046
+      - 5158a1e2-c274-4337-8261-dd95ece4de56
     method: DELETE
     uri: https://huggingface.co/api/repos/delete
   response:
@@ -386,7 +386,7 @@ interactions:
       cross-origin-opener-policy:
       - same-origin
       date:
-      - Mon, 16 Nov 2026 10:43:11 GMT
+      - Mon, 07 Dec 2026 09:45:41 GMT
       etag:
       - W/"20-bITJowpdmeRi6flSV9yCp5Fkq5k"
       referrer-policy:
@@ -400,7 +400,7 @@ interactions:
       x-powered-by:
       - huggingface-moon
       x-request-id:
-      - Root=1-6afade3f-4757eab74bf751507d634039;45b02840-080d-457e-b8bd-496cda733046
+      - Root=1-6b168045-58cc7db0505fa8ab042e0141;5158a1e2-c274-4337-8261-dd95ece4de56
     status:
       code: 404
       message: Not Found
