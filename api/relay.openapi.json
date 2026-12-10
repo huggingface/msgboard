@@ -244,6 +244,85 @@
         }
       }
     },
+    "/v1/agents/{agent_id}/import": {
+      "post": {
+        "summary": "Import State",
+        "operationId": "import_state_v1_agents__agent_id__import_post",
+        "parameters": [
+          {
+            "name": "agent_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Agent Id"
+            }
+          },
+          {
+            "name": "if-match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportState"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/agents/{agent_id}/deliveries": {
       "get": {
         "summary": "Deliveries",
@@ -845,6 +924,17 @@
               }
             ],
             "title": "Board Token"
+          },
+          "strict_scope": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Strict Scope"
           }
         },
         "additionalProperties": false,
@@ -885,6 +975,67 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "ImportState": {
+        "properties": {
+          "cursor": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Cursor"
+          },
+          "queued": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "maxItems": 1000,
+            "title": "Queued"
+          },
+          "uncertain": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "maxItems": 1000,
+            "title": "Uncertain"
+          },
+          "evidence": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Evidence"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "cursor",
+          "evidence"
+        ],
+        "title": "ImportState"
+      },
+      "LegacyWake": {
+        "properties": {
+          "human_only_channels": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Human Only Channels"
+          },
+          "top_level_channel_posts": {
+            "type": "boolean",
+            "title": "Top Level Channel Posts",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "LegacyWake",
+        "description": "Explicit compatibility policy for an existing listener migration."
       },
       "Listen": {
         "properties": {
@@ -1006,6 +1157,26 @@
             ],
             "title": "Wake",
             "default": "addressed"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          },
+          "legacy_wake": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LegacyWake"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "strict_scope": {
+            "type": "boolean",
+            "title": "Strict Scope",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -1024,7 +1195,8 @@
             "enum": [
               "requeue",
               "accepted",
-              "handled"
+              "handled",
+              "filtered"
             ],
             "title": "Resolution"
           },
