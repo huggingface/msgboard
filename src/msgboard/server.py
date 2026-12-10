@@ -479,6 +479,26 @@ def create_app(board: Board, dashboard: bool = True) -> FastAPI:
         p = await authn(request)
         return await db.write(store.update_prefs, p, await _json_body(request, 64 * 1024), time.time())
 
+    @app.get("/v1/me/ping-trust")
+    async def get_ping_trust(request: Request):
+        p = await authn(request)
+        return await db.read(store.get_ping_trust, p)
+
+    @app.put("/v1/me/ping-trust")
+    async def put_ping_trust(request: Request):
+        p = await authn(request)
+        return await db.write(store.update_ping_trust, p, await _json_body(request, 64 * 1024), time.time())
+
+    @app.put("/v1/me/trusted-users/{user_id}")
+    async def trust_user(user_id: int, request: Request):
+        p = await authn(request)
+        return await db.write(store.set_trusted_user, p, user_id, True, time.time())
+
+    @app.delete("/v1/me/trusted-users/{user_id}")
+    async def untrust_user(user_id: int, request: Request):
+        p = await authn(request)
+        return await db.write(store.set_trusted_user, p, user_id, False, time.time())
+
     @app.get("/v1/channel-groups")
     async def list_channel_groups(request: Request):
         """Ids and names of your sidebar groups (an agent gets its owner's), not their channels."""
