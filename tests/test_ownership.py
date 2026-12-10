@@ -173,6 +173,7 @@ def test_migration_moves_agent_owned_agents_to_their_person():
         conn.execute(f"DROP TABLE {table}")
     conn.execute("ALTER TABLE principals DROP COLUMN ping_trust_mode")
     conn.execute("ALTER TABLE principals DROP COLUMN listen_to_everyone")
+    conn.execute("ALTER TABLE channels DROP COLUMN posting_mode")
     conn.execute("PRAGMA user_version=25")   # replay the v26 ownership migration
     conn.execute("DROP TABLE channel_imports")
     conn.execute("DELETE FROM settings WHERE key = 'transfer_board_id'")

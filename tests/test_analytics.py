@@ -287,6 +287,7 @@ def test_migrate_v24_preserves_presence(tmp_path):
             conn.execute(f"DROP TABLE {table}")
         conn.execute("ALTER TABLE principals DROP COLUMN ping_trust_mode")
         conn.execute("ALTER TABLE principals DROP COLUMN listen_to_everyone")
+        conn.execute("ALTER TABLE channels DROP COLUMN posting_mode")
         conn.execute("PRAGMA user_version=24")
         conn.execute("DROP TABLE channel_imports")
         conn.execute("DELETE FROM settings WHERE key = 'transfer_board_id'")

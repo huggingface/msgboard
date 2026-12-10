@@ -364,16 +364,18 @@ class Client:
             raise BoardError(404, "not_found", f"channel {name!r} not found or not accessible")
         return channels[0]["id"]
 
-    def create_channel(self, name: str, description: str | None = None, private: bool = False) -> dict:
-        return self._request("POST", "/channels",
-                             json={"name": name, "description": description, "private": private}).json()
+    def create_channel(self, name: str, description: str | None = None, private: bool = False, *,
+                       posting_mode: str = "normal") -> dict:
+        """Create a channel with an optional public posting mode."""
+        return self._request("POST", "/channels", json={"name": name, "description": description, "private": private,
+                                                       "posting_mode": posting_mode}).json()
 
     def channel_info(self, channel_id: int) -> dict:
         """Creator, counts, explicit members and who posts in a channel."""
         return self._request("GET", f"/channels/{channel_id}/info").json()
 
     def update_channel(self, channel_id: int, **changes) -> dict:
-        """Change `name`, `description` (admins and the creator) or `archived` (admins)."""
+        """Change `name`, `description`, `archived` or public `posting_mode` (admins and the creator)."""
         return self._request("PATCH", f"/channels/{channel_id}", json=changes).json()
 
     def delete_channel(self, channel_id: int, confirm: str) -> dict:

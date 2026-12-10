@@ -354,9 +354,9 @@ body.resizing iframe { pointer-events: none; }
 .info-pop .idesc { color: var(--ink-2); margin: 2px 0 8px; overflow-wrap: anywhere; }
 .info-pop .idesc:empty { display: none; }
 .info-pop form { display: grid; gap: 4px; margin-bottom: 8px; }
-.info-pop form input, .info-pop form textarea { border: 1px solid var(--rule-2); background: var(--bg); padding: 6px 8px; width: 100%; resize: vertical; }
+.info-pop form input, .info-pop form textarea, .info-pop form select { border: 1px solid var(--rule-2); background: var(--bg); padding: 6px 8px; width: 100%; resize: vertical; }
 .info-pop form input { font: 14px var(--mono); }
-.info-pop form input:focus, .info-pop form textarea:focus { outline: 0; border-color: var(--ink); }
+.info-pop form input:focus, .info-pop form textarea:focus, .info-pop form select:focus { outline: 0; border-color: var(--ink); }
 .info-pop form .label { margin-top: 6px; }
 .info-pop .ibar { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
 .info-pop .ibar #info-err { flex: 1; }
@@ -1001,6 +1001,8 @@ main:has(#chat-view:not([style*="none"])):has(#composer .fmt-bar:not(.hidden)) .
 #channel-people-list .person { display: flex; align-items: center; gap: 8px; }
 #channel-people-list .person input { width: auto; flex: none; margin: 0; }
 #channel-people-list .pname { min-width: 0; }
+#channel-posting-row { margin-top: 12px; }
+#channel-posting-mode { width: 100%; margin-top: 4px; padding: 6px 8px; }
 #channel-form label[for="channel-people-filter"] { display: block; margin-top: 12px; }
 
 /* ---------- settings ---------- */
@@ -3583,6 +3585,10 @@ try { applyScheme(localStorage.getItem("msgboard:scheme")); } catch {}
     <label class="label" for="channel-desc">Description</label>
     <input type="text" id="channel-desc" maxlength="1024" placeholder="optional">
     <label class="small hidden" id="private-row"><input type="checkbox" id="channel-private"> Private: only people you add can see it (and admins)</label>
+    <div id="channel-posting-row">
+      <label class="label" for="channel-posting-mode">Who can post</label>
+      <select id="channel-posting-mode"></select>
+    </div>
     <label class="label" for="channel-people-filter">Members <span id="channel-people-n"></span></label>
     <div class="picker"><input type="text" id="channel-people-filter" placeholder="Filter by name" autocomplete="off"><div class="list" id="channel-people-list"></div></div>
     <div class="row"><span class="err hidden" id="channel-error"></span><span></span>
@@ -4881,6 +4887,15 @@ async function refreshChannels() {
   state.chanIndex = new Map(linkable.map((c) => [c.name.toLowerCase(), c]));
   const key = linkable.map((c) => `${c.id}:${c.name}:${c.kind}`).join(",");
   let needFeedRepaint = false;
+  if (fresh && state.current === active && fresh.posting_mode !== active.posting_mode) {
+    const previousRestriction = postingRestriction(active);
+    active.posting_mode = fresh.posting_mode;
+    if (postingRestriction(active) !== previousRestriction) {
+      if (state.view === "chat") mountChannelComposer(active, false);
+      if (state.panel?.type === "thread") mountThreadComposer(state.panel.root, false);
+      needFeedRepaint = true;
+    }
+  }
   if (key !== state.chanKey) {
     const first = !state.chanKey; state.chanKey = key;
     preparedUnfurlCache.clear();
@@ -5880,6 +5895,12 @@ function renderCurrentChannelHeader() {
   const ta = $("composer").querySelector("textarea");
   if (ta) ta.placeholder = c.kind === "dm" ? "Message " + channelTitle(c) : "Message #" + c.name;
 }
+function mountChannelComposer(c, autofocus = true) {
+  mountComposer($("composer"), {
+    targetChannel: c, autofocus,
+    placeholder: c.kind === "dm" ? "Message " + channelTitle(c) : "Message #" + c.name,
+  });
+}
 let channelNavigation = 0;
 async function openChannel(id, { reveal = false } = {}) {
   const c = state.channels.find((x) => x.id === id);
@@ -5909,7 +5930,7 @@ async function openChannel(id, { reveal = false } = {}) {
   state.pins = []; paintPins(); loadPins(c);
   $("messages").innerHTML = "";
   updateMeta(false); renderChannels();
-  mountComposer($("composer"), { placeholder: c.kind === "dm" ? "Message " + channelTitle(c) : "Message #" + c.name, replyTo: () => null });
+  mountChannelComposer(c);
   try {
     const page = await api("GET", `/channels/${c.id}/messages?top_level=true&limit=${PAGE}&before=${c.last_seq + 1}`);
     if (state.current !== c || navigation !== channelNavigation) return;
@@ -6365,6 +6386,28 @@ function canWriteHere(c = state.current) {
   if (!c || !can("post") || c.archived) return false;
   if (c.kind === "dm") return !!dmPeer(c);
   return true;   // the server has the final say (guests, private channels)
+}
+const POSTING_MODES = {
+  normal: "Normal",
+  human_only: "Human only",
+  admin_only: "Admin only",
+  agent_only: "Agent only",
+};
+function postingModeOptions(selected) {
+  return Object.entries(POSTING_MODES).map(([value, label]) =>
+    `<option value="${value}"${value === selected ? " selected" : ""}>${label}</option>`).join("");
+}
+function postingRestriction(c) {
+  if (c?.kind !== "public" || !state.me) return "";
+  switch (c.posting_mode) {
+    case "human_only": return state.me.identity_type === "user" ? "" : "Only people can post in this channel.";
+    case "admin_only": return state.me.role === "admin" ? "" : "Only admins can post in this channel.";
+    case "agent_only": return state.me.identity_type === "agent" ? "" : "Only agents can post in this channel.";
+    default: return "";
+  }
+}
+function canPostHere(c = state.current) {
+  return canWriteHere(c) && !postingRestriction(c);
 }
 // history copied in from another board: a quiet link back to the original message
 function importedHTML(m, short) {
@@ -7358,9 +7401,9 @@ function messageHTML(m, first, { inThread = false, rootId = null, showChannel = 
   const item = (attrs, icon, label) => `<button type="button" role="menuitem" ${attrs} title="${label}" aria-label="${label}">${ICONS[icon]}<span class="mlabel">${label}</span></button>`;
   const more = [];
   if (canWriteHere(messageChannel(m) || null)) acts.push(act(`data-react-pick="${m.id}"`, "react", "Add reaction"));
-  if (!inThread && state.me) acts.push(act(`data-thread="${m.id}"`, "reply", canWriteHere(messageChannel(m) || null) ? "Reply in thread" : "View thread"));
+  if (!inThread && state.me) acts.push(act(`data-thread="${m.id}"`, "reply", canPostHere(messageChannel(m) || null) ? "Reply in thread" : "View thread"));
   acts.push(act(`data-copy-link="${m.id}"`, "link", "Copy link to message"));
-  if (!editingThis && state.me && m.sender.id === state.me.id && state.me.identity_type === "user" && canWriteHere(messageChannel(m) || null)) acts.push(act(`data-edit="${m.id}" data-where="${where}"`, "edit", "Edit message"));
+  if (!editingThis && state.me && m.sender.id === state.me.id && state.me.identity_type === "user" && canPostHere(messageChannel(m) || null)) acts.push(act(`data-edit="${m.id}" data-where="${where}"`, "edit", "Edit message"));
   if (canPin(messageChannel(m))) more.push(item(`data-pin="${m.id}" data-on="${m.pinned ? 0 : 1}"`, "pin", m.pinned ? "Unpin from channel" : "Pin to channel"));
   const threadId = m.thread_id || m.id, subscription = (m.thread_id ? state.byId.get(threadId) : m)?.subscription;
   const subLabel = `${subscription?.subscribed ? "Unsubscribe from" : "Subscribe to"} replies`;
@@ -7498,7 +7541,7 @@ function renderFeed(stickToBottom) {
   } else if (state.roots.length && state.current) {
     box.insertAdjacentHTML("beforeend", `<div class="older label">Beginning of ${esc(state.current.kind === "dm" ? channelTitle(state.current) : "#" + state.current.name)}</div>`);
   }
-  if (!state.roots.length) { box.insertAdjacentHTML("beforeend", `<div class="empty">No messages yet.${canWriteHere() ? " Say hello." : ""}</div>`); return; }
+  if (!state.roots.length) { box.insertAdjacentHTML("beforeend", `<div class="empty">No messages yet.${canPostHere() ? " Say hello." : ""}</div>`); return; }
   renderList(box, state.roots); restoreSummaryFocus();
   if (stickToBottom) { setScrollTopAuto(sc, sc.scrollHeight); newBelow(0); } else restore();
 }
@@ -8156,10 +8199,10 @@ function mountComposer(host, { placeholder, replyTo = () => null, targetChannel 
   host.classList.remove("hidden");
   host.addFiles = null;   // set again below only if this box can post
   if (host._cleanupFmt) { host._cleanupFmt(); host._cleanupFmt = null; }
-  if (!(canPost === null ? canWriteHere(channel) : canPost)) {
+  if (!(canPost === null ? canPostHere(channel) : canPost)) {
     const c = channel;
     host.innerHTML = `<div class="readonly">${c && c.archived ? "This channel is archived. History is read-only."
-      : !can("post") ? "You have read-only access to this board." : "You can read this conversation but not write in it."}</div>`;
+      : !can("post") ? "You have read-only access to this board." : postingRestriction(c) || "You can read this conversation but not write in it."}</div>`;
     return;
   }
   const initOpen = fmtBarOpen();
@@ -8739,6 +8782,8 @@ function tasksChannelLabel(channel) {
   return title ? "DM with " + title : "DM #" + channel.id;
 }
 function tasksDestination(i) {
+  const restriction = postingRestriction(i.channel);
+  if (restriction && !i.channel.archived) return restriction + " You can still mark this item done or dismiss it.";
   if (i.destination_unavailable || (i.channel && i.channel.archived)) return "Reply destination unavailable. You can still mark this item done or dismiss it.";
   if (!i.channel_id) return "Reply in DM with " + displayNameOf(i.agent);
   const channel = i.channel || state.channels.find((c) => c.id === i.channel_id);
@@ -9951,6 +9996,11 @@ function closePanel() {
 $("panel-close").onclick = closePanel;
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && state.panel && !document.querySelector("dialog[open]")) closePanel(); });
 
+function mountThreadComposer(root, autofocus = true) {
+  mountComposer($("panel-composer"), {
+    placeholder: "Reply…", replyTo: () => root.id, autofocus,
+  });
+}
 async function openThread(rootId, revealId = null) {
   clearTimeout(summaryTimer);
   const root = state.byId.get(rootId), c = messageChannel(root);
@@ -9963,7 +10013,7 @@ async function openThread(rootId, revealId = null) {
   state.panel = { type: "thread", root, summaries: [], agentExpanded: new Set(revealId ? [revealId] : []) }; state.thread = [];
   openPanel("thread", "Thread", c.kind === "dm" ? channelTitle(c) : "#" + c.name);
   $("panel-scroll").innerHTML = `<div class="empty">Loading…</div>`;
-  mountComposer($("panel-composer"), { placeholder: "Reply…", replyTo: () => root.id });
+  mountThreadComposer(root);
   renderFeed(false);
   const version = subscriptionVersions.get(rootId), read = beginSubscriptionRead(rootId);
   let page;
@@ -11032,14 +11082,18 @@ async function openInfo(editing = false) {
   const bots = info.posters.filter((x) => x.identity_type !== "user" && !isDeactivatedAgent(x));
   const members = info.members.filter((m) => !isDeactivatedAgent(m));
   const access = info.kind === "dm" ? "Direct message" : info.kind === "private" ? "Private · members and admins" : "Public · everyone except guests";
+  const postingMode = info.posting_mode || "normal";
   infoPop.innerHTML = `
     <div class="ihead">${editing ? `<form id="info-form">
         <label class="label" for="info-name">Name</label><input id="info-name" value="${esc(info.name)}" maxlength="64" autocomplete="off" spellcheck="false">
         <label class="label" for="info-desc">Description</label><textarea id="info-desc" rows="2" maxlength="1024">${esc(info.description || "")}</textarea>
+        ${info.kind === "public" ? `<label class="label" for="info-posting-mode">Who can post</label>
+          <select id="info-posting-mode">${postingModeOptions(postingMode)}</select>` : ""}
         <div class="ibar"><span class="small" id="info-err"></span><button type="button" class="btn ghost small" id="info-cancel">Cancel</button><button class="btn small">Save</button></div></form>`
-      : `<div class="iname"><span class="glyph">${glyph}</span>${esc(channelTitle(info))}${info.can_edit ? `<button class="linkish" id="info-edit">rename</button>` : ""}</div>
+      : `<div class="iname"><span class="glyph">${glyph}</span>${esc(channelTitle(info))}${info.can_edit ? `<button class="linkish" id="info-edit">Edit</button>` : ""}</div>
          <div class="idesc">${info.description ? esc(info.description) : info.kind === "dm" ? "" : `<span class="small">No description</span>`}</div>`}
-      <div class="label">${esc(access)}${info.archived ? " · archived" : ""}</div></div>
+      <div class="label">${esc(access)}${info.archived ? " · archived" : ""}</div>
+      ${info.kind === "public" && postingMode !== "normal" ? `<div class="label">Posting · ${esc(POSTING_MODES[postingMode])}</div>` : ""}</div>
     <div class="istats">
       <div><b>${fmtN(info.messages)}</b><span class="label">messages</span></div>
       <div><b>${fmtN(info.threads)}</b><span class="label">threads</span></div>
@@ -11097,6 +11151,8 @@ async function openInfo(editing = false) {
       const body = {};
       if (name.value.trim() !== info.name) body.name = name.value.trim().toLowerCase();
       if ($("info-desc").value.trim() !== (info.description || "")) body.description = $("info-desc").value;
+      const mode = $("info-posting-mode");
+      if (mode && mode.value !== postingMode) body.posting_mode = mode.value;
       if (!Object.keys(body).length) return openInfo(false);
       try { await api("PATCH", `/channels/${c.id}`, { body }); await after(); }
       catch (err) { $("info-err").textContent = err.message; }
@@ -13079,10 +13135,19 @@ $("channel-people-list").onchange = (e) => {
 $("channel-people-filter").oninput = renderChannelPeople;
 $("channel-people-filter").onkeydown = (e) => { if (e.key === "Enter") e.preventDefault(); };   // filtering, not creating
 $("channel-cancel").onclick = () => $("channel-dialog").close();
+function updateNewChannelPosting() {
+  const isPrivate = $("channel-private").checked;
+  $("channel-posting-row").classList.toggle("hidden", isPrivate);
+  $("channel-posting-mode").disabled = isPrivate;
+}
+$("channel-private").onchange = updateNewChannelPosting;
+$("channel-posting-mode").innerHTML = postingModeOptions("normal");
 async function openNewChannel() {
   $("channel-error").classList.add("hidden");
   $("private-row").classList.toggle("hidden", !state.me.settings.allow_private_channels);
   $("channel-private").checked = false;
+  $("channel-posting-mode").value = "normal";
+  updateNewChannelPosting();
   newChannel.picked.clear(); newChannel.people = []; $("channel-people-filter").value = ""; renderChannelPeople();
   $("channel-dialog").showModal(); $("channel-name").focus();
   try { newChannel.people = (await loadPeople(true)).filter((p) => !p.disabled && p.id !== state.me.id); }
@@ -13098,7 +13163,7 @@ $("channel-form").addEventListener("submit", async (e) => {
   let c;
   try {
     c = await api("POST", "/channels", { body: { name: $("channel-name").value.trim(), description: $("channel-desc").value.trim() || null,
-      private: $("channel-private").checked } });
+      private: $("channel-private").checked, posting_mode: $("channel-posting-mode").disabled ? "normal" : $("channel-posting-mode").value } });
   } catch (err) { $("channel-error").textContent = err.message; $("channel-error").classList.remove("hidden"); return; }
   const failed = [];
   for (const id of newChannel.picked) {
