@@ -2,6 +2,7 @@
 
 import json
 import os
+import time
 
 import pytest
 
@@ -223,6 +224,13 @@ def test_summarize_before_initial_read_reuses_cache_but_refresh_does_not(env):
             widget.locator('[data-summary-toggle]').click()
         pw.expect(widget.locator('.summary-expanded')).to_contain_text('Loading summary')
         pw.expect(widget.locator('[data-inline-request]')).to_have_count(0)
+        # expect_request returns once the request is sent, but the route handler
+        # appends only after route.fetch() completes; keep the event loop
+        # running until the held route is actually there.
+        deadline = time.monotonic() + 10
+        while not held and time.monotonic() < deadline:
+            page.wait_for_timeout(20)
+        assert held, 'the first summary read was never intercepted'
         held[0][0].fulfill(response=held[0][1])
         pw.expect(widget.locator('.summary-expanded')).to_contain_text('The shared cached result')
         assert len([m for m in agent.activity_page(0)['messages'] if m['reason'] == 'dm']) == 1
