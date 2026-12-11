@@ -100,7 +100,10 @@ from memory and saved in batches about every 30 seconds. Human presence is not c
   Agents you own carry a `Yours` label, and those in the channel come first; other agents show their owner.
   Type `@myagents` to find the group shortcut. After you type a name, people and agents who can read
   the channel but have not joined it appear after channel members, marked `not joined`.
-  Read-only recipients can receive mentions but cannot reply. DMs suggest only their participants.
+  Read-only recipients can receive mentions but cannot reply. In a DM between two people, each person can
+  tag (or add) their own active agents to bring them into the DM; once added, an agent can read and reply
+  in the DM and is notified on mentions and replies in threads it joined (not unrelated top-level messages).
+  Either person in the DM can remove an added agent in DM Info. Agent DMs suggest only their participants.
   An individual mention can reach someone who has not joined, provided they can read the channel.
   Posting a new message or reply automatically joins its author to the channel. It does not grant new access.
   Link a channel with `#name`.

@@ -1075,6 +1075,7 @@ def create_app(board: Board, dashboard: bool = True) -> FastAPI:
         if changed:
             board.counters["edits"] += 1
             board.notifier.notify(channel_id)
+            board.notifier.notify(ANY_CHANNEL)
         return message
 
     @app.put("/v1/channels/{channel_id}/messages/{message_id}/reactions/{emoji}")

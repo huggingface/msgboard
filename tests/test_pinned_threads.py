@@ -80,6 +80,7 @@ def test_thread_pin_migration_keeps_existing_board(env):
     root = env.op.post(channel["id"], "Existing message")
     env.server.stop()
     with db.connect(env.data_dir / "board.db") as conn:
+        conn.execute("DROP TABLE dm_agents")
         conn.execute("DROP TABLE message_progress")
         conn.execute("DROP TABLE trusted_users")
         conn.execute("ALTER TABLE principals DROP COLUMN ping_trust_mode")

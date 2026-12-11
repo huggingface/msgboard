@@ -372,6 +372,9 @@ body.resizing iframe { pointer-events: none; }
 .info-pop .who:hover > span { text-decoration: underline; }
 .info-pop .who small { margin-left: auto; font: 11px var(--mono); color: var(--ink-3); white-space: nowrap; flex: none; }
 .info-pop .who-list .who { display: flex; }
+.info-pop .who-row { display: flex; align-items: center; gap: 8px; }
+.info-pop .who-row .who { flex: 1; min-width: 0; }
+.info-pop .who-row .linkish { margin-top: 0; flex: none; }
 .info-pop .isec .linkish { margin-top: 8px; display: inline-block; }
 .info-pop .ifoot { display: flex; gap: 10px; align-items: center; }
 .info-pop .ifoot .btn { white-space: nowrap; flex: none; }
@@ -6302,6 +6305,7 @@ async function saveEdit() {
   try {
     const out = await api("PATCH", `/channels/${c.id}/messages/${ed.id}`, { body: { body: text } });
     applyEdit(out);
+    if (c.kind === "dm") mentionCandidates.delete(c.id);
     if (state.editing === ed) state.editing = null;
   } catch (e) { ed.error = "Not saved: " + e.message; }
   finally { ed.saving = false; }
@@ -8410,8 +8414,8 @@ function mountComposer(host, { placeholder, replyTo = () => null, targetChannel 
           const response = !sendMessage && await api("POST", `/channels/${c.id}/messages`,
             { body: payload, headers: { "Idempotency-Key": key }, raw: true });
           const m = sendMessage ? await sendMessage(payload, key) : await response.json();
+          if (!sendMessage) mentionCandidates.delete(c.id);
           if (!sendMessage && c.kind !== "dm") {
-            mentionCandidates.delete(c.id);
             if (response.status === 201) setChannelMembership(c, true);
             else {   // a replay must not undo a later choice to leave
               try { setChannelMembership(c, (await api("GET", `/channels/${c.id}/members`)).members.some((p) => p.id === state.me.id)); }
@@ -9647,10 +9651,12 @@ function attachAssist(host, input, autosize, channel = state.current, { emojiOnl
         return (ambiguous ? [handleOf(p)] : [nameOf(p), handleOf(p)]).find((name) => !Object.keys(GROUP_TAGS).some((g) =>
           name.toLowerCase().startsWith(g) && !/[\w-]/.test(name[g.length] || "")));
       };
-      const matches = people.filter((p) => (p.member || q) && insertName(p)).map((p) => [rank(q, handleOf(p), nameOf(p)), p]).filter(([s]) => s > 0)
+      const isDm = !!(channel && channel.kind === "dm");
+      const matches = people.filter((p) => (p.member || q || (isDm && isMine(p))) && insertName(p)).map((p) => [rank(q, handleOf(p), nameOf(p)), p]).filter(([s]) => s > 0)
         .sort((a, b) => Number(b[1].member) - Number(a[1].member) || b[0] - a[0] || nameOf(a[1]).localeCompare(nameOf(b[1])));
+      const awayLabel = isDm ? "· adds to DM" : "· not joined";
       const personOption = ([, p]) => ({ insert: `@${insertName(p)} `,
-        html: `${avatar(p, "xs", false)}<span class="mention-person"><span>${esc(nameOf(p))}</span><small><span class="mention-handle">@${esc(handleOf(p))}</span>${p.member ? "" : '<span class="mention-away">· not joined</span>'}</small></span>` +
+        html: `${avatar(p, "xs", false)}<span class="mention-person"><span>${esc(nameOf(p))}</span><small><span class="mention-handle">@${esc(handleOf(p))}</span>${p.member ? "" : `<span class="mention-away">${awayLabel}</span>`}</small></span>` +
           (isMine(p) ? `<span class="mention-yours">Yours</span>` :
             `<span class="mention-owner">${esc(p.identity_type !== "user" && p.owner ? nameOf(p.owner) + "’s " + kindLabel(p) : kindLabel(p))}</span>`) });
       // Own agents always lead. Keep matching group tags even when seven owned rows fill the list.
@@ -11081,6 +11087,8 @@ async function openInfo(editing = false) {
   const people = info.posters.filter((x) => x.identity_type === "user");
   const bots = info.posters.filter((x) => x.identity_type !== "user" && !isDeactivatedAgent(x));
   const members = info.members.filter((m) => !isDeactivatedAgent(m));
+  const dmAgents = (info.dm_agents || []).filter((a) => !isDeactivatedAgent(a));
+  const dmAgentIds = new Set((info.dm_agents || []).map((a) => a.id));
   const access = info.kind === "dm" ? "Direct message" : info.kind === "private" ? "Private · members and admins" : "Public · everyone except guests";
   const postingMode = info.posting_mode || "normal";
   infoPop.innerHTML = `
@@ -11103,7 +11111,10 @@ async function openInfo(editing = false) {
       <div><span class="label">Created</span><span>${info.created_by ? `<span class="who${inactiveState(info.created_by) ? " inactive-row" : ""}" data-profile="${info.created_by.id}">${esc(displayNameOf(info.created_by))}</span> · ` : ""}${esc(fmtDate(info.created_at))}</span></div>
       <div><span class="label">Last message</span><span>${info.last_message_at ? esc(ago(info.last_message_at)) : "none yet"}</span></div>
     </div>
-    ${info.kind === "dm" ? `<div class="isec"><div class="label">In this conversation</div>${who(info.members)}</div>` : `
+    ${info.kind === "dm" ? `<div class="isec"><div class="label">In this conversation</div>${who(info.members)}</div>${(info.can_manage_dm_agents || dmAgents.length) ? `<div class="isec"><div class="label">Agents in this DM · ${dmAgents.length}</div>${dmAgents.length ? `<div class="who-list">${dmAgents.map((x) => {
+      const st = inactiveState(x);
+      return `<div class="who-row"><span class="who${st ? " inactive-row" : ""}" data-profile="${x.id}" title="${esc(displayNameOf(x))} · ${esc(kindLabel(x))}">${avatar(x, "xs", false)}<span>${esc(displayNameOf(x))}</span></span>${info.can_manage_dm_agents ? `<button type="button" class="linkish" data-remove-dm-agent="${x.id}">remove</button>` : ""}</div>`;
+    }).join("")}</div>` : `<span class="small">None yet. Tag one of your agents to bring it in.</span>`}${info.can_add_dm_agents ? `<button type="button" class="linkish" id="info-add-dm-agent">add your agent</button>` : ""}</div>` : ""}` : `
     <div class="isec"><div class="label">Agents posting here · ${bots.length}</div>${who(bots, (x) => x.messages + (x.messages === 1 ? " msg" : " msgs")) || `<span class="small">None yet</span>`}</div>
     <div class="isec"><div class="label">People posting here · ${people.length}</div>${who(people, (x) => x.messages + (x.messages === 1 ? " msg" : " msgs")) || `<span class="small">None yet</span>`}</div>
     <div class="isec"><div class="label">Added as members · ${members.length}</div>${who(members)}
@@ -11124,6 +11135,16 @@ async function openInfo(editing = false) {
   on("info-edit", () => openInfo(true));
   on("info-cancel", () => openInfo(false));
   on("info-members", () => { closeInfo(); openMembers(); });
+  on("info-add-dm-agent", () => {
+    closeInfo();
+    pick("Add your agent",
+      (p) => !p.disabled && p.identity_type !== "user" && p.owner && p.owner.id === state.me.id && !dmAgentIds.has(p.id),
+      async (p) => { await api("POST", `/channels/${c.id}/members`, { body: { principal_id: p.id } }); mentionCandidates.delete(c.id); openInfo(false); });
+  });
+  infoPop.querySelectorAll("[data-remove-dm-agent]").forEach((b) => b.onclick = async () => {
+    try { await api("DELETE", `/channels/${c.id}/members/${b.dataset.removeDmAgent}`); mentionCandidates.delete(c.id); openInfo(false); }
+    catch (e) { alert(e.message); }
+  });
   on("info-hide-dm", () => { closeInfo(); hideDm(c); });
   on("info-archive", async () => {
     if (!info.archived && !confirm(`Archive #${info.name}? Nobody can post in it afterwards; the history stays.`)) return;
