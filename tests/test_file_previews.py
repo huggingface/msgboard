@@ -35,7 +35,7 @@ def browser():
 def open_page(browser, env, token, *, markdown=True, phone=False):
     ctx = browser.new_context(viewport={"width": 390 if phone else 1280, "height": 844},
                               is_mobile=phone, has_touch=phone)
-    ctx.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
+    ctx.add_init_script("if (window === window.top) localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
     page = ctx.new_page()
     if markdown:
         _serve_pinned_cdn(page)
@@ -176,4 +176,90 @@ def test_audio_native_play_seek_cleanup_and_late_links(env, browser, tmp_path):
     page.locator('#messages [data-board-file="storage:listener/recording"]').click()
     pw.expect(page.locator("#v-body audio")).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    ctx.close()
+
+
+def test_html_preview_50mb_limit_source_cap_and_sandbox(env, browser):
+    _, token, person = env.human("html-reader")
+    channel = person.create_channel("previews")
+    small_html = (
+        "<!doctype html><body><h1 id='title'>Café — ready</h1><p id='sandbox-out'>pending</p>"
+        "<script>"
+        "let blocked = false; try { void window.parent.localStorage.getItem('msgboard:token'); } catch (e) { blocked = true; }"
+        "document.getElementById('sandbox-out').textContent = window.origin + ':' + blocked;"
+        "</script></body>"
+    ).encode("utf-8")
+    pad = "<!-- " + ("x" * 100) + " -->\n"
+    large_html = (
+        "<!doctype html><body><h1 id='big'>Large report</h1>"
+        + (pad * 25000)
+        + "</body>"
+    ).encode("utf-8")
+    assert 2 * 1024 * 1024 < len(large_html) < 50 * 1024 * 1024
+    large_txt = (b"a" * (2 * 1024 * 1024 + 1024))
+
+    person.storage_put("small.html", small_html, content_type="text/html")
+    person.storage_put("large.html", large_html, content_type="text/html")
+    person.storage_put("huge.html", b"<!doctype html><body>huge</body>", content_type="text/html")
+    person.storage_put("large.txt", large_txt, content_type="text/plain")
+    person.post(
+        channel["id"],
+        "[Small](/v1/storage/html-reader/small.html) · "
+        "[Large](/v1/storage/html-reader/large.html) · "
+        "[Huge](/v1/storage/html-reader/huge.html) · "
+        "[Text](/v1/storage/html-reader/large.txt)",
+    )
+
+    ctx, page = open_page(browser, env, token, markdown=False)
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+
+    # 1. Small HTML renders in an opaque-origin sandboxed blob iframe with UTF-8 and working Source tab.
+    page.locator('#messages [data-board-file="storage:html-reader/small.html"]').click()
+    iframe = page.locator('#v-body iframe[title="HTML preview"]')
+    pw.expect(iframe).to_be_visible()
+    pw.expect(iframe).to_have_attribute("sandbox", "allow-scripts")
+    assert iframe.get_attribute("src", timeout=5000).startswith("blob:")
+    frame = page.frame_locator('#v-body iframe[title="HTML preview"]')
+    pw.expect(frame.locator("#title")).to_have_text("Café — ready")
+    pw.expect(frame.locator("#sandbox-out")).to_have_text("null:true")
+    page.locator('#v-tabs [data-view="source"]').click()
+    pw.expect(page.locator("#v-body .v-code")).to_contain_text("Café — ready")
+    page.locator('#v-tabs [data-view="render"]').click()
+    pw.expect(frame.locator("#title")).to_have_text("Café — ready")
+    page.locator("#v-close").click()
+
+    # 2. Large HTML (> 2 MB, <= 50 MB) renders preview, caps Source at 2 MB while keeping tabs to switch back.
+    page.locator('#messages [data-board-file="storage:html-reader/large.html"]').click()
+    pw.expect(iframe).to_be_visible()
+    pw.expect(frame.locator("#big")).to_have_text("Large report")
+    pw.expect(page.locator("#v-tabs")).to_be_visible()
+    page.locator('#v-tabs [data-view="source"]').click()
+    pw.expect(page.locator("#v-tabs")).to_be_visible()
+    pw.expect(page.locator('#v-tabs [data-view="source"]')).to_have_class("on")
+    pw.expect(page.locator("#v-body")).to_contain_text("Too large to view source")
+    pw.expect(page.locator("#v-body .v-code")).to_have_count(0)
+    page.locator('#v-tabs [data-view="render"]').click()
+    pw.expect(frame.locator("#big")).to_have_text("Large report")
+    page.locator("#v-close").click()
+
+    # 3. HTML above 50 MB is rejected before downloading the file bytes.
+    fetched_huge_bytes = []
+    page.route("**/v1/storage/html-reader/huge.html", lambda route: (fetched_huge_bytes.append(1), route.continue_()))
+    def fake_50mb_plus_one(route):
+        resp = route.fetch()
+        data = resp.json()
+        data["size"] = 50 * 1024 * 1024 + 1
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(data))
+    page.route("**/v1/storage/html-reader/huge.html?info=true", fake_50mb_plus_one)
+    page.locator('#messages [data-board-file="storage:html-reader/huge.html"]').click()
+    pw.expect(page.locator("#v-body")).to_contain_text("Too large to preview")
+    pw.expect(page.locator("#v-tabs")).to_be_hidden()
+    assert not fetched_huge_bytes
+    page.locator("#v-close").click()
+
+    # 4. Plain text stays capped at 2 MB.
+    page.locator('#messages [data-board-file="storage:html-reader/large.txt"]').click()
+    pw.expect(page.locator("#v-body")).to_contain_text("Too large to preview")
+    assert not errors
     ctx.close()

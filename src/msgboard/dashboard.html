@@ -7644,7 +7644,7 @@ async function fillFile(btn) {
 // Give a blob the right type for previewing (the server sends everything as a plain download).
 function typed(blob, info) {
   const kind = kindOf(info.filename, info.content_type), ext = extOf(info.filename);
-  const type = kind === "image" ? (IMAGE_EXT[ext] || info.content_type) : kind === "pdf" ? "application/pdf" : kind === "html" ? "text/html" : "text/plain";
+  const type = kind === "image" ? (IMAGE_EXT[ext] || info.content_type) : kind === "pdf" ? "application/pdf" : kind === "html" ? "text/html; charset=utf-8" : "text/plain";
   return blob.slice(0, blob.size, type);
 }
 const downloadStates = new Map();
@@ -7730,12 +7730,18 @@ async function showInViewer(view = "render") {
     `<button class="btn" data-download onclick="document.getElementById('v-download').click()">Download</button></div>`; updateDownloadUI(); };
   if (kind === "other") return noPreview("No preview for this kind of file.");
   if (kind === "video" || kind === "audio") return showMedia(body, id, info, kind, noPreview, current);
-  const limit = kind === "text" || kind === "html" || kind === "markdown" ? 2 * 1024 * 1024 : 60 * 1024 * 1024;
+  const TEXT_LIMIT = 2 * 1024 * 1024, HTML_LIMIT = 50 * 1024 * 1024, MEDIA_LIMIT = 60 * 1024 * 1024;
+  const limit = kind === "html" ? HTML_LIMIT : kind === "text" || kind === "markdown" ? TEXT_LIMIT : MEDIA_LIMIT;
   if (info.size > limit) return noPreview(`Too large to preview (${fmtSize(info.size)}).`);
+  if (kind === "html") {
+    $("v-tabs").classList.remove("hidden");
+    $("v-tabs").querySelectorAll("button").forEach((b) => { b.classList.toggle("on", b.dataset.view === view); b.onclick = () => showInViewer(b.dataset.view); });
+    if (view === "source" && info.size > TEXT_LIMIT) return noPreview(`Too large to view source (${fmtSize(info.size)}).`);
+  }
   let blob;
   try { blob = typed(await getBlob(id, info), info); } catch (e) { if (current()) noPreview(esc(e.message)); return; }
   if (!current()) return;
-  const url = kind === "image" || kind === "pdf" ? URL.createObjectURL(blob) : null; if (url) viewer.urls.push(url);
+  const url = kind === "image" || kind === "pdf" || (kind === "html" && view === "render") ? URL.createObjectURL(blob) : null; if (url) viewer.urls.push(url);
   if (kind === "image") {
     $("viewer").classList.add("img-mode");
     body.classList.add("center"); body.innerHTML = `<img alt="${esc(info.filename || "")}" src="${url}" title="Click to zoom">`;
@@ -7751,6 +7757,12 @@ async function showInViewer(view = "render") {
       if (current()) noPreview(`Could not render this PDF here (${esc(e.message)}). Try "Open in new tab".`);
     });
   }
+  if (kind === "html" && view === "render") {
+    // An opaque-origin sandbox: scripts may run, but cannot reach this page, its storage or the board token.
+    body.innerHTML = `<iframe title="HTML preview" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>`;
+    body.querySelector("iframe").src = url;
+    return;
+  }
   const text = await blob.text();
   if (!current()) return;
   let markdownUnavailable = false;
@@ -7759,17 +7771,15 @@ async function showInViewer(view = "render") {
     if (!current()) return;
     if (!md) { view = "source"; markdownUnavailable = true; }
   }
-  if (kind === "html" || kind === "markdown") {
+  if (kind === "markdown") {
     $("v-tabs").classList.remove("hidden");
     $("v-tabs").querySelectorAll("button").forEach((b) => { b.classList.toggle("on", b.dataset.view === view); b.onclick = () => showInViewer(b.dataset.view); });
-    if (kind === "markdown" && view === "render") {
+    if (view === "render") {
       body.classList.add("markdown");
       body.innerHTML = `<article class="body md doc-body">${renderDocBody(text)}</article>`;
       hydrate(body);
       return;
     }
-    // An opaque-origin sandbox: scripts may run, but cannot reach this page, its storage or the board token.
-    if (kind === "html" && view === "render") { body.innerHTML = `<iframe title="HTML preview" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>`; body.querySelector("iframe").srcdoc = text; return; }
   }
   if (markdownUnavailable) body.classList.add("source-fallback");
   let shown = text;
