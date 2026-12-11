@@ -243,6 +243,18 @@ def test_dm_agent_security_boundaries_owner_transfer_admin_reader_and_guest(env)
     assert status(gus_bot.read, other_ch) == 404
 
 
+def test_owner_tagged_in_their_agents_dm_is_notified(env):
+    _, _, a = env.human("person-a")
+    b_id, _, b = env.human("person-b")
+    x_id, _, _ = env.agent("b-bot", owner=b)
+    dm = a.open_dm(x_id["id"])
+    assert dm["id"] in {c["id"] for c in b.list_channels()}   # the owner can read their agent's DM
+    cursor = b.activity_page()["next_cursor"]
+    m = a.post(dm["id"], "@person-b can you check your bot?")
+    assert [p["id"] for p in m["mentions"]] == [b_id["id"]]
+    assert [(item["id"], item["reason"]) for item in b.activity_page(cursor)["messages"]] == [(m["id"], "mention")]
+
+
 def test_dm_agent_browser_autocomplete_and_info_controls(env):
     pw = pytest.importorskip("playwright.sync_api")
     _, alice_token, alice = env.human("alice", display_name="Alice")

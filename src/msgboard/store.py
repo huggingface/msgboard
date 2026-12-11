@@ -2861,7 +2861,8 @@ def _record_mentions(conn, channel, message_id: int, body: str, sender_id: int, 
                 )
                 if added.rowcount:
                     audit(conn, sender_id, "dm.add_agent", f"channel:{channel['id']}", {"principal_id": row["id"]}, now)
-            if not (_is_channel_member(conn, channel["id"], row["id"]) or _is_dm_agent(conn, channel["id"], row["id"])):
+            if not (_is_channel_member(conn, channel["id"], row["id"]) or _is_dm_agent(conn, channel["id"], row["id"])
+                    or _owns_a_member(conn, channel["id"], row["id"])):
                 continue
         else:
             # only people who can read the channel get the mention: it must not reveal the channel to anyone else
