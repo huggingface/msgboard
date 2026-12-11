@@ -896,6 +896,7 @@ main:has(#chat-view:not([style*="none"])):has(#composer .fmt-bar:not(.hidden)) .
 .emoji-suggest .opt .glyph { font-size: 18px; flex: 0 0 22px; }
 .body .mention { font-weight: 600; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; cursor: pointer; }
 .body .mention:hover { text-decoration-thickness: 2px; }
+.body .mention.quiet, .msg-unfurl-body .mention.quiet { font-weight: inherit; text-decoration-style: dotted; }
 .body .mention:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
 .body .mention.mine { background: var(--ink); color: var(--bg); text-decoration: none; padding: 0 3px; }
 .body .mention.group { cursor: default; text-decoration-style: dotted; }
@@ -3945,6 +3946,11 @@ function decorate(html, mentions) {
   // each mention carries the text it was written with ("as"), so a later rename never unlinks it
   const names = (mentions || []).filter((m) => !(m.as && GROUP_TAGS[m.as.toLowerCase()]))
     .flatMap((m) => [...new Set([...mentionNames(m), ...(m.as ? [m.as.toLowerCase()] : [])])].map((n) => [n, m])).sort((a, b) => b[0].length - a[0].length);
+  // Everyone else you can see, by name, for quiet chips: they open the profile but nobody was notified.
+  let quietNames = null;
+  const quiet = () => quietNames ??= (state.people || [])
+    .filter((p) => !(mentions || []).some((m) => m.id === p.id))
+    .flatMap((p) => mentionNames(p).filter((n) => !GROUP_TAGS[n]).map((n) => [n, p])).sort((a, b) => b[0].length - a[0].length);
   // @myagents is relative to the author. Only its recorded recipients get the highlight.
   const groups = new Map(), myMentions = (mentions || []).filter((m) => state.me && m.id === state.me.id);
   const meTagged = myMentions.some((m) => m.as && GROUP_TAGS[m.as.toLowerCase()]);
@@ -3971,13 +3977,24 @@ function decorate(html, mentions) {
         span.className = "mention group" + (groups.get(g) ? " mine" : ""); span.removeAttribute("role"); span.removeAttribute("tabindex");
         span.title = `Tags ${GROUP_TAGS[g]}`;
       } else if (ch === "@") {
-        const hit = names.find(([n]) => low.startsWith(n, i + 1) && !/[\w]/.test(text[i + 1 + n.length] || ""));
-        if (!hit) continue;
-        const [n, m] = hit; end = i + 1 + n.length;
-        const st = inactiveState(m);
-        span.className = "mention" + (state.me && m.id === state.me.id ? " mine" : "") + (st ? " inactive" : "");
-        span.dataset.profile = m.id;
-        span.title = `${displayNameOf(m)} (${m.identity_type === "user" ? "person" : m.identity_type === "system" ? "service" : "agent"})`;
+        const at = ([n]) => low.startsWith(n, i + 1) && !/[\w]/.test(text[i + 1 + n.length] || "");
+        const hit = names.find(at);
+        const kind = (m) => m.identity_type === "user" ? "person" : m.identity_type === "system" ? "service" : "agent";
+        if (hit) {
+          const [n, m] = hit; end = i + 1 + n.length;
+          const st = inactiveState(m);
+          span.className = "mention" + (state.me && m.id === state.me.id ? " mine" : "") + (st ? " inactive" : "");
+          span.dataset.profile = m.id;
+          span.title = `${displayNameOf(m)} (${kind(m)})`;
+        } else {
+          if (!state.people) { needPeopleForMentions(); continue; }
+          const q = quiet().find(at);
+          if (!q) continue;
+          const [n, p] = q; end = i + 1 + n.length;
+          span.className = "mention quiet";
+          span.dataset.profile = p.id;
+          span.title = `${displayNameOf(p)} (${kind(p)}) · not notified`;
+        }
       } else {
         const c = channelRef(text, i);
         if (!c) continue;
@@ -3996,7 +4013,8 @@ function decorate(html, mentions) {
 const renderedBodies = new Map();
 function renderBody(text, mentions = []) {
   const key = text + "\u0000" + mentions.map((m) => `${m.id}:${m.display_name || ""}:${m.as || ""}:${inactiveState(m)}`).join(",") + (md ? "" : "\u0000plain") +
-    (/#/.test(text) ? "\u0000" + state.chanKey : "");   // channel links change when the channel list does
+    (/#/.test(text) ? "\u0000" + state.chanKey : "") +   // channel links change when the channel list does
+    (/@/.test(text) ? "\u0000p" + peopleVersion : "");   // so do quiet @name chips when the people list does
   let html = renderedBodies.get(key);
   if (html === undefined) {
     if (renderedBodies.size > 3000) renderedBodies.clear();
@@ -4443,9 +4461,20 @@ $("show-copy").onclick = async () => {
     $("show-note").textContent = "Text selected. Use your device’s Copy command.";
   }
 };
+let peopleVersion = 0, peopleForMentions = null;
 async function loadPeople(force = false) {
-  if (!state.people || force) state.people = (await api("GET", "/principals")).principals;
+  if (!state.people || force) { state.people = (await api("GET", "/principals")).principals; peopleVersion++; }
   return state.people;
+}
+// An @name for someone who can't read this conversation isn't recorded as a mention (that would reveal
+// the conversation to them), but you can still open their profile. decorate() needs the people you can
+// see for that, so the first unmatched @name loads them once and repaints.
+function needPeopleForMentions() {
+  if (state.people || peopleForMentions) return;
+  peopleForMentions = loadPeople().then(() => {
+    if (state.current && state.view === "chat") renderFeed(false);
+    if (state.panel && state.panel.type === "thread") renderThread(false);
+  }).catch(() => {}).finally(() => { peopleForMentions = null; });
 }
 // The server checks directory visibility and whether each suggested person can read this channel.
 const mentionCandidates = new Map();
