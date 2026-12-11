@@ -327,7 +327,7 @@ def test_message_progress_ui_live_updates_and_collapse_on_done(env, tmp_path):
         fuzzy_widget = page.locator(f'#messages [data-msg-progress="{m_fuzzy["id"]}"]')
         failed_widget = page.locator(f'#messages [data-msg-progress="{m_failed["id"]}"]')
         cancelled_widget = page.locator(f'#messages [data-msg-progress="{m_cancelled["id"]}"]')
-        pw.expect(bar_widget).to_contain_text("68%")
+        pw.expect(bar_widget).to_contain_text("1/3 steps")
         pw.expect(bar_widget).to_contain_text("13,600 / 20,000 rows")
         pw.expect(timer_widget).to_contain_text("/ ~02:30")
         pw.expect(fuzzy_widget).to_contain_text("unindexed scan")
@@ -387,8 +387,12 @@ def test_message_progress_ui_live_updates_and_collapse_on_done(env, tmp_path):
         # Collapsing a running progress widget stays collapsed across a live edit_rev update.
         bar_widget.locator("[data-progress-toggle]").click()
         pw.expect(bar_widget.locator(".mp-body")).to_have_count(0)
-        blue.set_progress(m_bar["id"], "running", label="Recomputing channel metrics", current=18000, total=20000)
-        pw.expect(bar_widget).to_contain_text("90%", timeout=15000)
+        blue.set_progress(m_bar["id"], "running", current=18000, total=20000, steps=[
+            {"label": "Load shard", "status": "done", "duration_s": 8},
+            {"label": "Recompute", "status": "done", "duration_s": 40},
+            {"label": "Verify", "status": "active"},
+        ])
+        pw.expect(bar_widget).to_contain_text("2/3 steps", timeout=15000)
         pw.expect(bar_widget.locator(".mp-body")).to_have_count(0)
 
         # Marking done collapses to a 1-line summary (with Done badge) that can be expanded to inspect steps/detail.
@@ -476,7 +480,7 @@ def test_running_progress_puts_merge_so_the_box_keeps_its_note_and_log(env):
     assert again["state"] == "running" and again["label"] == "Second run"
     assert "steps" not in again and "log" not in again
 
-    # In the browser, a percent-only update leaves the open box at the same height.
+    # In the browser, a progress-only update leaves the open box at the same height.
     with pw.sync_playwright() as w:
         browser = w.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
         page = browser.new_page(viewport={"width": 1280, "height": 900})
@@ -487,15 +491,15 @@ def test_running_progress_puts_merge_so_the_box_keeps_its_note_and_log(env):
         box = page.locator(f'#messages [data-msg-progress="{msg["id"]}"]')
         pw.expect(box.locator(".mp-log")).to_contain_text("unit ok")
         before = box.bounding_box()["height"]
-        agent.set_progress(msg["id"], percent=80)
-        pw.expect(box.locator(".mp-head")).to_contain_text("80%")
+        agent.set_progress(msg["id"], steps=[{"label": "unit", "status": "done"}, {"label": "browser", "status": "active"}])
+        pw.expect(box.locator(".mp-head")).to_contain_text("1/2 steps")
         pw.expect(box.locator(".mp-text")).to_contain_text("Running browser")
         assert box.bounding_box()["height"] == before
         browser.close()
 
 
 def test_progress_headline_shows_one_measure(env):
-    """The box shows a single headline number: percent, then current/total, then steps, then a timer."""
+    """The box shows a single headline number: steps, then percent, then current/total, then a timer."""
     _, token, sam = env.human("sam", display_name="person-a")
     sam.create_channel("dev-msgboard")
     with pw.sync_playwright() as w:
@@ -508,10 +512,11 @@ def test_progress_headline_shows_one_measure(env):
         now = "Date.now() / 1000"
         steps = '[{label: "a", status: "done"}, {label: "b", status: "active"}]'
         cases = {
-            # The reported case: percent + 1/2 steps + a 4 min estimate, 18 min in -> only the percent.
-            f'{{state: "running", percent: 20, current: 1, total: 2, steps: {steps}, expected_seconds: 240, started_at: {now} - 1096}}': ("20%", 20),
+            # The reported case: percent + 1/2 steps + a 4 min estimate, 18 min in -> a checklist reads as steps.
+            f'{{state: "running", percent: 20, current: 1, total: 2, steps: {steps}, expected_seconds: 240, started_at: {now} - 1096}}': ("1/2 steps", 50),
+            f'{{state: "running", percent: 20, current: 1, total: 4, expected_seconds: 240, started_at: {now} - 30}}': ("20%", 20),
             f'{{state: "running", steps: {steps}, expected_seconds: 240, started_at: {now} - 30}}': ("1/2 steps", 50),
-            f'{{state: "running", current: 3, total: 4, steps: {steps}}}': ("75%", 75),
+            f'{{state: "running", current: 3, total: 4}}': ("75%", 75),
             f'{{state: "running", expected_seconds: 240, started_at: {now} - 60}}': ("01:00 / ~04:00", 25),
             f'{{state: "running", expected_seconds: 240, started_at: {now} - 1096}}': ("18:16 · over ~04:00 estimate", 100),
         }

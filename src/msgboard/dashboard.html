@@ -10180,13 +10180,14 @@ function progressIsStale(p) {
   const threshold = p.expected_seconds ? Math.max(300, p.expected_seconds * 2) : 300;
   return age > threshold;
 }
-// Progress can carry several measures (percent, steps, current/total, a time
-// estimate). The box shows exactly one, in this order, so the headline number,
+// Progress can carry several measures (steps, percent, current/total, a time
+// estimate). The box shows exactly one, in this order (a checklist always reads
+// "n/m steps"), so the headline number,
 // the bar and the step list never disagree.
 function progressMeasure(p) {
+  if (Array.isArray(p.steps) && p.steps.length) return "steps";
   if (typeof p.percent === "number") return "percent";
   if (typeof p.current === "number" && typeof p.total === "number" && p.total > 0) return "count";
-  if (Array.isArray(p.steps) && p.steps.length) return "steps";
   if (p.expected_seconds && p.started_at) return "timer";
   return null;
 }
