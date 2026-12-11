@@ -4464,17 +4464,21 @@ $("show-copy").onclick = async () => {
 // The people you can see. They belong to the token that fetched them: signing in again in the same page
 // drops them (resetPeople() from boot), and a response for a token that is no longer current is not kept.
 let peopleVersion = 0, peopleForMentions = null, peopleToken = null, peopleSig = "", peopleMissed = false;
+let peopleRequested = 0, peopleApplied = 0;   // request numbers: an older response never replaces a newer one
 function resetPeople() {
   state.people = null; peopleToken = null; peopleSig = ""; peopleForMentions = null; peopleMissed = false; peopleVersion++;
+  peopleApplied = peopleRequested;   // anything still in flight belongs to the previous sign-in
 }
 function peopleSignature(people) {
   return people.map((p) => `${p.id}:${p.disabled ? 1 : 0}:${quietMentionNames(p).join("|")}`).join(",");
 }
 async function loadPeople(force = false) {
   if (state.people && !force && peopleToken === state.token) return state.people;
-  const token = state.token;
+  const token = state.token, req = ++peopleRequested;
   const people = (await api("GET", "/principals")).principals;
-  if (token !== state.token) return people;   // signed in as someone else meanwhile: don't keep the old viewer's list
+  // Signed in as someone else meanwhile, or a newer list already arrived: don't keep this one.
+  if (token !== state.token || req <= peopleApplied) return state.people && peopleToken === state.token ? state.people : people;
+  peopleApplied = req;
   state.people = people; peopleToken = token;
   // Repaint when names or people changed, or when something was drawn while the list was missing
   // (it was cached without its chips under the current version).
@@ -4484,7 +4488,7 @@ async function loadPeople(force = false) {
     const repaint = missed || !!peopleSig;
     peopleSig = sig; peopleVersion++;
     preparedUnfurlCache.clear();
-    if (repaint) repaintAfterIdentityChange(true);
+    if (repaint) { repaintAfterIdentityChange(true); if (state.view === "search") repaintSearchBodies(); }
   }
   return state.people;
 }
@@ -11893,6 +11897,9 @@ async function runSearch(more = false) {
   if (seq !== state.searchSeq || state.view !== "search") return;
   state.searchNext = res.next_offset;
   const terms = searchTerms(q);
+  if (!more) state.searchShown = new Map();
+  state.searchTerms = terms;
+  res.messages.forEach((m) => state.searchShown.set(m.id, m));
   let html = "";
   if (!more) {
     if (res.channels.length || res.people.length) {
@@ -11917,6 +11924,20 @@ async function runSearch(more = false) {
   });
   hydrate(box);
   const btn = box.querySelector(".more"); if (btn) btn.onclick = () => { btn.disabled = true; runSearch(true); };
+}
+
+// Redraw the bodies of the results already shown (e.g. quiet @name chips after the people list
+// changed), keeping the query, the results, "Show more" and the scroll position.
+function repaintSearchBodies() {
+  const box = $("search-results");
+  if (!box || !state.searchShown) return;
+  box.querySelectorAll(".sres[data-mid]").forEach((el) => {
+    const m = state.searchShown.get(Number(el.dataset.mid)), body = el.querySelector(".body");
+    if (!m || !body) return;
+    body.innerHTML = renderBody(m.body, m.mentions || []);
+    highlight(body, state.searchTerms || []);
+  });
+  hydrate(box);
 }
 
 // open a message where it lives: its channel, scrolled to it (older pages loaded as needed), or its thread
