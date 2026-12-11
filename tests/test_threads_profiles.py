@@ -99,3 +99,135 @@ def test_v3_migration_backfills_threads_and_creators(tmp_path):
     assert dbmod.migrate(conn, path) == dbmod.SCHEMA_VERSION
     assert [r[0] for r in conn.execute("SELECT thread_id FROM messages ORDER BY id")] == [None, 1, 1, None, 4]
     assert conn.execute("SELECT created_by FROM principals WHERE id = 2").fetchone()[0] == pid
+
+
+def test_profile_links_in_private_messages_and_direct_loads(env, tmp_path):
+    """A profile link grants neither a mention nor access to its containing DM."""
+    import json
+    import os
+
+    pw = pytest.importorskip("playwright.sync_api")
+    from tests.test_message_unfurl import _serve_pinned_cdn
+
+    _, token, reader = env.human("reader")
+    person, _, newcomer = env.human("Titi", display_name="Toto")
+    service, _, sender = env.agent("announcer", identity_type="system")
+    dm = reader.open_dm(service["id"])
+    hidden = newcomer.open_dm(env.op.me()["id"])
+    newcomer.post(hidden["id"], "PRIVATE_PROFILE_HISTORY")
+    general = env.op.create_channel("general")
+    public = env.op.post(general["id"], "Existing message route")
+    file = sender.upload(dm["id"], b"Existing file route", filename="profile-links.txt")
+    bad_ids = ["0", "-1", "01", "1.5", "1e2", "9007199254740992", "1/extra", "", "%ZZ"]
+    body = (f"New person [@Titi](#profile/{person['id']}). Raw @Titi stays plain. "
+            f"[absolute]({env.url}/#profile/{person['id']}) "
+            f"[foreign](https://other.invalid/#profile/{person['id']})\n\n"
+            f"[message](#msg/{public['id']}) [file](#file/{file['id']}) [channel](#general)\n\n"
+            + " ".join(f"[bad{i}](#profile/{value})" for i, value in enumerate(bad_ids)))
+    alert = sender.post(dm["id"], body, attachments=[file["id"]])
+    assert alert["mentions"] == []
+    assert alert["id"] not in [m["id"] for m in newcomer.activity()]
+    normal = reader.post(general["id"], f"[@Titi](#profile/{person['id']})")
+    assert [m["id"] for m in normal["mentions"]] == [person["id"]]
+    with pytest.raises(BoardError) as exc:
+        newcomer.read(dm["id"])
+    assert exc.value.status == 404
+    # Profile statistics still omit channels the viewer cannot read.
+    profile = reader._request("GET", f"/principals/{person['id']}/profile").json()
+    assert profile["messages"]["count"] == 0 and profile["per_channel"] == []
+    env.op.update_identity(person["id"], display_name="Renamed person")
+    _, guest_token, guest = env.agent("limited", role="guest")
+    with pytest.raises(BoardError) as exc:
+        guest._request("GET", f"/principals/{person['id']}/profile")
+    assert exc.value.status == 404
+
+    with pw.sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
+        for markdown in (True, False):
+            ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+            ctx.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
+            page = ctx.new_page()
+            errors, profile_requests = [], []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.on("request", lambda r: profile_requests.append(r.url) if "/profile" in r.url and "/principals/" in r.url else None)
+            if markdown:
+                _serve_pinned_cdn(page)
+            else:
+                page.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
+            page.goto(env.url + "/#" + dm["name"])
+            msg = page.locator(f'#messages .msg[data-mid="{alert["id"]}"]')
+            link = msg.get_by_role("link", name="@Titi", exact=True)
+            pw.expect(link).to_have_attribute("data-internal", f"profile/{person['id']}")
+            assert link.get_attribute("target") is None
+            pw.expect(msg.locator(".mention")).to_have_count(0)
+            for i in range(len(bad_ids)):
+                pw.expect(msg.get_by_role("link", name=f"bad{i}", exact=True)).to_have_count(0)
+            pw.expect(msg.get_by_role("link", name="foreign")).to_have_attribute("target", "_blank")
+            assert msg.get_by_role("link", name="foreign").get_attribute("data-internal") is None
+            link.focus()
+            link.press("Enter")
+            pw.expect(page.locator("#name-row h3")).to_have_text("Renamed person")
+            assert page.url.endswith(f"#profile/{person['id']}")
+            assert "PRIVATE_PROFILE_HISTORY" not in page.locator("#panel-scroll").inner_text()
+            if markdown:
+                page.screenshot(path=str(tmp_path / "private-profile-link.png"))
+            page.locator("#panel-close").click()
+            msg.get_by_role("link", name="absolute").click()
+            pw.expect(page.locator("#name-row h3")).to_have_text("Renamed person")
+            page.reload()  # the stable URL also opens the profile on an initial document load
+            pw.expect(page.locator("#name-row h3")).to_have_text("Renamed person")
+            page.locator("#panel-close").click()
+            # Malformed and unsafe IDs never reach the profile API.
+            profile_requests.clear()
+            for value in bad_ids:
+                page.evaluate("""h => new Promise(resolve => {
+                    window.addEventListener('hashchange', () => setTimeout(resolve, 0), {once:true});
+                    location.hash = h;
+                })""", "#profile/" + value)
+            assert profile_requests == []
+            page.goto(env.url + "/#profile/9007199254740992")
+            pw.expect(page.locator("#unfurl-notice")).to_contain_text("Profile unavailable")
+            assert profile_requests == []
+            with page.expect_response(lambda r: r.url.endswith('/principals/9007199254740991/profile') and r.status == 404):
+                page.goto(env.url + "/#profile/9007199254740991")
+            pw.expect(page.locator("#panel-scroll")).to_contain_text("identity not found")
+            # Existing channel/file/message links still take their original paths.
+            page.goto(env.url + "/#" + dm["name"])
+            pw.expect(msg).to_be_visible()
+            msg.get_by_role("link", name="file", exact=True).click()
+            pw.expect(page.locator("#v-name")).to_have_text("profile-links.txt")
+            page.locator("#v-close").click()
+            msg.get_by_role("link", name="channel", exact=True).click()
+            pw.expect(page.locator("#ch-title")).to_contain_text("general")
+            page.goto(env.url + f"/#msg/{public['id']}")
+            pw.expect(page.locator(f'#messages .msg[data-mid="{public["id"]}"]')).to_contain_text("Existing message route")
+            assert not errors
+            ctx.close()
+        # A shared URL also survives the existing token sign-in flow.
+        ctx = browser.new_context()
+        page = ctx.new_page()
+        page.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
+        page.goto(env.url + f"/#profile/{person['id']}")
+        page.locator("#token-input").fill(token)
+        page.get_by_role("button", name="Open board", exact=True).click()
+        pw.expect(page.locator("#name-row h3")).to_have_text("Renamed person")
+        assert page.url.endswith(f"#profile/{person['id']}")
+        ctx.close()
+        # A recipient who cannot view this principal gets the existing generic 404, not a profile.
+        ctx = browser.new_context()
+        ctx.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(guest_token) + ")")
+        page = ctx.new_page()
+        page.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
+        with page.expect_response(lambda r: r.url.endswith(f"/principals/{person['id']}/profile") and r.status == 404):
+            page.goto(env.url + f"/#profile/{person['id']}")
+        pw.expect(page.locator("#panel-scroll")).to_contain_text("identity not found")
+        pw.expect(page.locator("#name-row")).to_have_count(0)
+        assert "PRIVATE_PROFILE_HISTORY" not in page.locator("body").inner_text()
+        ctx.close()
+        browser.close()
+    # Following the link did not add the target to the private conversation or notify them.
+    assert sender.read(dm["id"])["messages"][0]["mentions"] == []
+    with pytest.raises(BoardError) as exc:
+        newcomer.read(dm["id"])
+    assert exc.value.status == 404
+    assert alert["id"] not in [m["id"] for m in newcomer.activity()]

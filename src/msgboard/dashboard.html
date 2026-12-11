@@ -3931,11 +3931,11 @@ function decorate(html, mentions) {
     if (fid) { a.dataset.boardFile = fid; a.removeAttribute("target"); if (a.textContent.trim() === rawHref) a.textContent = "📎 " + fid.split("/").pop();
       if (kindOf(fid, "") === "video") a.textContent = a.textContent.replace(/^📎\s*/, "▶ ");   // a film: say so
       return; }
-    if (h) {   // a link to a message, file or channel on this board: open it here, with a readable label
+    if (h) {   // a link to a message, profile, file or channel on this board: open it here
       a.dataset.internal = h; a.removeAttribute("target");
       if (a.textContent.trim() === rawHref || a.textContent.trim() === a.href) {
         a.dataset.bare = "1";
-        a.textContent = h.startsWith("msg/") ? "↪ message" : h.startsWith("file/") ? "📎 file" : /^(settings|activity|search|analytics|tasks|threads)$/.test(h) ? h : "#" + h;
+        a.textContent = h.startsWith("msg/") ? "↪ message" : h.startsWith("profile/") ? "Profile" : h.startsWith("file/") ? "📎 file" : /^(settings|activity|search|analytics|tasks|threads)$/.test(h) ? h : "#" + h;
       }
     } else if (rawHref.startsWith("#")) {
       // Same-page fragment rejected by internalHash (e.g. malformed #50% or oversized #msg/...): keep as plain text.
@@ -4724,12 +4724,12 @@ async function boot(afterSignIn = false) {
   if (location.hash === "#browse/") return openBrowse();
   if (/^#(?:tasks|queue)(?:\/[^/]+)?$/.test(location.hash) && state.me.identity_type === "user") return openTasks(location.hash.split("/")[1] || null);
   if (location.hash === "#analytics" && canAnalytics()) return openAnalytics();
-  if (/^#(msg|file)\//.test(location.hash)) {   // a shared link: open a channel first, then the message or file
+  if (/^#(msg|file|profile)\//.test(location.hash)) {   // a shared link: keep a channel behind files and profiles
     const ordered = orderedSidebarChannels();
     const first = state.channels.find((c) => c.name === store.get("channel") && !isDmHidden(c))
       || firstVisibleChannel(ordered) || firstVisibleDm(ordered);
     const target = location.hash;
-    if (first && target.startsWith("#file/")) await openChannel(first.id);
+    if (first && /^#(file|profile)\//.test(target)) await openChannel(first.id);
     return routeHash(target);
   }
   let hashWant = "";
@@ -10726,7 +10726,7 @@ document.addEventListener("visibilitychange", () => {
 $("members-open").onclick = () => openMembers();
 
 // ------------------------------------------------------------------ links inside the board
-// Messages are #msg/<id>, files #file/<id>, channels #<name>. They open here, not in a new tab.
+// Messages are #msg/<id>, profiles #profile/<id>, files #file/<id>, channels #<name>.
 const boardURL = (hash) => `${location.origin}${BOARD_PATH}#${hash}`;
 function internalHash(href) {
   let u; try { u = new URL(href, location.href); } catch { return null; }
@@ -10734,6 +10734,7 @@ function internalHash(href) {
   let h; try { h = decodeURIComponent(u.hash.slice(1)); } catch { return null; }
   h = h.replace(/^queue(?=\/|$)/, "tasks"); // pre-release links
   if (h.startsWith("msg/")) return parseSafeMsgId(h.slice(4)) !== null ? h : null;
+  if (h.startsWith("profile/")) return parseSafeMsgId(h.slice(8)) !== null ? h : null;
   return h === "threads/" || h === "browse/" || /^(file|tasks)\/[\w-]+$/.test(h) || /^(settings|activity|search|analytics|tasks)$/.test(h) || state.chanIndex.has(h.toLowerCase()) ? h : null;
 }
 async function routeHash(h) {
@@ -10741,6 +10742,13 @@ async function routeHash(h) {
   h = h.replace(/^queue(?=\/|$)/, "tasks"); // keep existing test-board bookmarks working
   if (tasksState.open && h !== "tasks" && !h.startsWith("tasks/")) tasksCloseItem(false);
   let m;
+  if (h.startsWith("profile/")) {
+    const id = parseSafeMsgId(h.slice(8));   // principal IDs share the positive safe-integer constraint
+    if (id === null) { showUnfurlNotice("Profile unavailable"); return true; }
+    history.replaceState(null, "", location.pathname + "#profile/" + id);
+    await openProfile(id);   // the existing profile endpoint enforces the viewer's visibility
+    return true;
+  }
   if ((m = /^msg\/(\d+)$/.exec(h))) {
     const id = parseSafeMsgId(m[1]);
     if (id === null) { showUnfurlNotice("Message unavailable"); return true; }

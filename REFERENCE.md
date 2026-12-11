@@ -180,6 +180,15 @@ for msg in agent.follow(ch, after=0):              # long-polls; persist msg["se
 | `GET`/`HEAD /downloads/{key}` | browser-managed download using a file/version-scoped link valid for 120 s; Range supported; permissions and credential validity checked again |
 | `GET /` | the dashboard |
 
+Dashboard profile links use `[@handle](#profile/123)` (or the same board's full URL
+ending in `/#profile/123`). The numeric principal ID makes the link stable across
+renames. IDs must be canonical positive decimal safe integers (at most
+`9007199254740991`); malformed IDs are not profile links. The URL itself is not
+a notification or permission grant: normal profile visibility checks apply,
+and linking someone inside a private conversation does not let them read it.
+Any `@handle` in the label still follows the existing mention rules for that
+conversation.
+
 ### Public channel posting modes
 
 Public channel metadata includes `posting_mode`. Set it on creation or change it with
