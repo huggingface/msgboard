@@ -166,8 +166,8 @@
   </section>
 
   <figure>
-    <svg viewBox="0 0 180 78" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Quiet mention chip layout">
-      <rect class="panel" x="1.5" y="2.5" width="49" height="61.5"/>
+    <svg viewBox="0 0 180 90" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Quiet mention chip layout">
+      <rect class="panel" x="1.5" y="2.5" width="49" height="73.5"/>
       <text class="lbl-s" x="3.4" y="5.6">SERVER - STORE.PY, UNCHANGED</text>
       <rect class="box" x="4" y="10.5" width="44" height="12.5"/><text class="lbl" x="26" y="14.7" text-anchor="middle">POST /MESSAGES</text><text class="lbl-s" x="26" y="17.8" text-anchor="middle">_RECORD_MENTIONS()</text><text class="lbl-s" x="26" y="20.5" text-anchor="middle">ONLY PEOPLE WHO CAN READ IT</text>
       <line class="t" x1="26" y1="23" x2="26" y2="26.4"/>
@@ -175,7 +175,7 @@
       <text class="lbl" x="26" y="32.4" text-anchor="middle">MESSAGE_MENTIONS</text>
       <rect class="box" x="4" y="39" width="44" height="9"/><text class="lbl" x="26" y="42.9" text-anchor="middle">GET /PRINCIPALS</text><text class="lbl-s" x="26" y="45.9" text-anchor="middle">PEOPLE YOU CAN SEE</text>
       <rect class="box" x="4" y="52" width="44" height="9"/><text class="lbl" x="26" y="55.9" text-anchor="middle">GET /PRINCIPALS/{ID}/PROFILE</text><text class="lbl-s" x="26" y="58.9" text-anchor="middle">VISIBILITY CHECKED</text>
-      <rect class="panel" x="62.5" y="2.5" width="87.5" height="61.5"/>
+      <rect class="panel" x="62.5" y="2.5" width="87.5" height="73.5"/>
       <text class="lbl-s" x="64.2" y="5.6">BROWSER - DASHBOARD.HTML</text>
       <rect class="box hv" x="64" y="12" width="38" height="9"/><text class="lbl" x="83.0" y="15.9" text-anchor="middle">RENDERBODY()</text><text class="lbl-s" x="83.0" y="18.9" text-anchor="middle">CACHE KEY + PEOPLEVERSION</text>
       <g transform="translate(65.4 12)"><rect x="0" y="-1.3" width="6.4" height="2.6" fill="#000"/><text class="lbl-s" x="3.2" y="0.75" text-anchor="middle" style="fill:#fff">MOD</text></g>
@@ -190,11 +190,11 @@
       <rect class="box hv" x="64" y="25" width="38" height="9"/><text class="lbl" x="83.0" y="28.9" text-anchor="middle">NEEDPEOPLEFORMENTIONS()</text><text class="lbl-s" x="83.0" y="31.9" text-anchor="middle">FIRST UNMATCHED @NAME</text>
       <g transform="translate(65.4 25)"><rect x="0" y="-1.3" width="6.4" height="2.6" fill="#000"/><text class="lbl-s" x="3.2" y="0.75" text-anchor="middle" style="fill:#fff">NEW</text></g>
       <g transform="translate(100 25)"><circle class="of" r="1.5"/><text class="lbl-s" y="0.65" text-anchor="middle" style="font-size:1.8px">4</text></g>
-      <rect class="box hv" x="64" y="38" width="38" height="9"/><text class="lbl" x="83.0" y="41.9" text-anchor="middle">LOADPEOPLE()</text><text class="lbl-s" x="83.0" y="44.9" text-anchor="middle">STATE.PEOPLE, PEOPLEVERSION++</text>
+      <rect class="box hv" x="64" y="38" width="38" height="9"/><text class="lbl" x="83.0" y="41.9" text-anchor="middle">LOADPEOPLE()</text><text class="lbl-s" x="83.0" y="44.9" text-anchor="middle">TOKEN CHECK, PEOPLEVERSION++</text>
       <g transform="translate(65.4 38)"><rect x="0" y="-1.3" width="6.4" height="2.6" fill="#000"/><text class="lbl-s" x="3.2" y="0.75" text-anchor="middle" style="fill:#fff">MOD</text></g>
       <g transform="translate(100 38)"><circle class="of" r="1.5"/><text class="lbl-s" y="0.65" text-anchor="middle" style="font-size:1.8px">5</text></g>
       <rect class="box" x="108" y="38" width="40" height="9"/><text class="lbl" x="128.0" y="41.9" text-anchor="middle">OPENPROFILE()</text><text class="lbl-s" x="128.0" y="44.9" text-anchor="middle">PROFILE SIDEBAR</text>
-      <rect class="box" x="64" y="51" width="38" height="9"/><text class="lbl" x="83.0" y="54.9" text-anchor="middle">RENDERFEED(), RENDERTHREAD()</text><text class="lbl-s" x="83.0" y="57.9" text-anchor="middle">REPAINT ONCE LOADED</text>
+      <rect class="box" x="64" y="51" width="38" height="9"/><text class="lbl" x="83.0" y="54.9" text-anchor="middle">REPAINTAFTERIDENTITYCHANGE()</text><text class="lbl-s" x="83.0" y="57.9" text-anchor="middle">FEED, THREADS, ACTIVITY, PINS</text>
       <line class="wa" x1="48" y1="15.5" x2="63.6" y2="15.5"/><text class="lbl-s" x="51.6" y="14.7">MENTIONS</text>
       <line class="wa" x1="102" y1="16.5" x2="107.6" y2="16.5"/>
       <line class="wa" x1="117.5" y1="21" x2="117.5" y2="24.6"/>
@@ -206,7 +206,7 @@
       <line class="wad" x1="117.5" y1="34" x2="117.5" y2="37.6"/>
       <line class="wad" x1="138.5" y1="34" x2="138.5" y2="37.6"/><text class="lbl-s" x="139.7" y="36.6">CLICK</text>
       <polyline class="wa" points="128,47 128,62 54,62 54,56.5 48.4,56.5"/>
-      <rect class="panel" x="156.5" y="2.5" width="22" height="61.5"/>
+      <rect class="box hv" x="64" y="65" width="38" height="9"/><text class="lbl" x="83.0" y="68.9" text-anchor="middle">BOOT() → RESETPEOPLE()</text><text class="lbl-s" x="83.0" y="71.9" text-anchor="middle">EVERY SIGN-IN: LIST DROPPED</text><g transform="translate(65.4 65)"><rect x="0" y="-1.3" width="6.4" height="2.6" fill="#000"/><text class="lbl-s" x="3.2" y="0.75" text-anchor="middle" style="fill:#fff">NEW</text></g><g transform="translate(100 65)"><circle class="of" r="1.5"/><text class="lbl-s" y="0.65" text-anchor="middle" style="font-size:1.8px">6</text></g><rect class="box hv" x="108" y="65" width="40" height="9"/><text class="lbl" x="128.0" y="68.9" text-anchor="middle">PREPAREUNFURLCONTENT()</text><text class="lbl-s" x="128.0" y="71.9" text-anchor="middle">PREVIEW KEY + PEOPLEVERSION</text><g transform="translate(109.4 65)"><rect x="0" y="-1.3" width="6.4" height="2.6" fill="#000"/><text class="lbl-s" x="3.2" y="0.75" text-anchor="middle" style="fill:#fff">MOD</text></g><g transform="translate(146 65)"><circle class="of" r="1.5"/><text class="lbl-s" y="0.65" text-anchor="middle" style="font-size:1.8px">7</text></g><polyline class="wah" points="102,57.5 105,57.5 105,69.5 107.6,69.5"/><rect class="panel" x="156.5" y="2.5" width="22" height="73.5"/>
       <text class="lbl-s" x="158.2" y="5.6">PERSON B</text><text class="lbl-s" x="158.2" y="8.2">NOT IN THE DM</text>
       <rect class="box" x="158.5" y="12" width="18" height="22"/>
       <text class="lbl-s" x="167.5" y="17.0" text-anchor="middle">NO MENTION</text>
@@ -214,8 +214,8 @@
       <text class="lbl-s" x="167.5" y="25.4" text-anchor="middle">NO ACTIVITY</text>
       <text class="lbl-s" x="167.5" y="29.6" text-anchor="middle">DM READ: 404</text>
       <text class="lbl-s" x="167.5" y="39" text-anchor="middle">UNCHANGED</text>
-      <rect class="box" x="62" y="66.2" width="5" height="2.4" style="stroke-width:0.25"/><text class="lbl-s" x="68.4" y="68.2">EXISTED</text><rect class="box hv" x="88" y="66.2" width="5" height="2.4"/><text class="lbl-s" x="94.4" y="68.2">ADDED (NEW)</text><rect class="box hv" x="116" y="66.2" width="5" height="2.4"/><text class="lbl-s" x="122.4" y="68.2">CHANGED (MOD)</text><path class="box" d="M150.5,66 L150.5,68.2 A2,0.6 0 0 0 154.5,68.2 L154.5,66"/><ellipse class="box" cx="152.5" cy="66" rx="2" ry="0.6"/><text class="lbl-s" x="156.4" y="68.2">STORAGE</text><line class="wa" x1="62" y1="71.8" x2="67" y2="71.8"/><text class="lbl-s" x="68.4" y="72.6">FLOW, EXISTING</text><line class="wah" x1="88" y1="71.8" x2="93" y2="71.8"/><text class="lbl-s" x="94.4" y="72.6">FLOW, ADDED</text><line class="wad" x1="116" y1="71.8" x2="121" y2="71.8"/><text class="lbl-s" x="122.4" y="72.6">EVENT (CLICK)</text>
-      <text class="code" x="178.6" y="76.6" text-anchor="end">QMC-501A</text>
+      <rect class="box" x="62" y="78.2" width="5" height="2.4" style="stroke-width:0.25"/><text class="lbl-s" x="68.4" y="80.2">EXISTED</text><rect class="box hv" x="88" y="78.2" width="5" height="2.4"/><text class="lbl-s" x="94.4" y="80.2">ADDED (NEW)</text><rect class="box hv" x="116" y="78.2" width="5" height="2.4"/><text class="lbl-s" x="122.4" y="80.2">CHANGED (MOD)</text><path class="box" d="M150.5,78 L150.5,80.2 A2,0.6 0 0 0 154.5,80.2 L154.5,78"/><ellipse class="box" cx="152.5" cy="78" rx="2" ry="0.6"/><text class="lbl-s" x="156.4" y="80.2">STORAGE</text><line class="wa" x1="62" y1="83.8" x2="67" y2="83.8"/><text class="lbl-s" x="68.4" y="84.6">FLOW, EXISTING</text><line class="wah" x1="88" y1="83.8" x2="93" y2="83.8"/><text class="lbl-s" x="94.4" y="84.6">FLOW, ADDED</text><line class="wad" x1="116" y1="83.8" x2="121" y2="83.8"/><text class="lbl-s" x="122.4" y="84.6">EVENT (CLICK)</text>
+      <text class="code" x="178.6" y="88.6" text-anchor="end">QMC-501A</text>
     </svg>
     <figcaption><span class="n">Figure 1.</span>Quiet Mention Chip Layout</figcaption>
   </figure>
@@ -224,7 +224,7 @@
     <div class="num">2</div>
     <div>
       <h2>HOW IT WORKS.</h2>
-      <p>decorate() (2) looks at each @name. A recorded mention still becomes the normal chip. Otherwise it is matched against the people you can see, and a match becomes a quiet chip: dotted underline, normal weight, tooltip ending "&middot; not notified" (3). If that list is not loaded yet, needPeopleForMentions() asks loadPeople() for it once (4). loadPeople() bumps peopleVersion and the feed and thread repaint (5); renderBody() keeps that version in its cache key, so the chips appear (1). Clicking either chip opens the existing profile sidebar.</p>
+      <p>decorate() (2) looks at each @name. A recorded mention still becomes the normal chip. Otherwise it is matched against the people you can see, and a match becomes a quiet chip: dotted underline, normal weight, tooltip ending "&middot; not notified" (3). If the list is missing, needPeopleForMentions() asks loadPeople() for it (4). loadPeople() keeps the list only if the token that asked is still signed in, and bumps peopleVersion when the names change or a message was drawn without them (5); repaintAfterIdentityChange() then redraws the feed, threads, Activity and pins. Every sign-in runs resetPeople() (6). renderBody() (1) and the preview cache in prepareUnfurlContent() (7) both key on peopleVersion, so no view keeps a stale chip.</p>
     </div>
   </section>
 
@@ -232,12 +232,12 @@
     <div class="num">2.1</div>
     <div>
       <h3>Privacy.</h3>
-      <p class="flush">Names come from GET /principals, which returns only the people the viewer may see; anyone else stays plain text. The profile opens through the existing GET /principals/{id}/profile, which checks visibility again and counts only messages in conversations the viewer can read. _record_mentions() is untouched, so the person named gets no mention row, notification, activity entry or read access.</p>
+      <p class="flush">Names come from GET /principals, which returns only the people the viewer may see; anyone else stays plain text. The list belongs to the token that fetched it: a sign-in on the same page drops it, and a response that arrives for an earlier token is discarded, so a guest never sees the previous viewer's directory. The profile opens through GET /principals/{id}/profile, which checks visibility again. _record_mentions() is untouched: the person named gets no mention row, notification, activity entry or read access.</p>
     </div>
   </section>
 
   <figure>
-    <svg viewBox="0 0 180 40" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Decision for each @name">
+    <svg viewBox="0 0 180 36.4" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Decision for each @name">
       <rect class="box" x="2" y="6" width="17" height="9"/><text class="lbl" x="10.5" y="9.9" text-anchor="middle">@ IN A</text><text class="lbl-s" x="10.5" y="12.9" text-anchor="middle">TEXT NODE</text>
       <line class="wa" x1="19" y1="10.5" x2="23.6" y2="10.5"/>
       <rect class="box" x="24" y="6" width="23" height="9"/><text class="lbl" x="36.0" y="9.9" text-anchor="middle">AFTER A LETTER,</text><text class="lbl-s" x="36.0" y="12.9" text-anchor="middle">@ # &amp; OR / ?</text>
@@ -252,7 +252,7 @@
       <rect class="box" x="81" y="24" width="23" height="8"/><text class="lbl" x="93.0" y="27.4" text-anchor="middle">MENTION CHIP</text><text class="lbl-s" x="93.0" y="30.4" text-anchor="middle">NOTIFIED</text>
       <line class="wa" x1="92.5" y1="15" x2="92.5" y2="23.6"/><text class="lbl-s" x="93.7" y="20.2">YES</text>
       <line class="wa" x1="104" y1="10.5" x2="109.1" y2="10.5"/><text class="lbl-s" x="106.75" y="9.4" text-anchor="middle">NO</text>
-      <rect class="box hv" x="109.5" y="6" width="23" height="9"/><text class="lbl" x="121.0" y="9.9" text-anchor="middle">PEOPLE LIST</text><text class="lbl-s" x="121.0" y="12.9" text-anchor="middle">LOADED?</text>
+      <rect class="box hv" x="109.5" y="6" width="23" height="9"/><text class="lbl" x="121.0" y="9.9" text-anchor="middle">PEOPLE LIST</text><text class="lbl-s" x="121.0" y="12.9" text-anchor="middle">FOR THIS TOKEN?</text>
       <g transform="translate(110.9 6)"><rect x="0" y="-1.3" width="6.4" height="2.6" fill="#000"/><text class="lbl-s" x="3.2" y="0.75" text-anchor="middle" style="fill:#fff">NEW</text></g>
       <rect class="box hv" x="109.5" y="24" width="23" height="8"/><text class="lbl" x="121.0" y="27.4" text-anchor="middle">LOAD ONCE,</text><text class="lbl-s" x="121.0" y="30.4" text-anchor="middle">THEN REPAINT</text>
       <line class="wah" x1="121.0" y1="15" x2="121.0" y2="23.6"/><text class="lbl-s" x="122.2" y="20.2">NO</text>
@@ -263,8 +263,8 @@
       <line class="wah" x1="149.5" y1="15" x2="149.5" y2="23.6"/><text class="lbl-s" x="150.7" y="20.2">YES</text>
       <line class="wah" x1="161" y1="10.5" x2="165.6" y2="10.5"/><text class="lbl-s" x="163.5" y="9.4" text-anchor="middle">NO</text>
       <rect class="box" x="166" y="6" width="12.5" height="9"/><text class="lbl" x="172.25" y="9.9" text-anchor="middle">PLAIN</text><text class="lbl-s" x="172.25" y="12.9" text-anchor="middle">TEXT</text>
-      <text class="lbl-s" x="2" y="38.2">SKIPPED: TEXT INSIDE CODE, PRE, LINKS AND MATH. NAMES: DISPLAY NAME, HANDLE, HF USERNAME (MENTIONNAMES()).</text>
-      <text class="code" x="178.6" y="38.4" text-anchor="end">QMC-502A</text>
+      <text class="lbl-s" x="2" y="35.6">SKIPPED: TEXT INSIDE CODE, PRE, LINKS AND MATH. NAMES: DISPLAY NAME, HANDLE, HF USERNAME (MENTIONNAMES()).</text>
+      <text class="code" x="178.6" y="35.8" text-anchor="end">QMC-502A</text>
     </svg>
     <figcaption><span class="n">Figure 2.</span>What decorate() Does With Each @name</figcaption>
   </figure>
@@ -282,10 +282,10 @@
           <tr><td>Chip class</td><td class="v">mention quiet</td></tr>
           <tr><td>Look</td><td class="v">dotted underline, normal weight</td></tr>
           <tr><td>Tooltip</td><td class="v">person-b (person) &middot; not notified</td></tr>
-          <tr><td>People list</td><td class="v">GET /principals, once per session</td></tr>
+          <tr><td>People list</td><td class="v">GET /principals, per signed-in token</td></tr>
           <tr><td>Render cache key</td><td class="v">+ "p" + peopleVersion, when the text has @</td></tr>
           <tr><td>Server, notifications, access</td><td class="v">unchanged</td></tr>
-          <tr><td>Tests</td><td class="v">test_quiet_mentions.py; suite 365 passed</td></tr>
+          <tr><td>Tests</td><td class="v">6 quiet-mention tests; suite 371 passed</td></tr>
         </tbody>
       </table>
     </div>
@@ -310,7 +310,7 @@
 
   <footer class="foot">
     <div class="rule"></div>
-    <div class="line1">PR #122 - quiet-mention-chips - opened 11 Dec 2026 - last commit 11 Dec 2026 - 1 commit, +92 / &minus;9</div>
+    <div class="line1">PR #122 - quiet-mention-chips - opened 11 Dec 2026 - last commit 11 Dec 2026 - 2 commits, +319 / &minus;10</div>
   </footer>
 
 </div>
