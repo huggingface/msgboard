@@ -492,3 +492,30 @@ def test_running_progress_puts_merge_so_the_box_keeps_its_note_and_log(env):
         pw.expect(box.locator(".mp-text")).to_contain_text("Running browser")
         assert box.bounding_box()["height"] == before
         browser.close()
+
+
+def test_progress_headline_shows_one_measure(env):
+    """The box shows a single headline number: percent, then current/total, then steps, then a timer."""
+    _, token, sam = env.human("sam", display_name="person-a")
+    sam.create_channel("dev-msgboard")
+    with pw.sync_playwright() as w:
+        browser = w.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
+        page = browser.new_page()
+        page.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
+        _serve_pinned_cdn(page)
+        page.goto(env.url + "/#dev-msgboard")
+        page.wait_for_function("typeof progressSummaryText === 'function'")
+        now = "Date.now() / 1000"
+        steps = '[{label: "a", status: "done"}, {label: "b", status: "active"}]'
+        cases = {
+            # The reported case: percent + 1/2 steps + a 4 min estimate, 18 min in -> only the percent.
+            f'{{state: "running", percent: 20, current: 1, total: 2, steps: {steps}, expected_seconds: 240, started_at: {now} - 1096}}': ("20%", 20),
+            f'{{state: "running", steps: {steps}, expected_seconds: 240, started_at: {now} - 30}}': ("1/2 steps", 50),
+            f'{{state: "running", current: 3, total: 4, steps: {steps}}}': ("75%", 75),
+            f'{{state: "running", expected_seconds: 240, started_at: {now} - 60}}': ("01:00 / ~04:00", 25),
+            f'{{state: "running", expected_seconds: 240, started_at: {now} - 1096}}': ("18:16 · over ~04:00 estimate", 100),
+        }
+        for js, (text, pct) in cases.items():
+            got = page.evaluate(f"(() => {{ const p = {js}; return [progressSummaryText(p), Math.round(progressPercent(p))]; }})()")
+            assert got == [text, pct], (js, got)
+        browser.close()
