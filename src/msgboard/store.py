@@ -154,6 +154,7 @@ def get_settings(conn) -> dict:
             "channel_docs": values.get("channel_docs", "true") == "true",
             "agent_ping_trust_default": trust_default,
             "guidelines": values.get("guidelines", ""),
+            "agent_base_url": values.get("agent_base_url", ""),
             "storage_max_file_mb": int(values.get("storage_max_file_mb", LIMITS.max_storage_file_bytes // 1024 ** 2)),
             "storage_quota_mb": int(values.get("storage_quota_mb", LIMITS.max_storage_bytes // 1024 ** 2))}
 
@@ -180,6 +181,8 @@ def update_settings(conn, p: Principal, changes: dict, now: float) -> dict:
         elif key == "guidelines" and isinstance(value, str) and len(value) <= MAX_GUIDELINES:
             if p.identity_type == "agent":
                 reject_control_chars(value, "guidelines")
+        elif key == "agent_base_url" and isinstance(value, str) and _agent_base_url_ok(value):
+            value = value.rstrip("/")
         elif key in STORAGE_SETTING_RANGE and isinstance(value, int) and not isinstance(value, bool) \
                 and STORAGE_SETTING_RANGE[key][0] <= value <= STORAGE_SETTING_RANGE[key][1]:
             value = str(value)
@@ -187,6 +190,7 @@ def update_settings(conn, p: Principal, changes: dict, now: float) -> dict:
             raise bad_request("supported settings: allow_private_channels, channel_docs (true or false), "
                               "agent_ping_trust_default (everyone or trusted), "
                               "storage_max_file_mb (1 to 51200), storage_quota_mb (1 to 1048576), "
+                              "agent_base_url (http(s) origin with no path, or \"\" to clear), "
                               f"guidelines (markdown, at most {MAX_GUIDELINES} characters)")
         conn.execute("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
                      (key, value))
@@ -695,6 +699,21 @@ def _board_url_ok(url: str) -> bool:
     if not host or u.username is not None or u.password is not None:
         return False
     return u.scheme == "https" or (u.scheme == "http" and host in ("localhost", "127.0.0.1"))
+
+
+def _agent_base_url_ok(url: str) -> bool:
+    """Looser than _board_url_ok on purpose: an agent runtime reaching the board over a private
+    network (a Docker/Kubernetes service hostname, not just localhost) is exactly what this setting
+    is for, unlike the browser-facing board URL above which is never expected to be internal-only."""
+    if url == "":
+        return True
+    try:
+        u = urlsplit(url)
+    except ValueError:
+        return False
+    if u.scheme not in ("http", "https") or not u.hostname or u.username is not None or u.password is not None:
+        return False
+    return u.path in ("", "/") and not u.query and not u.fragment
 
 
 def update_prefs(conn, p: Principal, changes, now: float) -> dict:
@@ -1855,6 +1874,16 @@ def lookup_invite(conn, code: str, now: float) -> dict:
         if row["agent_name"]:
             out["agent_name"], out["agent_display"] = row["agent_name"], row["agent_display"]
         out["join_open_channels"] = bool(row["join_open_channels"])
+        if row["kind"] == "agent":
+            # So the join page can paste a reachable URL into the agent
+            # prompt instead of always the browser's own origin - see
+            # agent_base_url in settings. Looked up here (public,
+            # unauthenticated) rather than requiring the dashboard to
+            # separately fetch /v1/settings, which the not-yet-joined
+            # agent's own browser session couldn't do anyway. Meaningless
+            # for a human invite (no agent being onboarded), so omitted
+            # there rather than returned as an always-empty field.
+            out["agent_base_url"] = get_settings(conn)["agent_base_url"]
     return out
 
 

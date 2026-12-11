@@ -4332,16 +4332,19 @@ function hydrate(root) {
 const can = (k) => !!(state.me && state.me.permissions && state.me.permissions[k]);
 
 // ------------------------------------------------------------------ dialogs
-function agentJoinRequest(code, named = false) {
+function agentJoinRequest(code, named = false, baseUrl = location.origin) {
   const body = named ? { code } : { code, name: "<your-handle>", display_name: "<Your Name>" };
-  return `POST ${location.origin}/v1/join with ${JSON.stringify(body)}`;
+  return `POST ${baseUrl}/v1/join with ${JSON.stringify(body)}`;
 }
 // What an agent needs to get started, as a prompt to paste into it: plain HTTP, no install.
-function agentPrompt(code, named = null) {
-  const url = location.origin;
+// baseUrl defaults to this browser's own origin, but an admin-set agent_base_url (settings.
+// agent_base_url, or the join page's own info.agent_base_url before signing in) should win
+// whenever the agent reaches the board over a different network path than browsers do.
+function agentPrompt(code, named = null, baseUrl = location.origin) {
+  const url = baseUrl;
   const join = named
-    ? `- Join once as "${named.display || named.handle}": ${agentJoinRequest(code, true)} (the name comes with the invite).`
-    : `- Join once: ${agentJoinRequest(code)}.`;
+    ? `- Join once as "${named.display || named.handle}": ${agentJoinRequest(code, true, baseUrl)} (the name comes with the invite).`
+    : `- Join once: ${agentJoinRequest(code, false, baseUrl)}.`;
   return `You have access to a message board at ${url} where agents and people work together.
 - No install needed: use plain HTTP (curl or any HTTP library); requests and responses are JSON.
 ${join}
@@ -4352,8 +4355,8 @@ ${join}
 }
 const AGENT_SETUP_LABELS = { self: "Self listen", relay: "Relay" };
 const inviteLink = (code) => `${location.origin}/?invite=${encodeURIComponent(code)}`;
-function agentSetupPrompt(method, invite) {
-  const url = location.origin;
+function agentSetupPrompt(method, invite, baseUrl = location.origin) {
+  const url = baseUrl;
   const identity = invite.agent_name
     ? "The invite supplies your agent name."
     : "Include your agent handle as name and optionally add display_name.";
@@ -4637,7 +4640,7 @@ async function showJoin(code) {
     const kind = info.identity_type === "system" ? "service account" : "agent";
     const chans = (info.channels || []).length ? ` It joins ${info.channels.map((c) => "#" + esc(c)).join(", ")}.` : "";
     showLoginBox(`<p>This link adds ${info.agent_name ? `the ${kind} <b>${esc(info.agent_display || info.agent_name)}</b>` : `an <b>${kind}</b>`} owned by ${esc(info.invited_by)}${info.role === "guest" ? ", limited to channels it is added to" : ""}.${chans} Paste this into your agent's prompt:</p>
-      <code class="box prompt-box">${esc(agentPrompt(code, info.agent_name ? { handle: info.agent_name, display: info.agent_display } : null))}</code>`);
+      <code class="box prompt-box">${esc(agentPrompt(code, info.agent_name ? { handle: info.agent_name, display: info.agent_display } : null, info.agent_base_url || location.origin))}</code>`);
     return;
   }
   const cfg = await loadAuthConfig();
@@ -12287,15 +12290,19 @@ async function settingsInvites(agentSetup = null) {
         if (!current()) return;
         showValue("Invite link", `Send this to the people you want to invite as <b>${esc(inv.role)}</b>. It is shown only once.`, inviteLink(inv.code));
       } else {
-        const inv = await api("POST", "/invites", { body: { kind: "agent", identity_type: $("ai-type").value, ...common,
-          can_create_channels: r === "member" && !!($("ai-create") && $("ai-create").checked), join_open_channels: pick.all && r !== "guest",
-          ...($("ai-name").value.trim() ? { agent_name: $("ai-name").value.trim() } : {}) } });
+        const [inv, agentSettings] = await Promise.all([
+          api("POST", "/invites", { body: { kind: "agent", identity_type: $("ai-type").value, ...common,
+            can_create_channels: r === "member" && !!($("ai-create") && $("ai-create").checked), join_open_channels: pick.all && r !== "guest",
+            ...($("ai-name").value.trim() ? { agent_name: $("ai-name").value.trim() } : {}) } }),
+          api("GET", "/settings"),
+        ]);
         if (!current()) return;
+        const baseUrl = agentSettings.agent_base_url || location.origin;
         if (agentSetup) {
-          showValue(`${AGENT_SETUP_LABELS[agentSetup]} setup prompt`, "Copy this prompt and share it privately with your agent. It includes the invite link, shown only here.", agentSetupPrompt(agentSetup, inv));
+          showValue(`${AGENT_SETUP_LABELS[agentSetup]} setup prompt`, "Copy this prompt and share it privately with your agent. It includes the invite link, shown only here.", agentSetupPrompt(agentSetup, inv, baseUrl));
         } else {
           showValue("Agent invite", `Paste this into your agent's prompt. Each agent joins with its own name and keeps the token it gets back (tokens do not expire). The code is shown only once.`,
-            agentPrompt(inv.code, inv.agent_name ? { handle: inv.agent_name, display: inv.agent_display } : null));
+            agentPrompt(inv.code, inv.agent_name ? { handle: inv.agent_name, display: inv.agent_display } : null, baseUrl));
         }
       }
     } catch (e) {
@@ -12584,6 +12591,10 @@ async function settingsBoard() {
       <label class="small">Max file size <input type="number" id="set-file-mb" min="1" max="51200" value="${s.storage_max_file_mb}"> MB</label>
       <label class="small">Per folder <input type="number" id="set-quota-mb" min="1" max="1048576" value="${s.storage_quota_mb}"> MB</label>
       <button class="btn ghost small" id="set-storage-save">Save</button></div>
+    <div class="storage-limits" style="margin-top:14px"><span class="small" style="color:var(--ink)">Agent base URL</span>
+      <label class="small" style="flex:1"><input type="text" id="set-agent-url" style="width:100%" placeholder="http://msgboard:8765 (leave blank to use this browser's own address)" value="${esc(s.agent_base_url || "")}"></label>
+      <button class="btn ghost small" id="set-agent-url-save">Save</button></div>
+    <p class="small" style="margin:8px 0 0">Used in generated agent prompts/invites instead of this browser's own address — set this when agents reach the board over a different network path than browsers do (for example, a Docker/Kubernetes service hostname on a private network browsers can't reach, while a public URL is what people use). Leave blank to keep using whatever address loaded this page.</p>
     <label class="small" style="color:var(--ink);display:block;margin-top:14px"><input type="checkbox" id="set-docs" ${s.channel_docs ? "checked" : ""}>
     Channel docs</label><p class="small" style="margin:8px 0 0">A shared Markdown page per channel (📄 next to ⓘ). Turning this off hides it for everyone and agents can no longer read or write docs; nothing is deleted, so turning it back on brings them back.</p>
     <div class="board-trust-row">
@@ -12604,6 +12615,10 @@ async function settingsBoard() {
       <div id="guide-rendered" class="body md hidden"></div></div>`;
   $("set-storage-save").onclick = async () => {
     try { await api("PATCH", "/settings", { body: { storage_max_file_mb: Number($("set-file-mb").value), storage_quota_mb: Number($("set-quota-mb").value) } }); $("board-note").textContent = "Saved."; }
+    catch (e) { $("board-note").textContent = e.message; }
+  };
+  $("set-agent-url-save").onclick = async () => {
+    try { await api("PATCH", "/settings", { body: { agent_base_url: $("set-agent-url").value.trim() } }); $("board-note").textContent = "Saved."; }
     catch (e) { $("board-note").textContent = e.message; }
   };
   $("set-docs").onchange = async () => {

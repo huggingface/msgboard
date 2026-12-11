@@ -902,15 +902,23 @@ def create_app(board: Board, dashboard: bool = True) -> FastAPI:
         host = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
         return f"{proto}://{host}{request.scope.get('root_path', '')}"
 
+    def _agent_origin(request: Request, settings: dict) -> str:
+        # An admin-set agent_base_url wins over the requesting browser's own
+        # origin - for a board where agents reach it over a different network
+        # path than browsers do (a Docker/Kubernetes service hostname, say),
+        # the request's Host header is the wrong address to hand an agent.
+        return settings.get("agent_base_url") or _origin(request)
+
     @app.get("/agents", include_in_schema=False)
     async def agents_guide(request: Request):
-        return PlainTextResponse(guide.render(_origin(request), public=True), media_type="text/markdown; charset=utf-8")
+        settings = await db.read(store.get_settings)
+        return PlainTextResponse(guide.render(_agent_origin(request, settings), public=True), media_type="text/markdown; charset=utf-8")
 
     @app.get("/v1/guide")
     async def get_guide(request: Request):
         await authn(request)
         settings = await db.read(store.get_settings)
-        return PlainTextResponse(guide.render(_origin(request), settings["guidelines"], docs=settings["channel_docs"]),
+        return PlainTextResponse(guide.render(_agent_origin(request, settings), settings["guidelines"], docs=settings["channel_docs"]),
                                  media_type="text/markdown; charset=utf-8")
 
     @app.get("/v1/channels/{channel_id}/members")
