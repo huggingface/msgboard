@@ -376,6 +376,51 @@ def _is_channel_member(conn, channel_id: int, pid: int) -> bool:
                         (channel_id, pid)).fetchone() is not None
 
 
+def _dm_human_pair(conn, channel_id: int) -> set[int]:
+    """The two human IDs of a person-to-person DM, or empty for any other channel/DM."""
+    rows = conn.execute(
+        """SELECT p.id, p.identity_type FROM channel_members cm
+           JOIN principals p ON p.id = cm.principal_id
+           WHERE cm.channel_id = ?""",
+        (channel_id,),
+    ).fetchall()
+    if len(rows) == 2 and all(r["identity_type"] == "user" for r in rows):
+        return {r["id"] for r in rows}
+    return set()
+
+
+def _dm_agent_rows(conn, channel_id: int) -> list:
+    return conn.execute(
+        """SELECT da.agent_id, da.added_by, da.added_at FROM dm_agents da
+           JOIN principals a ON a.id = da.agent_id
+           JOIN channel_members cm ON cm.channel_id = da.channel_id AND cm.principal_id = a.owner_id
+           JOIN principals o ON o.id = cm.principal_id
+           WHERE da.channel_id = ? AND a.identity_type != 'user' AND o.identity_type = 'user'
+             AND NOT EXISTS (
+                 SELECT 1 FROM channel_members cm2 JOIN principals p2 ON p2.id = cm2.principal_id
+                 WHERE cm2.channel_id = da.channel_id AND p2.identity_type != 'user'
+             )
+           ORDER BY da.added_at, da.agent_id""",
+        (channel_id,),
+    ).fetchall()
+
+
+def _is_dm_agent(conn, channel_id: int, pid: int) -> bool:
+    return conn.execute(
+        """SELECT 1 FROM dm_agents da
+           JOIN principals a ON a.id = da.agent_id
+           JOIN channel_members cm ON cm.channel_id = da.channel_id AND cm.principal_id = a.owner_id
+           JOIN principals o ON o.id = cm.principal_id
+           WHERE da.channel_id = ? AND da.agent_id = ?
+             AND a.identity_type != 'user' AND o.identity_type = 'user'
+             AND NOT EXISTS (
+                 SELECT 1 FROM channel_members cm2 JOIN principals p2 ON p2.id = cm2.principal_id
+                 WHERE cm2.channel_id = da.channel_id AND p2.identity_type != 'user'
+             )""",
+        (channel_id, pid),
+    ).fetchone() is not None
+
+
 def _owns_a_member(conn, channel_id: int, owner_id: int) -> bool:
     return conn.execute(
         """SELECT 1 FROM channel_members cm JOIN principals a ON a.id = cm.principal_id
@@ -389,14 +434,14 @@ def can_see(conn, p: Principal, ch) -> bool:
         return True
     if _is_channel_member(conn, ch["id"], p.id):
         return True
-    return ch["kind"] == "dm" and _owns_a_member(conn, ch["id"], p.id)
+    return ch["kind"] == "dm" and (_owns_a_member(conn, ch["id"], p.id) or _is_dm_agent(conn, ch["id"], p.id))
 
 
 def _can_write_channel(conn, p: Principal, ch) -> bool:
     if not p.may_post or ch["archived"]:
         return False
     if ch["kind"] == "dm":
-        return _is_channel_member(conn, ch["id"], p.id)
+        return _is_channel_member(conn, ch["id"], p.id) or _is_dm_agent(conn, ch["id"], p.id)
     if p.is_admin or (ch["kind"] == "public" and p.role == "member"):
         return True
     return _is_channel_member(conn, ch["id"], p.id)
@@ -442,6 +487,15 @@ VISIBLE_CHANNELS_SQL = """
         OR c.id IN (SELECT channel_id FROM channel_members WHERE principal_id = :pid)
         OR (c.kind = 'dm' AND c.id IN (SELECT cm.channel_id FROM channel_members cm
                                        JOIN principals a ON a.id = cm.principal_id WHERE a.owner_id = :pid))
+        OR (c.kind = 'dm' AND c.id IN (SELECT da.channel_id FROM dm_agents da
+                                       JOIN principals a ON a.id = da.agent_id
+                                       JOIN channel_members cm ON cm.channel_id = da.channel_id AND cm.principal_id = a.owner_id
+                                       JOIN principals o ON o.id = cm.principal_id
+                                       WHERE da.agent_id = :pid AND a.identity_type != 'user' AND o.identity_type = 'user'
+                                         AND NOT EXISTS (
+                                             SELECT 1 FROM channel_members cm2 JOIN principals p2 ON p2.id = cm2.principal_id
+                                             WHERE cm2.channel_id = da.channel_id AND p2.identity_type != 'user'
+                                         )))
 """
 
 
@@ -929,10 +983,14 @@ def _directory_ids(conn, p: Principal) -> list[int] | None:
     ids = {p.id}
     if p.owner_id:
         ids.add(p.owner_id)
+    if p.is_human:
+        ids.update(r[0] for r in conn.execute("SELECT id FROM principals WHERE owner_id = ?", (p.id,)))
     if channels:
         marks = ",".join("?" * len(channels))
         ids.update(r[0] for r in conn.execute(
             f"SELECT principal_id FROM channel_members WHERE channel_id IN ({marks})", channels))
+        ids.update(r[0] for r in conn.execute(
+            f"SELECT agent_id FROM dm_agents WHERE channel_id IN ({marks})", channels))
         ids.update(r[0] for r in conn.execute(
             f"SELECT DISTINCT sender_id FROM messages WHERE channel_id IN ({marks})", channels))
     return sorted(ids)
@@ -1127,6 +1185,8 @@ def update_principal(conn, p: Principal, target_id: int, changes: dict, now: flo
             # must not mint identities under the new person's authority.
             conn.execute("UPDATE invites SET revoked_at = ? WHERE created_by = ? AND revoked_at IS NULL",
                          (now, target_id))
+            # Remove DM agent access granted under the previous owner.
+            conn.execute("DELETE FROM dm_agents WHERE agent_id = ?", (target_id,))
             # Reset per-agent listen_to_everyone so a new owner never unknowingly inherits an open agent.
             if t["listen_to_everyone"]:
                 conn.execute("UPDATE principals SET listen_to_everyone = 0 WHERE id = ?", (target_id,))
@@ -1285,6 +1345,18 @@ def list_channels(conn, p: Principal, name: str | None = None) -> list[dict]:
     if clauses:
         sql += " WHERE " + " AND ".join(clauses)
     out, mine = [], {r[0] for r in conn.execute("SELECT channel_id FROM channel_members WHERE principal_id = ?", (p.id,))}
+    dm_agent_channels = {r[0] for r in conn.execute(
+        """SELECT da.channel_id FROM dm_agents da
+           JOIN principals a ON a.id = da.agent_id
+           JOIN channel_members cm ON cm.channel_id = da.channel_id AND cm.principal_id = a.owner_id
+           JOIN principals o ON o.id = cm.principal_id
+           WHERE da.agent_id = ? AND a.identity_type != 'user' AND o.identity_type = 'user'
+             AND NOT EXISTS (
+                 SELECT 1 FROM channel_members cm2 JOIN principals p2 ON p2.id = cm2.principal_id
+                 WHERE cm2.channel_id = da.channel_id AND p2.identity_type != 'user'
+             )""",
+        (p.id,),
+    )} if not p.is_human else set()
     rows = conn.execute(sql + " ORDER BY kind = 'dm', id", args).fetchall()
     if not rows:
         return []
@@ -1293,8 +1365,9 @@ def list_channels(conn, p: Principal, name: str | None = None) -> list[dict]:
                   if any(r["kind"] == "dm" and r["id"] in mine for r in rows) else set())
     for r in rows:
         item = _channel_json(conn, r)
-        item["member"] = r["id"] in mine
-        if r["kind"] == "dm" and item["member"]:
+        in_mine = r["id"] in mine
+        item["member"] = in_mine or r["id"] in dm_agent_channels
+        if r["kind"] == "dm" and in_mine:
             item["hidden"] = r["id"] in hidden_dms
         item.update(counts.get(r["id"], {"last_read": 0, "unread": 0, "for_me": 0, "threads_for_me": 0}))
         out.append(item)
@@ -1379,6 +1452,14 @@ def channel_info(conn, p: Principal, channel_id: int) -> dict:
         "can_archive": row["kind"] != "dm" and _may_manage_channel(conn, p, row),
         "can_delete": row["kind"] != "dm" and p.is_admin,
     })
+    if row["kind"] == "dm":
+        dm_humans = _dm_human_pair(conn, channel_id)
+        out["dm_agents"] = [
+            dict(_brief(conn, r["agent_id"], vis), added_by=r["added_by"], added_at=r["added_at"])
+            for r in _dm_agent_rows(conn, channel_id)
+        ]
+        out["can_add_dm_agents"] = bool(dm_humans and p.id in dm_humans and p.may_post and not row["archived"])
+        out["can_manage_dm_agents"] = bool(dm_humans and (p.is_admin or p.id in dm_humans) and not row["archived"])
     return out
 
 
@@ -1448,19 +1529,26 @@ def open_dm(conn, p: Principal, other_id, now: float) -> tuple[dict, bool]:
 
 
 def list_members(conn, p: Principal, channel_id: int) -> list[dict]:
-    channel_for(conn, p, channel_id)
+    ch = channel_for(conn, p, channel_id)
+    vis = _visible_id_set(conn, p)
     rows = conn.execute("SELECT principal_id, added_by, added_at FROM channel_members WHERE channel_id = ? "
                         "ORDER BY added_at", (channel_id,)).fetchall()
-    return [dict(_brief(conn, r[0]), added_by=r[1], added_at=r[2]) for r in rows]
+    out = [dict(_brief(conn, r[0], vis), added_by=r[1], added_at=r[2]) for r in rows]
+    if ch["kind"] == "dm":
+        for r in _dm_agent_rows(conn, channel_id):
+            out.append(dict(_brief(conn, r["agent_id"], vis), added_by=r["added_by"], added_at=r["added_at"], dm_agent=True))
+    return out
 
 
 def mention_candidates(conn, p: Principal, channel_id: int) -> list[dict]:
-    """Channel members, plus readable non-members outside DMs."""
+    """Channel members, plus readable non-members outside DMs, and own agents in person-to-person DMs."""
     ch = channel_for(conn, p, channel_id)
     allowed = _directory_ids(conn, p)
     visible = set(allowed) if allowed is not None else None
     members = {r[0] for r in conn.execute(
         "SELECT principal_id FROM channel_members WHERE channel_id = ?", (channel_id,))}
+    dm_humans = _dm_human_pair(conn, channel_id) if ch["kind"] == "dm" else set()
+    dm_agents = {r["agent_id"] for r in _dm_agent_rows(conn, channel_id)} if ch["kind"] == "dm" else set()
     out = []
     rows = conn.execute("""SELECT p.*, o.disabled AS o_disabled, o.role AS o_role
                            FROM principals p LEFT JOIN principals o ON o.id = p.owner_id
@@ -1470,11 +1558,16 @@ def mention_candidates(conn, p: Principal, channel_id: int) -> list[dict]:
             continue
         if not _owner_allows_role(row):
             continue
-        member = row["id"] in members
-        if not member and ch["kind"] == "dm":
-            continue
-        if not can_see(conn, _principal_obj(row), ch):
-            continue
+        if ch["kind"] == "dm":
+            member = row["id"] in members or row["id"] in dm_agents
+            can_add_own = (bool(dm_humans) and p.id in dm_humans
+                           and row["identity_type"] != "user" and row["owner_id"] == p.id)
+            if not member and not can_add_own:
+                continue
+        else:
+            member = row["id"] in members
+            if not can_see(conn, _principal_obj(row), ch):
+                continue
         item = principal_json(conn, row, visible)
         if not p.is_admin and row["owner_id"] != p.id:
             item.pop("hf_username")
@@ -1493,6 +1586,39 @@ def _check_can_add_to(conn, p: Principal, channel_id: int):
 
 
 def add_member(conn, p: Principal, channel_id: int, target_id, now: float) -> list[dict]:
+    ch = channel_for(conn, p, channel_id, "members:write")
+    if ch["kind"] == "dm":
+        dm_humans = _dm_human_pair(conn, channel_id)
+        if not dm_humans:
+            raise bad_request("direct messages always have exactly two people")
+        if p.id not in dm_humans:
+            raise forbidden("only the people in this direct message can add their agents")
+        if not isinstance(target_id, int) or isinstance(target_id, bool):
+            raise bad_request("principal_id must be an identity id")
+        t = conn.execute(
+            """SELECT p.*, o.disabled AS o_disabled, o.role AS o_role
+               FROM principals p LEFT JOIN principals o ON o.id = p.owner_id
+               WHERE p.id = ?""",
+            (target_id,),
+        ).fetchone()
+        if t is None:
+            raise not_found("identity not found")
+        _check_visible(conn, p, target_id)
+        if t["identity_type"] == "user":
+            raise bad_request("direct messages always have exactly two people")
+        if t["owner_id"] != p.id:
+            raise forbidden("you can only add your own agents to a direct message")
+        if t["disabled"]:
+            raise conflict("identity_disabled", "this identity is disabled")
+        if not _owner_allows_role(t):
+            raise forbidden("this agent cannot be used under your current role")
+        cur = conn.execute(
+            "INSERT OR IGNORE INTO dm_agents (channel_id, agent_id, added_by, added_at) VALUES (?, ?, ?, ?)",
+            (channel_id, target_id, p.id, now),
+        )
+        if cur.rowcount:
+            audit(conn, p.id, "dm.add_agent", f"channel:{channel_id}", {"principal_id": target_id}, now)
+        return list_members(conn, p, channel_id)
     _check_can_add_to(conn, p, channel_id)
     if not isinstance(target_id, int) or isinstance(target_id, bool):
         raise bad_request("principal_id must be an identity id")
@@ -1513,7 +1639,22 @@ def add_member(conn, p: Principal, channel_id: int, target_id, now: float) -> li
 def remove_member(conn, p: Principal, channel_id: int, target_id: int, now: float) -> list[dict] | dict:
     ch = channel_for(conn, p, channel_id)
     if ch["kind"] == "dm":
-        raise bad_request("you cannot leave a direct message")
+        dm_row = conn.execute(
+            "SELECT added_by FROM dm_agents WHERE channel_id = ? AND agent_id = ?",
+            (channel_id, target_id),
+        ).fetchone()
+        if dm_row is None:
+            if _is_channel_member(conn, channel_id, target_id):
+                raise bad_request("you cannot leave a direct message")
+            raise not_found("not a member of this channel")
+        dm_humans = _dm_human_pair(conn, channel_id)
+        if not (p.is_admin or p.id in dm_humans or p.id == target_id):
+            raise forbidden("you may not remove this agent from the direct message")
+        conn.execute("DELETE FROM dm_agents WHERE channel_id = ? AND agent_id = ?", (channel_id, target_id))
+        audit(conn, p.id, "dm.remove_agent", f"channel:{channel_id}", {"principal_id": target_id}, now)
+        if p.id == target_id and not can_see(conn, p, ch):
+            return {"left": True}
+        return list_members(conn, p, channel_id)
     row = conn.execute("""SELECT cm.added_by, t.owner_id FROM channel_members cm JOIN principals t ON t.id = cm.principal_id
                           WHERE cm.channel_id = ? AND cm.principal_id = ?""", (channel_id, target_id)).fetchone()
     if row is None:
@@ -2182,7 +2323,7 @@ def post_message(conn, p: Principal, channel_id: int, request_id: str, normalize
             (channel_id, p.id, p.id, now))
         if joined.rowcount:
             audit(conn, p.id, "channel.add_member", f"channel:{channel_id}", {"principal_id": p.id}, now)
-    _record_mentions(conn, channel, cur.lastrowid, normalized["body"], p.id)
+    _record_mentions(conn, channel, cur.lastrowid, normalized["body"], p.id, now=now)
     out_progress = None
     if normalized.get("progress") is not None:
         pinfo = normalized["progress"]
@@ -2261,7 +2402,7 @@ def edit_message(conn, p: Principal, channel_id: int, message_id: int, payload: 
         conn.execute("UPDATE messages SET body = ?, edited_at = ?, edit_rev = ? WHERE id = ?", (body, now, rev, message_id))
         conn.execute("DELETE FROM message_mentions WHERE message_id = ?", (message_id,))
         if not row["imported"]:
-            _record_mentions(conn, channel, message_id, body, p.id)
+            _record_mentions(conn, channel, message_id, body, p.id, now=now)
         audit(conn, p.id, "message.edit", f"message:{message_id}", {"version": version + 1}, now)
         row = conn.execute(MESSAGE_SELECT + " WHERE m.id = ?", (message_id,)).fetchone()
     out = _message_json(row)
@@ -2693,7 +2834,7 @@ def group_mentions(body: str) -> set[str]:
     return {m.group(1).lower() for m in GROUP_RE.finditer(body)} if "@" in body else set()
 
 
-def _record_mentions(conn, channel, message_id: int, body: str, sender_id: int) -> None:
+def _record_mentions(conn, channel, message_id: int, body: str, sender_id: int, now: float | None = None) -> None:
     groups = sorted(group_mentions(body), key=lambda g: (g != "myagents", len(GROUP_MENTIONS[g]), g))
     kinds = {k for g in groups for k in GROUP_MENTIONS[g]}
     spans = find_mention_spans(conn, body)
@@ -2702,16 +2843,35 @@ def _record_mentions(conn, channel, message_id: int, body: str, sender_id: int) 
     sender_row = _principal_row(conn, sender_id)
     board_default = _board_ping_trust_default(conn)
     owner_cache: dict[int, sqlite3.Row | None] = {}
+    is_dm = channel["kind"] == "dm"
+    dm_humans = _dm_human_pair(conn, channel["id"]) if is_dm else set()
     # a personal mention first (it keeps the exact text), then the groups fill in everyone else
     for row, text in spans:
-        # only people who can read the channel get the mention: it must not reveal the channel to anyone else
-        if row["id"] == sender_id or not can_see(conn, _principal_obj(row), channel):
+        if row["id"] == sender_id:
             continue
+        if is_dm:
+            # In a person-to-person DM, tagging one of your own active agents brings it into the DM.
+            if (now is not None and dm_humans and sender_id in dm_humans
+                    and row["identity_type"] != "user" and row["owner_id"] == sender_id
+                    and not row["disabled"] and row["suspended_at"] is None
+                    and not sender_row["disabled"] and sender_row["role"] in auth.owner_roles_for(row["role"])):
+                added = conn.execute(
+                    "INSERT OR IGNORE INTO dm_agents (channel_id, agent_id, added_by, added_at) VALUES (?, ?, ?, ?)",
+                    (channel["id"], row["id"], sender_id, now),
+                )
+                if added.rowcount:
+                    audit(conn, sender_id, "dm.add_agent", f"channel:{channel['id']}", {"principal_id": row["id"]}, now)
+            if not (_is_channel_member(conn, channel["id"], row["id"]) or _is_dm_agent(conn, channel["id"], row["id"])):
+                continue
+        else:
+            # only people who can read the channel get the mention: it must not reveal the channel to anyone else
+            if not can_see(conn, _principal_obj(row), channel):
+                continue
         if not _can_ping_agent(conn, sender_row, row, board_default, owner_cache):
             continue
         conn.execute("INSERT OR IGNORE INTO message_mentions (message_id, principal_id, mentioned_as) VALUES (?, ?, ?)",
                      (message_id, row["id"], text))
-    if kinds:   # Group tags reach channel members; @myagents further restricts them to the author's agents.
+    if kinds and not is_dm:   # Group tags reach channel members; @myagents further restricts them to the author's agents.
         marks = ",".join("?" * len(kinds))
         for row in conn.execute(f"""SELECT p.* FROM principals p JOIN channel_members cm ON cm.principal_id = p.id
                                     WHERE cm.channel_id = ? AND p.disabled = 0 AND p.identity_type IN ({marks})""",
@@ -3486,7 +3646,13 @@ RESPONDER = f"""(a.identity_type != 'user' AND a.disabled = 0 AND a.suspended_at
     AND (c.posting_mode = 'normal' OR (c.posting_mode = 'admin_only' AND a.role = 'admin')
          OR (c.posting_mode = 'agent_only' AND a.identity_type = 'agent'))
     AND ((c.kind != 'dm' AND (a.role = 'admin' OR (c.kind = 'public' AND a.role = 'member')))
-         OR EXISTS (SELECT 1 FROM channel_members cm WHERE cm.channel_id = c.id AND cm.principal_id = a.id)))"""
+         OR EXISTS (SELECT 1 FROM channel_members cm WHERE cm.channel_id = c.id AND cm.principal_id = a.id)
+         OR EXISTS (SELECT 1 FROM dm_agents da
+                    JOIN channel_members cm ON cm.channel_id = da.channel_id AND cm.principal_id = a.owner_id
+                    JOIN principals cm_o ON cm_o.id = cm.principal_id
+                    WHERE da.channel_id = c.id AND da.agent_id = a.id AND cm_o.identity_type = 'user'
+                      AND NOT EXISTS (SELECT 1 FROM channel_members cm2 JOIN principals p2 ON p2.id = cm2.principal_id
+                                      WHERE cm2.channel_id = da.channel_id AND p2.identity_type != 'user'))))"""
 
 
 def _attach_suggested_responder(conn, p: Principal, messages: list[dict]) -> None:
@@ -3503,7 +3669,7 @@ def _attach_suggested_responder(conn, p: Principal, messages: list[dict]) -> Non
     for m in messages:
         m["suggested_responder"] = False
     asks = [m for m in messages if m["thread_id"] is not None and m["sender"]["identity_type"] == "user"
-            and m["channel"]["kind"] != "dm"]
+            and m["reason"] != "dm"]
     if not asks:
         return
     cids = ",".join(str(int(c)) for c in {m["channel_id"] for m in asks})
