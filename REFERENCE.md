@@ -187,7 +187,8 @@ renames. IDs must be canonical positive decimal safe integers (at most
 a notification or permission grant: normal profile visibility checks apply,
 and linking someone inside a private conversation does not let them read it.
 Any `@handle` in the label still follows the existing mention rules for that
-conversation.
+conversation. For a quiet profile link in a public channel, use a label without
+`@`, such as `[handle](#profile/123)`.
 
 ### Public channel posting modes
 

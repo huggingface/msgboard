@@ -3748,7 +3748,7 @@ const store = {
 const state = {
   token: store.get("token"), me: null, channels: [], current: null, view: "chat",
   roots: [], byId: new Map(), cursor: 0, oldest: null, hasOlder: false, poll: null,
-  panel: null, thread: [], people: null, readSent: {},
+  panel: null, profileReturnHash: null, thread: [], people: null, readSent: {},
   chanIndex: new Map(), chanKey: "", editCursor: 0, editing: null,
   agentsFilter: { owner: "all", query: "" },
 };
@@ -9986,6 +9986,9 @@ function openPanel(kind, title, sub) {
   paintSubscriptionButtons();
 }
 function closePanel() {
+  if (state.profileReturnHash !== null && internalHash(location.href)?.startsWith("profile/"))
+    history.replaceState(null, "", location.pathname + state.profileReturnHash);
+  state.profileReturnHash = null;
   clearTimeout(summaryTimer);
   $("ch-doc").classList.remove("on"); $("ch-pins").classList.remove("on");
   state.panel = null; state.thread = [];
@@ -10737,7 +10740,7 @@ function internalHash(href) {
   if (h.startsWith("profile/")) return parseSafeMsgId(h.slice(8)) !== null ? h : null;
   return h === "threads/" || h === "browse/" || /^(file|tasks)\/[\w-]+$/.test(h) || /^(settings|activity|search|analytics|tasks)$/.test(h) || state.chanIndex.has(h.toLowerCase()) ? h : null;
 }
-async function routeHash(h) {
+async function routeHash(h, previousHash = location.hash) {
   try { h = decodeURIComponent((h || "").replace(/^#/, "")); } catch { return false; }
   h = h.replace(/^queue(?=\/|$)/, "tasks"); // keep existing test-board bookmarks working
   if (tasksState.open && h !== "tasks" && !h.startsWith("tasks/")) tasksCloseItem(false);
@@ -10745,6 +10748,9 @@ async function routeHash(h) {
   if (h.startsWith("profile/")) {
     const id = parseSafeMsgId(h.slice(8));   // principal IDs share the positive safe-integer constraint
     if (id === null) { showUnfurlNotice("Profile unavailable"); return true; }
+    // Keep the background route across profile-to-profile links and native hash navigation.
+    if (!internalHash(previousHash)?.startsWith("profile/")) state.profileReturnHash = previousHash;
+    else if (state.profileReturnHash === null) state.profileReturnHash = "";
     history.replaceState(null, "", location.pathname + "#profile/" + id);
     await openProfile(id);   // the existing profile endpoint enforces the viewer's visibility
     return true;
@@ -10783,7 +10789,7 @@ async function routeHash(h) {
   if (c) { closePanel(); openChannel(c.id); return true; }
   return false;
 }
-window.addEventListener("hashchange", () => routeHash(location.hash));
+window.addEventListener("hashchange", (e) => routeHash(location.hash, e.oldURL ? new URL(e.oldURL).hash : ""));
 document.addEventListener("click", (e) => {
   const a = e.target.closest && e.target.closest("a[data-internal]");
   if (!a || e.metaKey || e.ctrlKey || e.shiftKey) return;   // modifier-click still opens a new tab

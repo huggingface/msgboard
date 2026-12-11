@@ -105,6 +105,7 @@ def test_profile_links_in_private_messages_and_direct_loads(env, tmp_path):
     """A profile link grants neither a mention nor access to its containing DM."""
     import json
     import os
+    from urllib.parse import quote
 
     pw = pytest.importorskip("playwright.sync_api")
     from tests.test_message_unfurl import _serve_pinned_cdn
@@ -113,6 +114,7 @@ def test_profile_links_in_private_messages_and_direct_loads(env, tmp_path):
     person, _, newcomer = env.human("Titi", display_name="Toto")
     service, _, sender = env.agent("announcer", identity_type="system")
     dm = reader.open_dm(service["id"])
+    dm_url = env.url + "/#" + quote(dm["name"], safe="")
     hidden = newcomer.open_dm(env.op.me()["id"])
     newcomer.post(hidden["id"], "PRIVATE_PROFILE_HISTORY")
     general = env.op.create_channel("general")
@@ -129,6 +131,8 @@ def test_profile_links_in_private_messages_and_direct_loads(env, tmp_path):
     assert alert["id"] not in [m["id"] for m in newcomer.activity()]
     normal = reader.post(general["id"], f"[@Titi](#profile/{person['id']})")
     assert [m["id"] for m in normal["mentions"]] == [person["id"]]
+    quiet = reader.post(general["id"], f"[Titi](#profile/{person['id']})")
+    assert quiet["mentions"] == []
     with pytest.raises(BoardError) as exc:
         newcomer.read(dm["id"])
     assert exc.value.status == 404
@@ -172,11 +176,59 @@ def test_profile_links_in_private_messages_and_direct_loads(env, tmp_path):
             if markdown:
                 page.screenshot(path=str(tmp_path / "private-profile-link.png"))
             page.locator("#panel-close").click()
+            pw.expect(page).to_have_url(dm_url)
+            profile_requests.clear()
+            page.reload()
+            pw.expect(msg).to_be_visible()
+            pw.expect(page.locator("#panel")).to_be_hidden()
+            assert profile_requests == []
             msg.get_by_role("link", name="absolute").click()
             pw.expect(page.locator("#name-row h3")).to_have_text("Renamed person")
             page.reload()  # the stable URL also opens the profile on an initial document load
             pw.expect(page.locator("#name-row h3")).to_have_text("Renamed person")
+            page.keyboard.press("Escape")
+            pw.expect(page).to_have_url(dm_url)
+            profile_requests.clear()
+            page.reload()
+            pw.expect(msg).to_be_visible()
+            pw.expect(page.locator("#panel")).to_be_hidden()
+            assert profile_requests == []
+            if markdown:
+                page.screenshot(path=str(tmp_path / "closed-profile-after-reload.png"))
+            # Ordinary avatar profiles keep the channel route and their existing close behavior.
+            msg.locator(f'[data-profile="{service["id"]}"]').first.click()
+            pw.expect(page.locator("#name-row h3")).to_have_text("announcer")
+            pw.expect(page).to_have_url(dm_url)
             page.locator("#panel-close").click()
+            pw.expect(page).to_have_url(dm_url)
+            pw.expect(page.locator("#panel")).to_be_hidden()
+            # Moving from a linked profile to an ordinary avatar profile retains the same return route.
+            link.click()
+            pw.expect(page.locator("#name-row h3")).to_have_text("Renamed person")
+            msg.locator(f'[data-profile="{service["id"]}"]').first.click()
+            pw.expect(page.locator("#name-row h3")).to_have_text("announcer")
+            page.locator("#panel-close").click()
+            pw.expect(page).to_have_url(dm_url)
+            # A newer channel choice wins over the saved return route.
+            link.click()
+            pw.expect(page.locator("#name-row h3")).to_have_text("Renamed person")
+            page.locator(f'[data-side-key="channel-{general["id"]}"]').click()
+            pw.expect(page).to_have_url(env.url + "/#general")
+            page.locator("#panel-close").click()
+            pw.expect(page).to_have_url(env.url + "/#general")
+            page.reload()
+            pw.expect(page.locator("#ch-title")).to_contain_text("general")
+            pw.expect(page.locator("#panel")).to_be_hidden()
+            # A native hash navigation must return to its actual background view, not a stale channel.
+            page.goto(env.url + "/#threads/")
+            pw.expect(page.locator("#ch-title")).to_have_text("Threads")
+            page.evaluate("h => { location.hash = h; }", f"#profile/{person['id']}")
+            pw.expect(page.locator("#name-row h3")).to_have_text("Renamed person")
+            page.locator("#panel-close").click()
+            pw.expect(page).to_have_url(env.url + "/#threads/")
+            page.reload()
+            pw.expect(page.locator("#ch-title")).to_have_text("Threads")
+            pw.expect(page.locator("#panel")).to_be_hidden()
             # Malformed and unsafe IDs never reach the profile API.
             profile_requests.clear()
             for value in bad_ids:
