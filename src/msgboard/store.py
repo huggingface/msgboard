@@ -1919,6 +1919,19 @@ def _trim_and_encode_progress(fields: dict) -> str:
     return encoded
 
 
+def _check_one_measure(fields: dict) -> None:
+    """Progress tracks one measure (steps, percent or current/total); a time estimate may come alongside."""
+    measures = [name for name, present in (
+        ("steps", bool(fields.get("steps"))),
+        ("percent", "percent" in fields),
+        ("current/total", "current" in fields or "total" in fields),
+    ) if present]
+    if len(measures) > 1:
+        raise bad_request(
+            f"progress tracks one measure, got {' and '.join(measures)}: send only one of steps, percent or "
+            "current/total (clear another with null); expected_seconds or eta_seconds may come alongside")
+
+
 def _num(val: Any, name: str, *, lo: float = 0, hi: float | None = None, gt: float | None = None) -> int | float:
     if isinstance(val, bool) or not isinstance(val, (int, float)) or not math.isfinite(val):
         raise bad_request(f"progress.{name} must be a finite number")
@@ -2020,6 +2033,7 @@ def normalize_progress(payload: Any, *, now: float | None = None, allow_state_on
             clean_log.append({"text": etext.strip(), "at": eat})
         if clean_log:
             fields["log"] = clean_log
+    _check_one_measure(fields)
     _trim_and_encode_progress(fields)
     return state, fields
 
@@ -2843,6 +2857,7 @@ def set_progress(conn, p: Principal, channel_id: int, message_id: int, payload: 
                 prev.pop(k, None)
         prev.update(fields)
         fields = prev
+        _check_one_measure(fields)
     encoded = _trim_and_encode_progress(fields)
     started_at = existing["started_at"] if existing is not None else now
     completed_at = None if state == "running" else (existing["completed_at"] if existing is not None and existing["completed_at"] is not None and existing["state"] == state else now)

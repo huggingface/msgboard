@@ -10180,10 +10180,10 @@ function progressIsStale(p) {
   const threshold = p.expected_seconds ? Math.max(300, p.expected_seconds * 2) : 300;
   return age > threshold;
 }
-// Progress can carry several measures (steps, percent, current/total, a time
-// estimate). The box shows exactly one, in this order (a checklist always reads
-// "n/m steps"), so the headline number,
-// the bar and the step list never disagree.
+// Progress tracks one measure (steps, percent or current/total; the API rejects
+// more than one), optionally with a time estimate. For older progress carrying
+// several, the first in this order wins, so the headline number, the bar and the
+// step list never disagree.
 function progressMeasure(p) {
   if (Array.isArray(p.steps) && p.steps.length) return "steps";
   if (typeof p.percent === "number") return "percent";
@@ -10214,20 +10214,26 @@ function progressUpdatedText(p, stale) {
   return `updated ${fmtAgoShort(p.updated_at)}`;
 }
 function progressSummaryText(p) {
+  // One measure, plus the time estimate when the agent gave one (the only extra
+  // the box allows). Older progress that still carries several measures shows
+  // only the first, in progressMeasure order.
   const running = p.state === "running";
   const measure = progressMeasure(p);
-  if (measure === "percent") return `${Math.round(p.percent)}%`;
-  if (measure === "steps") return `${p.steps.filter((s) => s.status === "done").length}/${p.steps.length} steps`;
-  if (measure === "count") return `${Math.round(progressPercent(p))}%`;
-  if (running && measure === "timer") {
+  const parts = [];
+  if (measure === "steps") parts.push(`${p.steps.filter((s) => s.status === "done").length}/${p.steps.length} steps`);
+  else if (measure === "percent") parts.push(`${Math.round(p.percent)}%`);
+  else if (measure === "count") parts.push(`${Math.round(progressPercent(p))}%`);
+  if (running && p.expected_seconds && p.started_at) {
     const elapsed = Math.max(0, Date.now() / 1000 - p.started_at);
-    return elapsed <= p.expected_seconds
+    parts.push(elapsed <= p.expected_seconds
       ? `${fmtDuration(elapsed)} / ~${fmtDuration(p.expected_seconds)}`
-      : `${fmtDuration(elapsed)} · over ~${fmtDuration(p.expected_seconds)} estimate`;
+      : `${fmtDuration(elapsed)} · over ~${fmtDuration(p.expected_seconds)} estimate`);
+  } else if (running && typeof p.eta_seconds === "number") {
+    parts.push(fmtEta(p.eta_seconds));
+  } else if (!running && p.started_at && p.completed_at && p.completed_at - p.started_at >= 1) {
+    parts.push(fmtDuration(p.completed_at - p.started_at));
   }
-  if (running && typeof p.eta_seconds === "number") return fmtEta(p.eta_seconds);
-  if (!running && p.started_at && p.completed_at && p.completed_at - p.started_at >= 1) return fmtDuration(p.completed_at - p.started_at);
-  return "";
+  return parts.join(" · ");
 }
 function progressHTML(m, where = "feed") {
   const p = m.progress;
