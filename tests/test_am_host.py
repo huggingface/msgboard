@@ -117,7 +117,14 @@ def test_am_host_bridge_and_standalone_unchanged(env):
             pw.expect(frame.locator("#dm-start")).to_be_visible()
             pw.expect(frame.locator("#am-open-session")).to_have_count(0)
 
-            # am:open-dm navigates without creating a DM via POST.
+            # am:open-dm navigates without creating a DM via POST, and ignores unlinked IDs.
+            page2.evaluate(
+                """([target, pid]) => {
+                  document.getElementById("f").contentWindow.postMessage({ type: "am:open-dm", principalId: pid }, target);
+                }""",
+                [env.url, my_unlinked["id"]],
+            )
+            pw.expect(frame.locator("#am-open-session")).to_have_count(0)
             page2.evaluate(
                 """([target, pid]) => {
                   document.getElementById("f").contentWindow.postMessage({ type: "am:open-dm", principalId: pid }, target);
@@ -126,15 +133,6 @@ def test_am_host_bridge_and_standalone_unchanged(env):
             )
             pw.expect(frame.locator("#am-open-session")).to_be_visible()
             assert dm_posts == []
-
-            # Cross-origin am:token is ignored (never swaps auth token).
-            page2.evaluate(
-                """([target, tok]) => {
-                  document.getElementById("f").contentWindow.postMessage({ type: "am:token", token: tok }, target);
-                }""",
-                [env.url, token_other],
-            )
-            assert child.evaluate("state.token") == token_owner
 
             browser.close()
     finally:

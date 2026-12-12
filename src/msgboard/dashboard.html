@@ -5076,10 +5076,11 @@ function amNotifyProfile(principalId) {
   amLastProfileId = next;
   window.parent.postMessage({ type: "am:profile", principalId: next }, EMBED_PARENT);
 }
-// Read-only navigation: never creates a DM over POST from a parent message.
+// Read-only navigation: never creates a DM or un-hides a hidden DM from a parent message.
 function amNavigateToAgent(principalId) {
-  const dm = state.channels.find((c) => c.kind === "dm" && dmPeer(c) && dmPeer(c).id === principalId);
-  if (dm) { closePanel(); openChannel(dm.id, { reveal: true }); }
+  if (!amHost || !amHost.agents.has(principalId)) return;
+  const dm = state.channels.find((c) => c.kind === "dm" && !isDmHidden(c) && dmPeer(c) && dmPeer(c).id === principalId);
+  if (dm) { closePanel(); openChannel(dm.id); }
   else openProfile(principalId);
 }
 function paintAmSwitch() {
@@ -5264,16 +5265,9 @@ window.addEventListener("message", (e) => {
     return;
   }
   if (EMBED_PARENT && e.source === window.parent && e.origin === EMBED_PARENT && d.type === "am:open-dm" && Number.isInteger(d.principalId)) {
+    if (!amHost || !amHost.agents.has(d.principalId)) return;
     if (state.me) amNavigateToAgent(d.principalId);
     else amPendingDm = d.principalId;
-    return;
-  }
-  // Same-origin personal board only: allow AM to pass the owner token in-memory when storage is blocked.
-  if (EMBED_PARENT && EMBED_PARENT === location.origin && e.source === window.parent && e.origin === location.origin
-      && d.type === "am:token" && typeof d.token === "string" && d.token) {
-    const changed = state.token !== d.token;
-    state.token = d.token;
-    if (!state.me || changed) boot(false);
     return;
   }
   const f = boardFrames.get(e.origin);
