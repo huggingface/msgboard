@@ -19,6 +19,7 @@ from .store import Store, digest
 
 BUSY = ("dispatching", "accepted", "uncertain")
 IN_FLIGHT = (*BUSY, "dispatched")
+IN_FLIGHT_PARAMS = ",".join("?" for _ in IN_FLIGHT)
 REPLY_STATES = (*IN_FLIGHT, "handled")
 # Dispatched work is with the worker and no longer takes inbox capacity.
 PENDING = ("queued", *BUSY, "parked")
@@ -80,14 +81,21 @@ class Relay:
         raise ApiError(401, "unauthorized", "A local relay credential is required.")
 
     def describe(self, row):
-        states = self.store.rows(
-            "SELECT state,count(*),MIN(accepted_at) FROM deliveries WHERE agent=? GROUP BY state",
-            (row["id"],),
+        agent_id = row["id"]
+        counts = dict(
+            self.store.rows(
+                "SELECT state,count(*) FROM deliveries WHERE agent=? GROUP BY state",
+                (agent_id,),
+            )
         )
-        counts = {state: count for state, count, _ in states}
-        oldest_accepted_at = next(
-            (oldest for state, _, oldest in states if state == "accepted"), None
-        )
+        oldest_accepted_at = self.store.rows(
+            "SELECT MIN(accepted_at) FROM deliveries WHERE agent=? AND state='accepted'",
+            (agent_id,),
+        )[0][0]
+        oldest_dispatched_at = self.store.rows(
+            "SELECT MIN(dispatched_at) FROM deliveries WHERE agent=? AND state='dispatched'",
+            (agent_id,),
+        )[0][0]
         return {
             "id": row["id"],
             "board_url": row["board"],
@@ -113,6 +121,7 @@ class Relay:
             "accepted_unhandled": counts.get("accepted", 0),
             "oldest_accepted_at": stamp(oldest_accepted_at),
             "dispatched": counts.get("dispatched", 0),
+            "oldest_dispatched_at": stamp(oldest_dispatched_at),
             "uncertain": counts.get("uncertain", 0),
             "observed": counts.get("observed", 0),
             "failed": counts.get("failed", 0),
@@ -424,7 +433,7 @@ class Relay:
             if (
                 session != current["session"]
                 and db.execute(
-                    "SELECT 1 FROM deliveries WHERE agent=? AND state IN (?,?,?,?)",
+                    f"SELECT 1 FROM deliveries WHERE agent=? AND state IN ({IN_FLIGHT_PARAMS})",
                     (agent_id, *IN_FLIGHT),
                 ).fetchone()
             ):
@@ -469,7 +478,7 @@ class Relay:
     def finish_removal(self, db, agent_id):
         row = db.execute("SELECT * FROM agents WHERE id=?", (agent_id,)).fetchone()
         in_flight = db.execute(
-            "SELECT 1 FROM deliveries WHERE agent=? AND state IN (?,?,?,?)",
+            f"SELECT 1 FROM deliveries WHERE agent=? AND state IN ({IN_FLIGHT_PARAMS})",
             (agent_id, *IN_FLIGHT),
         ).fetchone()
         posts = db.execute(
@@ -934,20 +943,17 @@ class Relay:
             ).fetchone()
             if row is None:
                 raise ApiError(404, "not_found", "Delivery not found.")
-            allowed = (
-                ("accepted", "dispatched", "handled")
-                if status == "dispatched"
-                else REPLY_STATES
-            )
-            if row["state"] not in allowed:
+            if row["state"] not in REPLY_STATES:
                 raise ApiError(
                     409,
                     "not_accepted",
-                    "Only an accepted delivery can be acknowledged.",
+                    "Acknowledge a dispatching, accepted, uncertain, dispatched or handled delivery.",
                 )
             if row["state"] == "handled" or row["state"] == status:
                 return self.delivery(row)
             if status == "dispatched":
+                if row["accepted_at"] is None:
+                    self.accepted(db, row)
                 db.execute(
                     "UPDATE deliveries SET state='dispatched',dispatched_at=?,error=NULL WHERE id=?",
                     (time.time(), delivery_id),

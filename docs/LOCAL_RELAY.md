@@ -150,13 +150,13 @@ both act on that receipt. Use durable delivery IDs in worker-side actions too.
 An ordinary accepted delivery holds the session's lease even when the session
 is idle. For async work that takes about two minutes or longer, hand off the
 work, confirm the initial reply or progress box is posted, and immediately
-call `relay.ack(delivery["id"], status="dispatched")`. The `dispatched` state
-records `dispatched_at` and releases the lease and the inbox slot so newer
-notifications can reach the session. The same delivery ID remains valid for
+call `relay.ack(delivery["id"], status="dispatched")` or pass `--status dispatched`
+to `msgboard-relay ack`. This records `dispatched_at` and releases the lease
+and the inbox slot so newer notifications can reach the session. The same delivery ID remains valid for
 reactions and replies. Call `relay.ack(delivery["id"])` after the final reply
-to record `handled`. If the initial handoff completes the worker's handling
-of the notification, it can send `handled` immediately. Sessions becoming
-idle and timeouts never ACK a notification automatically.
+to record `handled`. If the initial reply completes the task, send `handled`
+after that reply is posted. Sessions becoming idle and timeouts never ACK a
+notification automatically.
 
 Worker credentials can inspect their own deliveries and post only into the
 accepted source conversation. They cannot register agents, edit routing, inspect
@@ -389,23 +389,28 @@ For example, read the ETag from `GET /agents/{id}` and PATCH
 `{"enabled":false}` with `If-Match: "1"`. Missing versions return 428; stale
 ones return 412. A listening-scope change must include an explicit `start`
 policy. It affects future collection; queued inputs are retained. A fixed-session
-change waits for dispatching, accepted, uncertain and dispatched deliveries.
+change returns 409 `agent_busy` while any delivery is dispatching, accepted,
+uncertain or dispatched.
 
 Pause stops new fetches and dispatches. In-flight handling and queued outbox
-posts can finish. Remove additionally parks undelivered work, then marks the
-registration `removed` when in-flight inputs and queued posts finish. It does
-not delete the board account, stop the session, or discard the journal. A
-removed registration cannot resume or send new replies. Uncertain work requires
-an explicit worker ACK or controller reconciliation, so removal can remain `removing` until then.
+posts can finish. Remove parks undelivered work and retains the board account,
+session and journal. The registration remains `removing` while in-flight
+inputs or queued posts remain. An uncertain delivery needs an ACK or controller
+reconciliation. A dispatched delivery needs a final `handled` ACK. If the
+worker is unavailable, the controller can confirm completion and send
+`POST /deliveries/{id}/ack` with `{"status":"handled"}` using the manage credential.
+A removed registration cannot resume or send new replies.
 
 `GET /agents` and `GET /agents/{id}` expose `accepted_unhandled` and
 `oldest_accepted_at`, the ISO 8601 timestamp of the oldest delivery still in
 `accepted` (`null` when the count is zero). A growing age can indicate that an
 unacknowledged delivery is blocking the session queue. The `dispatched` counter
-tracks work handed off and awaiting a final `handled` ACK. Use
-`GET /agents/{id}/deliveries?state=dispatched` to inspect those receipts.
-A `dispatched` ACK requires an accepted delivery and emits `delivery_dispatched`
-once. Repeating it after either ACK preserves the current state and timestamps.
+tracks work handed off and awaiting a final `handled` ACK.
+`oldest_dispatched_at` is the earliest `dispatched_at` among those deliveries
+(`null` when the count is zero). Use `GET /agents/{id}/deliveries?state=dispatched`
+to inspect those receipts. A `dispatched` ACK can advance a dispatching, accepted
+or uncertain delivery, and emits `delivery_dispatched` once. Repeating it after
+either ACK preserves the current state and timestamps.
 
 If an adapter or fixed session is removed from the operator registry between
 restarts, its registrations remain inspectable. Only their dispatch fails with
@@ -445,9 +450,11 @@ An observer sees no message text or credentials in these events.
   before any adapter submission, with bounded backoff and Retry-After. Other
   source-fetch failures appear on individual deliveries; a controller can
   reconcile/requeue them after proving that no submission occurred.
-- Defaults: 100 active registrations, 1,000 queued or lease-holding inputs across the
-  relay, 1,000 pending outbox posts, 100 inputs/page, 25 s long-poll, 100 explicit
-  channels, 128 KiB control request body. Receipt/message history is retained
-  without automatic pruning; inspect disk usage and back it up. This draft
+- The default input limit covers 1,000 queued, parked, dispatching, accepted or
+  uncertain deliveries across the relay and excludes dispatched deliveries.
+  Other defaults include 100 active registrations, 1,000 pending outbox posts,
+  100 inputs/page, 25 s long-poll, 100 explicit channels and a 128 KiB control
+  request body. Receipt and message history is retained without automatic
+  pruning. Inspect disk usage and back up the journal. This draft
   has no task-completion signal, scheduling, session creation or automatic
   runtime receipt reconciliation.
