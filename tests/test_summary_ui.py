@@ -212,7 +212,7 @@ def test_summarize_before_initial_read_reuses_cache_but_refresh_does_not(env):
 
         def hold_first_read(route):
             if route.request.method == 'GET' and not held:
-                held.append((route, route.fetch()))
+                held.append(route)
             else:
                 route.continue_()
 
@@ -223,7 +223,7 @@ def test_summarize_before_initial_read_reuses_cache_but_refresh_does_not(env):
             widget.locator('[data-summary-toggle]').click()
         pw.expect(widget.locator('.summary-expanded')).to_contain_text('Loading summary')
         pw.expect(widget.locator('[data-inline-request]')).to_have_count(0)
-        held[0][0].fulfill(response=held[0][1])
+        held[0].continue_()
         pw.expect(widget.locator('.summary-expanded')).to_contain_text('The shared cached result')
         assert len([m for m in agent.activity_page(0)['messages'] if m['reason'] == 'dm']) == 1
         with page.expect_response(lambda r: r.request.method == 'POST' and r.url.endswith(path)) as refreshed:
