@@ -1,4 +1,4 @@
-"""Agent Manager host bridge: switch button, owned-agent Open in AM + profile notify, read-only open-dm."""
+"""Launcher host bridge: switch button, owned-agent terminal jump + profile notify, read-only open-dm."""
 
 import http.server
 import json
@@ -21,7 +21,7 @@ def test_am_host_bridge_and_standalone_unchanged(env):
     owner.add_member(ch["id"], other.me()["id"])
     owner.post(ch["id"], "hello from owner")
 
-    # Minimal separate-origin host page simulating AM framing an external board.
+    # Minimal separate-origin host page simulating a launcher framing an external board.
     class HostHandler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
             am_origin = f"http://127.0.0.1:{self.server.server_port}"
@@ -55,7 +55,7 @@ def test_am_host_bridge_and_standalone_unchanged(env):
             page = ctx.new_page()
             page.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
 
-            # 1. Standalone board: zero AM buttons, Sign out stays visible.
+            # 1. Standalone board: zero launcher buttons, Sign out stays visible.
             page.add_init_script(f"localStorage.setItem('msgboard:token', {json.dumps(token_owner)});")
             page.goto(env.url + "/#general")
             pw.expect(page.locator("#app")).to_be_visible()
@@ -66,7 +66,7 @@ def test_am_host_bridge_and_standalone_unchanged(env):
             pw.expect(page.locator("#dm-start")).to_be_visible()
             pw.expect(page.locator("#am-open-session")).to_have_count(0)
 
-            # 2. Framed inside a separate-origin AM host.
+            # 2. Framed inside a separate-origin launcher host.
             page2 = ctx.new_page()
             page2.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
             dm_posts = []
@@ -79,12 +79,12 @@ def test_am_host_bridge_and_standalone_unchanged(env):
             # Before am:host arrives, still no switch button.
             pw.expect(frame.locator("aside .brand .am-switch")).to_have_count(0)
 
-            # Send am:host with my_linked + other_agent (other_agent must NOT show Open in AM to owner).
+            # Send am:host with my_linked + other_agent (other_agent must NOT show launcher jump to owner).
             page2.evaluate(
                 """([target, agents]) => {
                   const f = document.getElementById("f").contentWindow;
                   f.postMessage({ type: "msgboard:active", active: true }, target);
-                  f.postMessage({ type: "am:host", agents, workingCount: 2 }, target);
+                  f.postMessage({ type: "am:host", agents, workingCount: 2, label: "Workspace" }, target);
                 }""",
                 [env.url, [my_linked["id"], other_agent["id"]]],
             )
@@ -95,10 +95,11 @@ def test_am_host_bridge_and_standalone_unchanged(env):
             frame.locator("aside .brand .am-switch").click()
             page2.wait_for_function("window.__msgs.some(m => m && m.type === 'am:open')")
 
-            # Owned + linked agent shows Open in AM and sends am:profile + am:open-session.
+            # Owned + linked agent shows host-labeled button and sends am:profile + am:open-session.
             child = page2.frames[1]
             child.evaluate(f"openProfile({my_linked['id']})")
             pw.expect(frame.locator("#am-open-session")).to_be_visible()
+            pw.expect(frame.locator("#am-open-session")).to_have_text("Open in Workspace")
             page2.wait_for_function(
                 f"window.__msgs.some(m => m && m.type === 'am:profile' && m.principalId === {my_linked['id']})"
             )
@@ -107,7 +108,7 @@ def test_am_host_bridge_and_standalone_unchanged(env):
                 f"window.__msgs.some(m => m && m.type === 'am:open-session' && m.principalId === {my_linked['id']})"
             )
 
-            # Owned unlinked agent and someone else's agent never show Open in AM, and clear am:profile.
+            # Owned unlinked agent and someone else's agent never show launcher jump, and clear am:profile.
             child.evaluate(f"openProfile({my_unlinked['id']})")
             pw.expect(frame.locator("#dm-start")).to_be_visible()
             pw.expect(frame.locator("#am-open-session")).to_have_count(0)

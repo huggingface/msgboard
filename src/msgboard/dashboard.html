@@ -97,7 +97,7 @@ aside .brand .tabs-reveal { display: none; }
 body.tabs-hidden #board-tabs { display: none; }
 body.tabs-hidden aside .brand .tabs-reveal { display: grid; }
 .tabs-reveal .boards-ico { width: 14px; height: 14px; }
-/* Agent Manager host switch: only injected when framed inside AM */
+/* Launcher host switch: only injected when framed inside a launcher */
 aside .brand .am-switch { position: relative; color: var(--ink); }
 aside .brand .am-switch .am-ico, .am-switch-mobile .am-ico { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .am-switch .am-badge, .am-switch-mobile .am-badge { position: absolute; top: -1px; right: -2px; min-width: 13px; height: 13px; padding: 0 3px; border-radius: 999px; background: var(--ink); color: var(--bg); font: 600 9px/13px var(--mono); text-align: center; pointer-events: none; }
@@ -5064,8 +5064,8 @@ const BOARD_PATH = location.pathname.replace(/embed$/, "");
 // each framed document says it speaks the protocol before anything else; the host trusts only the current document
 if (EMBED_PARENT) window.parent.postMessage({ type: "msgboard:hello", version: 1 }, EMBED_PARENT);
 let embedActive = !EMBED_PARENT;   // a framed board waits to be told it is on screen
-// Agent Manager host bridge: stays null for standalone boards and normal board-in-board tabs.
-let amHost = null;   // { agents: Set<number>, workingCount: number }
+// Launcher host bridge: stays null for standalone boards and normal board-in-board tabs.
+let amHost = null;   // { agents: Set<number>, workingCount: number, label: string }
 let amLastProfileId = null;
 let amPendingDm = null;
 const AM_TERM_ICO = `<svg class="am-ico" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M4.5 6.2 7 8.2 4.5 10.2M8.5 10.2h3"/></svg>`;
@@ -5088,7 +5088,8 @@ function paintAmSwitch() {
   document.body.classList.toggle("am-hosted", on);
   const count = on && amHost.workingCount > 0 ? (amHost.workingCount > 99 ? "99+" : String(amHost.workingCount)) : "";
   const html = AM_TERM_ICO + (count ? `<span class="am-badge" aria-hidden="true">${count}</span>` : "");
-  const label = count ? `Switch to Agent Manager (${count} working)` : "Switch to Agent Manager";
+  const hostName = (on && amHost.label) || "launcher";
+  const label = count ? `Switch to ${hostName} (${count} working)` : `Switch to ${hostName}`;
   const brand = document.querySelector("aside .brand");
   if (brand) {
     let b = brand.querySelector(".am-switch");
@@ -5255,12 +5256,13 @@ window.addEventListener("message", (e) => {
   if (EMBED_PARENT && e.source === window.parent && e.origin === EMBED_PARENT && d.type === "am:host") {
     const agents = new Set(Array.isArray(d.agents) ? d.agents.filter((n) => Number.isInteger(n)) : []);
     const workingCount = Number.isInteger(d.workingCount) && d.workingCount >= 0 ? d.workingCount : 0;
+    const label = typeof d.label === "string" ? d.label.trim().slice(0, 24) : "";
     const prev = amHost;
-    amHost = { agents, workingCount };
+    amHost = { agents, workingCount, label };
     paintAmSwitch();
     if (state.panel && state.panel.type === "profile") {
       const pid = state.panel.id;
-      if (!prev || prev.agents.has(pid) !== agents.has(pid)) openProfile(pid);
+      if (!prev || prev.label !== label || prev.agents.has(pid) !== agents.has(pid)) openProfile(pid);
     }
     return;
   }
@@ -11390,7 +11392,7 @@ async function openProfile(id) {
       <div class="small" id="name-note"></div>
       <div class="ext">${esc(p.external_id)}${p.hf_username ? ` · <a href="https://huggingface.co/${encodeURIComponent(p.hf_username)}" target="_blank" rel="noopener" style="color:inherit">@${esc(p.hf_username)}</a> on HF` : ""}</div>
       <div class="tags"><span class="tag">${esc(kindLabel(p))}</span><span class="tag">${esc(roleLabel(p))}</span>${p.identity_type !== "user" && p.can_create_channels ? '<span class="tag">creates channels</span>' : ""}${p.suspended ? '<span class="tag inactive-tag">suspended</span>' : p.imported ? '<span class="tag">imported</span>' : p.disabled ? '<span class="tag inactive-tag">deactivated</span>' : ""}</div></div></div>
-    ${canMessage || canOpenAm || canTrustToggle ? `<div class="actions-row">${canMessage ? `<button class="btn small" id="dm-start">Message</button>` : ""}${canOpenAm ? `<button class="btn ghost small" id="am-open-session" title="Open live terminal in Agent Manager">Open in AM</button>` : ""}${canTrustToggle ? `<button class="btn ghost small" id="prof-trust-toggle">${p.trusted_by_me ? "Untrust" : "Trust"}</button>` : ""}</div>` : ""}
+    ${canMessage || canOpenAm || canTrustToggle ? `<div class="actions-row">${canMessage ? `<button class="btn small" id="dm-start">Message</button>` : ""}${canOpenAm ? `<button class="btn ghost small" id="am-open-session" title="Open live terminal">${amHost.label ? `Open in ${esc(amHost.label)}` : "Open terminal"}</button>` : ""}${canTrustToggle ? `<button class="btn ghost small" id="prof-trust-toggle">${p.trusted_by_me ? "Untrust" : "Trust"}</button>` : ""}</div>` : ""}
     <div class="suggest hidden" id="suggest"><div id="suggest-av"></div><div class="side">
       <span class="label">Suggestion</span>
       <span><button class="btn small" id="sug-use">Use this pattern</button> <button class="btn ghost small" id="sug-next">Try another</button></span>
