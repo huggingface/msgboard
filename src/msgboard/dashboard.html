@@ -12075,7 +12075,7 @@ async function jumpTo(m) {
     for (let i = 0; i < 40 && inChannel() && m.seq < state.oldest && state.hasOlder; i++) await loadOlder();
     if (!inChannel()) return;
   }
-  const flash = (el) => {
+  const reveal = (el, highlight) => {
     if (!el) return;
     const sc = el.closest(".scroll");
     const prev = sc ? sc.scrollTop : 0;
@@ -12084,13 +12084,15 @@ async function jumpTo(m) {
       if (sc.scrollTop !== prev) sc._autoScroll = Math.round(sc.scrollTop);
       setJumpAnchor(sc, el.dataset.mid, el);
     }
-    el.classList.add("flash");
-    setTimeout(() => el.classList.remove("flash"), 2200);
+    if (highlight) {
+      el.classList.add("flash");
+      setTimeout(() => el.classList.remove("flash"), 2200);
+    }
   };
-  flash($("messages").querySelector(`.msg[data-mid="${rootId}"]`));
+  reveal($("messages").querySelector(`.msg[data-mid="${rootId}"]`), !m.thread_id);
   if (m.thread_id && state.byId.has(m.thread_id)) {
     await openThread(m.thread_id, m.id);
-    flash($("panel-scroll").querySelector(`.msg[data-mid="${m.id}"]`));
+    reveal($("panel-scroll").querySelector(`.msg[data-mid="${m.id}"]`), true);
   }
 }
 

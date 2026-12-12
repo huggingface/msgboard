@@ -738,3 +738,22 @@ def test_switching_channel_threads_moves_highlight_and_clears_unread(env, task_n
             pw.expect(sidebar).to_have_count(0)
     page.locator("#panel-close").click()
     pw.expect(page.locator("#messages .open-thread")).to_have_count(0)
+
+
+def test_task_reply_source_flashes_only_the_linked_reply(env, task_navigation):
+    page, owner, agent, cid = task_navigation
+    root = owner.post(cid, "Layout question")["id"]
+    reply = agent.post(cid, "The measured sketch is ready.", reply_to=root)["id"]
+    task = agent.put_task("sketch", "Review the sketch", channel_id=cid, sources=[reply])
+    page.goto(env.url + "/#source-links")
+    feed_row = page.locator(f'#messages .msg[data-mid="{root}"]')
+    pw.expect(feed_row).to_be_visible()
+    _park_on_task(page, task)
+    page.locator(f'[data-tasks-source="{reply}"]').click()
+    pw.expect(page.locator(f'#panel-scroll .msg[data-mid="{reply}"]')).to_have_class(re.compile(r"\bflash\b"))
+    # Observe both rows in the same frame, before the transient reply highlight expires.
+    assert page.evaluate("""([root, reply]) => {
+        const row = document.querySelector(`#messages .msg[data-mid="${root}"]`);
+        return row.classList.contains("open-thread") && !row.classList.contains("flash")
+            && document.querySelector(`#panel-scroll .msg.flash[data-mid="${reply}"]`) !== null;
+    }""", [root, reply])
