@@ -79,7 +79,7 @@ def test_thread_panel_preserves_channel_reading_position(env):
         page.wait_for_function("[...document.querySelectorAll('#messages .fchip img')].filter(i => i.complete && i.naturalWidth > 0).length === 2")
         assert abs(code.bounding_box()["y"] - top) < 3
         assert page.evaluate('window.previewURLs') == 2
-        # A decoded preview must stay an image throughout a feed redraw, not flash to a chip.
+        # Opening, reading and closing a thread must preserve the feed rows and decoded previews.
         preview = page.locator(f'#messages .msg[data-mid="{messages[4]["id"]}"]')
         preview.evaluate("el => { const sc=document.getElementById('scroll'); sc.scrollTop += el.getBoundingClientRect().top-sc.getBoundingClientRect().top-30; }")
         page.evaluate("""() => {
@@ -89,6 +89,7 @@ def test_thread_panel_preserves_channel_reading_position(env):
             });
             window.previewObserver.observe(document.getElementById('messages'), {childList: true, subtree: true});
         }""")
+        feed_row = preview.element_handle()
         preview.hover(position={'x': 120, 'y': 30})
         preview.locator('.actions [data-thread]').click()
         pw.expect(preview).to_have_class(re.compile('open-thread'))
@@ -96,6 +97,7 @@ def test_thread_panel_preserves_channel_reading_position(env):
         page.locator('#panel-close').click()
         pw.expect(preview).not_to_have_class(re.compile('open-thread'))
         assert page.evaluate('window.previewFlashes') == 0
+        assert feed_row.evaluate('el => el.isConnected')
         page.evaluate('window.previewObserver.disconnect()')
         code.evaluate("el => { const sc=document.getElementById('scroll'); sc.scrollTop += el.getBoundingClientRect().top-sc.getBoundingClientRect().top-30; }")
         top = code.bounding_box()["y"]
@@ -533,4 +535,36 @@ def test_tasks_sidebar_history_drafts_attention_and_personal_settings(env, tmp_p
         pw.expect(page.locator('#tasks-open')).to_have_attribute('aria-label', 'Tasks, 1 open')
         context.close()
         assert errors == []
+        browser.close()
+
+
+def test_task_source_opens_an_old_reply_without_paging_the_feed(env):
+    _, token, owner = env.human("reviewer")
+    channel = owner.create_channel("history")
+    _, _, agent = env.agent("helper", owner=owner, channels=["history"])
+    root = agent.post(channel["id"], "Earlier discussion")
+    reply = agent.post(channel["id"], "Decision to review", reply_to=root["id"])
+    task = agent.put_task("review", "Review the decision", channel_id=channel["id"], sources=[reply["id"]])
+    for i in range(201):
+        newest = agent.post(channel["id"], f"Later post {i}")
+    with pw.sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
+        page = browser.new_page()
+        page.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
+        page.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
+        page.goto(env.url + "/#history")
+        last = page.locator(f'#messages .msg[data-mid="{newest["id"]}"]')
+        pw.expect(last).to_be_in_viewport()
+        pw.expect(page.locator(f'#messages .msg[data-mid="{root["id"]}"]')).to_have_count(0)
+        original_row = last.element_handle()
+        history_requests = []
+        page.on("request", lambda req: history_requests.append(req.url) if "top_level=true" in req.url else None)
+        page.locator("#tasks-open").click()
+        page.locator(f'[data-tasks-open="{task["id"]}"]').click()
+        page.locator(f'[data-tasks-source="{reply["id"]}"]').click()
+        target = page.locator(f'#panel-scroll .msg[data-mid="{reply["id"]}"]')
+        pw.expect(target).to_have_class(re.compile(r"\bflash\b"))
+        pw.expect(page.locator("#ch-title")).to_contain_text("history")
+        assert original_row.evaluate("el => el.isConnected")
+        assert history_requests == []
         browser.close()

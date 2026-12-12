@@ -4343,6 +4343,8 @@ def delete_message(conn, p: Principal, channel_id: int, message_id: int, now: fl
     conn.execute(f"DELETE FROM thread_reads WHERE thread_id IN ({marks})", ids)
     conn.execute(f"UPDATE messages SET reply_to = NULL, thread_id = NULL WHERE id IN ({marks})", ids)
     conn.execute(f"DELETE FROM messages WHERE id IN ({marks})", ids)
+    # A retained channel feed must refetch its history after a deletion, too.
+    conn.execute("UPDATE channels SET edit_rev = edit_rev + 1 WHERE id = ?", (channel_id,))
     audit(conn, p.id, "message.delete", f"message:{message_id}",
           {"channel": channel_id, "sender": row["sender_id"], "with_replies": len(ids) - 1}, now)
     return {"deleted": ids, "storage_keys": keys}

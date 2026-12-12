@@ -8,6 +8,7 @@ import logging
 import mimetypes
 import os
 import random
+import re
 import shutil
 import sqlite3
 import threading
@@ -22,6 +23,8 @@ import anyio
 from fastapi import FastAPI, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from starlette.background import BackgroundTask
+from starlette.datastructures import Headers, QueryParams
+from starlette.middleware.gzip import GZipMiddleware
 
 from . import db as dbmod
 from . import guide
@@ -35,6 +38,19 @@ from . import tasks as personal_tasks
 from . import summaries
 from .reservations import Reservations
 from .auth import DOWNLOAD_TTL_SECONDS, DownloadLinks
+
+
+class DashboardGZipMiddleware(GZipMiddleware):
+    """Compress the dashboard and its bulk JSON reads. Leave files and polls on their native paths."""
+
+    paths = re.compile(r"/(?:embed|v1/(?:channels(?:/[0-9]+/messages)?|messages/[0-9]+))?")
+
+    async def __call__(self, scope, receive, send):
+        if (scope["type"] == "http" and scope["method"] == "GET" and self.paths.fullmatch(scope["path"])
+                and "range" not in Headers(scope=scope) and "wait" not in QueryParams(scope["query_string"])):
+            await super().__call__(scope, receive, send)
+        else:
+            await self.app(scope, receive, send)
 
 
 class NotInitialized(RuntimeError):
@@ -389,6 +405,7 @@ def create_app(board: Board, dashboard: bool = True) -> FastAPI:
 
     app = FastAPI(title="msgboard", version="0.1.0", lifespan=lifespan,
                   docs_url=None, redoc_url=None, openapi_url="/v1/openapi.json")
+    app.add_middleware(DashboardGZipMiddleware, minimum_size=1024, compresslevel=4)
     app.state.board = board
     db = board.db
 

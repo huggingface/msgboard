@@ -14,7 +14,8 @@ def prepare(env, token, file_id):
 
 def test_native_download_streams_and_supports_ranges_without_a_board_token_in_the_url(env):
     _, token, person = env.human("downloader")
-    person.storage_put("movie.mp4", b"0123456789", content_type="video/mp4")
+    payload = b"0123456789" * 512
+    person.storage_put("movie.mp4", payload, content_type="video/mp4")
     prepared = prepare(env, token, "storage:downloader/movie.mp4")
     assert prepared.status_code == 200
     link = prepared.json()
@@ -24,15 +25,16 @@ def test_native_download_streams_and_supports_ranges_without_a_board_token_in_th
     path = link["url"].removeprefix("v1")
     with env.http(None) as browser:
         response = browser.get(path)
-        assert response.status_code == 200 and response.content == b"0123456789"
+        assert response.status_code == 200 and response.content == payload
+        assert "content-encoding" not in response.headers
         assert "attachment;" in response.headers["content-disposition"]
         assert "no-store" in response.headers["cache-control"]
         assert response.headers["referrer-policy"] == "no-referrer"
         assert response.headers["x-content-type-options"] == "nosniff"
-        assert browser.head(path).headers["content-length"] == "10"
+        assert browser.head(path).headers["content-length"] == str(len(payload))
         part = browser.get(path, headers={"Range": "bytes=2-5"})
         assert part.status_code == 206 and part.content == b"2345"
-        assert part.headers["content-range"] == "bytes 2-5/10"
+        assert part.headers["content-range"] == f"bytes 2-5/{len(payload)}"
         assert browser.get(path[:-1] + "!").status_code == 404
         assert browser.get("/storage/downloader/movie.mp4").status_code == 401
     assert prepare(env, None, "storage:downloader/movie.mp4").status_code == 401
@@ -109,3 +111,23 @@ def test_download_link_expiration_and_capacity_are_bounded():
         links.get(key)
     assert expired.value.status == 404
     assert links.issue(1, token, "att_file", "checksum")
+
+
+def test_gzip_dashboard_and_channel_history_preserves_ranges_and_polls(env):
+    channel = env.op.create_channel("gzip")
+    msg = env.op.post(channel["id"], "A large JSON response. " * 300)
+    with env.http(env.operator_token) as client:
+        for path in [env.url + "/", env.url + "/embed", f"/messages/{msg['id']}",
+                     f"/channels/{channel['id']}/messages?top_level=true"]:
+            plain = client.get(path, headers={"Accept-Encoding": "identity"})
+            compressed = client.get(path, headers={"Accept-Encoding": "gzip"})
+            assert plain.status_code == compressed.status_code == 200
+            assert compressed.content == plain.content
+            assert compressed.headers["content-encoding"] == "gzip"
+            assert "accept-encoding" in compressed.headers["vary"].lower()
+        part = client.get(env.url + "/", headers={"Accept-Encoding": "gzip", "Range": "bytes=0-2047"})
+        assert part.status_code == 206 and len(part.content) == 2048
+        assert "content-encoding" not in part.headers
+        poll = client.get(f"/channels/{channel['id']}/messages?wait=1", headers={"Accept-Encoding": "gzip"})
+        assert poll.json()["messages"][0]["id"] == msg["id"]
+        assert "content-encoding" not in poll.headers

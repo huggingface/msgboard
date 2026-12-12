@@ -3800,11 +3800,19 @@ const TIME_FMT = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "
 const fmtTime = (t) => TIME_FMT.format(new Date(t * 1000));
 const fmtClock = (t) => { const d = new Date(t * 1000); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
 const fmtDate = (t) => new Date(t * 1000).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" });
-function fmtDay(t) {
-  const d = new Date(t * 1000), today = new Date(), y = new Date(); y.setDate(today.getDate() - 1);
-  if (d.toDateString() === today.toDateString()) return "Today";
-  if (d.toDateString() === y.toDateString()) return "Yesterday";
-  return d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short", year: d.getFullYear() === today.getFullYear() ? undefined : "numeric" });
+const DAY_OPTIONS = { weekday: "short", day: "numeric", month: "short" };
+const DAY_FMT = new Intl.DateTimeFormat(undefined, DAY_OPTIONS);
+const DAY_YEAR_FMT = new Intl.DateTimeFormat(undefined, { ...DAY_OPTIONS, year: "numeric" });
+function relativeDays() {
+  const today = new Date(), yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  return { today: today.toDateString(), yesterday: yesterday.toDateString(), year: today.getFullYear() };
+}
+function fmtDay(t, days = relativeDays()) {
+  const date = new Date(t * 1000), key = date.toDateString();
+  if (key === days.today) return "Today";
+  if (key === days.yesterday) return "Yesterday";
+  return (date.getFullYear() === days.year ? DAY_FMT : DAY_YEAR_FMT).format(date);
 }
 function ago(t) {
   const s = Date.now() / 1000 - t;
@@ -4289,7 +4297,6 @@ window.addEventListener("resize", () => {
   clearTimeout(codeResizeTimer);
   codeResizeTimer = setTimeout(() => {
     markScrollingCode(document);
-    updateUnfurlClampBatch(document.querySelectorAll('.msg-unfurl[data-unfurl-state="ok"]'));
   }, 150);
 });
 // Copy and wrap buttons on every code block in rendered messages and docs
@@ -4860,7 +4867,7 @@ async function refreshChannels() {
   const hiddenRevAtStart = dmHiddenRev;
   let channels;
   try { channels = (await api("GET", "/channels")).channels; }
-  catch (e) { if (state.me?.id === ownerAtStart && e.status === 401) return showLogin(signinError(e)); return; }
+  catch (e) { parkedChannel = null; if (state.me?.id === ownerAtStart && e.status === 401) return showLogin(signinError(e)); return; }
   if (state.me?.id !== ownerAtStart || read < channelApplied) return;
   channelApplied = read; state.channels = channels;
   if (state.me && state.me.id === ownerAtStart) {
@@ -4905,6 +4912,7 @@ async function refreshChannels() {
     if (!first) needFeedRepaint = true;   // links to new or renamed channels
   }
   if (reconcileUnfurlChannels()) needFeedRepaint = true;
+  if (needFeedRepaint || statusChanged) parkedChannel = null;
   if (needFeedRepaint && state.current && state.view === "chat") renderFeed(false);
   if (needFeedRepaint && state.panel && state.panel.type === "thread") renderThread(false);
   if (statusChanged) repaintAfterIdentityChange(); else renderChannels();
@@ -5904,19 +5912,34 @@ function mountChannelComposer(c, autofocus = true) {
     placeholder: c.kind === "dm" ? "Message " + channelTitle(c) : "Message #" + c.name,
   });
 }
-let channelNavigation = 0;
-async function openChannel(id, { reveal = false } = {}) {
+let channelNavigation = 0, parkedChannel = null;
+function parkChannel() {
+  parkedChannel = null;
+  if (state.view === "chat" && state.current && state.roots.length && !state.editing && !state.loadingOlder && !held.has("feed")) {
+    parkedChannel = { channel: state.current, day: new Date().toDateString() };
+  }
+}
+function canResumeChannel(c) {
+  const previous = parkedChannel?.channel;
+  return previous?.id === c.id && parkedChannel.day === new Date().toDateString()
+    && state.cursor === c.last_seq && state.editCursor === c.edit_rev
+    && previous.member === c.member && previous.posting_mode === c.posting_mode && previous.archived === c.archived;
+}
+async function openChannel(id, { reveal = false, resume = false } = {}) {
   const c = state.channels.find((x) => x.id === id);
   if (!c) return;
+  const reuse = resume && ["activity", "tasks"].includes(state.view) && canResumeChannel(c);
+  parkedChannel = null;
   const navigation = ++channelNavigation;
   mentionCandidates.delete(c.id);   // members change elsewhere too: fetch them fresh for each visit
   showChat();
   if (state.poll) state.poll.abort();
   if (state.panel && state.panel.type !== "profile") closePanel();
-  Object.assign(state, { current: c, roots: [], cursor: c.last_seq, oldest: null, hasOlder: false, loadingOlder: false, editCursor: c.edit_rev || 0, editing: null });
+  state.current = c;
+  if (!reuse) Object.assign(state, { roots: [], cursor: c.last_seq, oldest: null, hasOlder: false, loadingOlder: false, editCursor: c.edit_rev || 0, editing: null });
   if (reveal && isDmHidden(c)) unhideDm(c.id);
   newBelow(0);
-  state.byId.clear();
+  if (!reuse) state.byId.clear();
   clearTimeout(unfurlClickTimer);
   unfurlClickTimer = 0;
   clearJumpAnchor();
@@ -5931,9 +5954,13 @@ async function openChannel(id, { reveal = false } = {}) {
   $("members-open").classList.add("hidden");
   $("ch-info").classList.remove("hidden"); $("ch-doc").classList.toggle("hidden", !docsOn()); closeInfo();
   state.pins = []; paintPins(); loadPins(c);
-  $("messages").innerHTML = "";
-  updateMeta(false); renderChannels();
+  if (!reuse) $("messages").innerHTML = "";
+  updateMeta(reuse); renderChannels();
   mountChannelComposer(c);
+  if (reuse) {
+    markSeen(); pollLoop(c); refreshSubscriptions();
+    return;
+  }
   try {
     const page = await api("GET", `/channels/${c.id}/messages?top_level=true&limit=${PAGE}&before=${c.last_seq + 1}`);
     if (state.current !== c || navigation !== channelNavigation) return;
@@ -5954,8 +5981,17 @@ async function loadOlder() {
   try {
     const page = await api("GET", `/channels/${c.id}/messages?top_level=true&limit=${PAGE}&before=${state.oldest}`);
     if (state.current !== c || navigation !== channelNavigation) return;
-    page.messages.forEach(remember);
-    state.roots = page.messages.concat(state.roots); state.hasOlder = page.has_more;
+    // A deep link may already have opened one of these roots in the panel.
+    state.roots = page.messages.map((m) => {
+      const root = state.panel?.root;
+      if (root?.id === m.id) {
+        Object.assign(root, m);
+        if (root.replies && state.panel.readSent && document.visibilityState === "visible" && embedActive) root.replies.for_me_unread = 0;
+        m = root;
+      }
+      remember(m);
+      return m;
+    }).concat(state.roots); state.hasOlder = page.has_more;
     if (page.messages.length) state.oldest = page.messages[0].seq;
   } finally { if (navigation === channelNavigation) state.loadingOlder = false; }
   renderFeed(false);
@@ -6013,12 +6049,17 @@ function markThreadSeen() {
     .then((counts) => {
       const ch = state.channels.find((x) => x.id === c.id); if (ch) Object.assign(ch, { for_me: counts.for_me });
       pinnedState.version++;
-      if (P === state.panel && state.view === "threads") { root.pinned_unread = 0; renderPinnedThreads(); }
+      if (P === state.panel && state.view === "threads" && root.pinned_unread) {
+        root.pinned_unread = 0; paintThreadUnread(root.id, 0); paintPinnedUnread();
+      }
       renderChannels(); activityRead(c.id, seq, root.id);
     })
     .catch(() => { P.readSent = 0; });
-  if (state.view === "chat") renderFeed(false);
-  if (state.view === "threads") { root.pinned_unread = 0; pinnedState.version++; renderPinnedThreads(); }
+  if (state.view === "threads") {
+    root.pinned_unread = 0; pinnedState.version++;
+    paintPinnedUnread();
+  }
+  paintThreadUnread(root.id, 0);
 }
 async function pollLoop(c) {
   const navigation = channelNavigation;
@@ -6455,6 +6496,7 @@ const unfurlThumbs = new Map();    // `${epoch}:${fileId}` -> Promise<objectUrl 
 const unfurlThumbUrls = [];
 const extractedUnfurlCache = new Map();
 const preparedUnfurlCache = new Map();
+let nextUnfurlLayoutId = 0;
 const unfurlObservers = new WeakMap(); // scrollEl -> IntersectionObserver
 
 function clearJumpAnchor(sc) {
@@ -6484,7 +6526,7 @@ function restoreJumpAnchor(sc, ja, fallbackOffset) {
 function maybeReleaseJumpAnchor(sc) {
   if (!sc || !jumpAnchors.has(sc)) return;
   const bounds = sc.getBoundingClientRect();
-  for (const c of sc.querySelectorAll('.msg-unfurl[data-unfurl-state="loading"], .msg-unfurl[data-unfurl-stale="1"]')) {
+  for (const c of sc.querySelectorAll('.msg-unfurl[data-unfurl-state="loading"], .msg-unfurl[data-unfurl-stale="1"], .msg-unfurl-body[data-clamp-pending]')) {
     const r = c.getBoundingClientRect();
     if (r.bottom >= bounds.top - 300 && r.top <= bounds.bottom + 300) return;
   }
@@ -6522,6 +6564,7 @@ function pruneUnfurlQueue() {
   }
 }
 function clearUnfurlCache() {
+  parkedChannel = null;
   unfurlEpoch++;
   unfurlChanSig = "";
   clearTimeout(unfurlClickTimer);
@@ -6584,6 +6627,7 @@ function reconcileUnfurlChannels() {
     }
   }
   if (unfurlChanSig && sig !== unfurlChanSig) {
+    parkedChannel = null;
     for (const [id, entry] of [...unfurlCache.entries()]) {
       if (entry.status === "unavail") { entry.stale = true; changed = true; }
     }
@@ -7049,9 +7093,11 @@ function unfurlCardInnerHTML(targetId, hostMid, entry, where = "feed") {
   const expandKey = `${hostMid}:${targetId}`;
   const expanded = expandedUnfurls.has(expandKey);
   const bodyId = `unfurl-body-${where}-${hostMid}-${targetId}`;
-  const { bodyHtml, hasText, attIds } = prepareUnfurlContent(m);
+  const content = prepareUnfurlContent(m);
+  const { bodyHtml, hasText, attIds } = content;
   if (hasText) {
-    html += `<div id="${esc(bodyId)}" class="msg-unfurl-body${md ? " md" : ""}${expanded ? "" : " clamp"}">${bodyHtml}</div>`;
+    content.layoutId ??= ++nextUnfurlLayoutId;
+    html += `<div id="${esc(bodyId)}" data-layout-id="${content.layoutId}" class="msg-unfurl-body${md ? " md" : ""}${expanded ? "" : " clamp"}">${bodyHtml}</div>`;
   }
   if (attIds.length) {
     html += `<button type="button" class="msg-unfurl-att" data-unfurl-att="${esc(attIds[0])}" data-unfurl-atts="${esc(JSON.stringify(attIds))}" data-unfurl-att-count="${attIds.length}">`
@@ -7083,21 +7129,34 @@ function unfurlCardHTML(targetId, hostMid, where = "feed") {
   const attrs = unfurlCardAttrs(targetId, entry).replace('class="msg-unfurl"', isExp ? 'class="msg-unfurl expanded"' : 'class="msg-unfurl"');
   return `<div ${attrs} data-unfurl-host="${hostMid}" data-unfurl-where="${esc(where)}">${unfurlCardInnerHTML(targetId, hostMid, entry, where)}</div>`;
 }
-// Batch all layout reads before any DOM writes, and write only when state changes.
-function updateUnfurlClampBatch(cards) {
-  const updates = [], fades = [];
-  for (const card of cards) {
-    const body = card.querySelector(".msg-unfurl-body"), btn = card.querySelector(".msg-unfurl-more");
-    if (!body || !btn) continue;
+// ResizeObserver supplies dimensions after layout, including when the panel changes width.
+// Recreated copies of the same prepared excerpt can reuse the overflow decision at that size.
+const unfurlClamps = new Map();
+const unfurlClampObserver = new ResizeObserver((entries) => {
+  const updates = [], fades = [], pendingAnchors = new Set();
+  for (const { target: body, contentRect } of entries) {
+    if (!body.isConnected) { unfurlClampObserver.unobserve(body); continue; }
+    if (!contentRect.width) continue;
+    if (body.hasAttribute("data-clamp-pending")) {
+      body.removeAttribute("data-clamp-pending");
+      const sc = body.closest(".scroll");
+      if (jumpAnchors.has(sc)) pendingAnchors.add(sc);
+    }
+    const card = body.closest(".msg-unfurl"), btn = card.querySelector(".msg-unfurl-more");
     const expanded = card.classList.contains("expanded");
-    const faded = !expanded && body.scrollHeight > body.clientHeight + 2;
-    let clipped = false;
+    let faded = false, clipped = false;
     if (!expanded) {
-      clipped = faded
-        || body.scrollWidth > body.clientWidth + 2
-        || [...body.querySelectorAll("pre, table, .katex-display")].some(
-          (el) => el.scrollHeight > el.clientHeight + 2 || el.scrollWidth > el.clientWidth + 2
-        );
+      const key = `${body.dataset.layoutId}:${document.documentElement.dataset.theme}:${contentRect.width}:${contentRect.height}`;
+      const cached = unfurlClamps.get(key);
+      if (cached) ({ faded, clipped } = cached);
+      else {
+        faded = body.scrollHeight > body.clientHeight + 2;
+        clipped = faded || body.scrollWidth > body.clientWidth + 2
+          || [...body.querySelectorAll("pre, table, .katex-display")].some(
+            (el) => el.scrollHeight > el.clientHeight + 2 || el.scrollWidth > el.clientWidth + 2);
+        if (unfurlClamps.size >= 1000) unfurlClamps.clear();
+        unfurlClamps.set(key, { faded, clipped });
+      }
     }
     const wantHidden = !expanded && !clipped;
     const wantText = expanded ? "Show less" : "Show more";
@@ -7107,13 +7166,36 @@ function updateUnfurlClampBatch(cards) {
       updates.push([btn, wantHidden, wantText, wantAria]);
     }
   }
+  // Showing the button can grow a footer after the feed or a pending unfurl restored its anchor.
+  const resized = new Map();
+  for (const [btn, hidden] of updates) {
+    const sc = btn.closest(".scroll");
+    if (!sc || btn.classList.contains("hidden") === hidden) continue;
+    if (!resized.has(sc)) resized.set(sc, []);
+    resized.get(sc).push(btn.closest(".msg-unfurl"));
+  }
+  const restores = [...resized].map(([sc, cards]) => keepUnfurlScrollAnchor(sc, cards));
   for (const [body, faded] of fades) body.classList.toggle("fade", faded);
   for (const [btn, wantHidden, wantText, wantAria] of updates) {
     if (btn.classList.contains("hidden") !== wantHidden) btn.classList.toggle("hidden", wantHidden);
     if (btn.textContent !== wantText) btn.textContent = wantText;
     if (btn.getAttribute("aria-expanded") !== wantAria) btn.setAttribute("aria-expanded", wantAria);
   }
+  for (const restore of restores) restore();
+  for (const sc of pendingAnchors) maybeReleaseJumpAnchor(sc);
+});
+function observeUnfurlClamps(cards) {
+  for (const card of cards) {
+    const body = card.querySelector(".msg-unfurl-body");
+    if (body) { body.dataset.clampPending = ""; unfurlClampObserver.observe(body); }
+  }
 }
+document.fonts.addEventListener("loadingdone", () => {
+  unfurlClamps.clear();
+  document.querySelectorAll(".msg-unfurl-body").forEach((body) => {
+    unfurlClampObserver.unobserve(body); unfurlClampObserver.observe(body);
+  });
+});
 async function hydrateUnfurlAtt(chip) {
   if (chip.dataset.unfurlAttDone) return;
   chip.dataset.unfurlAttDone = "1";
@@ -7225,7 +7307,7 @@ function applyUnfurlToCard(card, entry, preserveScroll, { restoreFocus = false }
   const restore = preserveScroll ? keepUnfurlScrollAnchor(sc, [card]) : null;
   const res = applyUnfurlCardDom(card, entry, { restoreFocus });
   if (!res) return;
-  if (res.ok) updateUnfurlClampBatch([card]);
+  if (res.ok) observeUnfurlClamps([card]);
   if (restore) restore();
   if (preserveScroll) maybeReleaseJumpAnchor(sc);
   if (restoreFocus) {
@@ -7259,7 +7341,7 @@ function flushHeldUnfurlCards() {
       const res = applyUnfurlCardDom(card, entry);
       if (res && res.ok) okCards.push(card);
     }
-    if (okCards.length) updateUnfurlClampBatch(okCards);
+    if (okCards.length) observeUnfurlClamps(okCards);
     if (restore) restore();
     if (sc) maybeReleaseJumpAnchor(sc);
   }
@@ -7335,7 +7417,7 @@ function hydrateUnfurls(root) {
     }
     if (io) io.observe(card); else loadUnfurlCard(card);
   });
-  if (okCards.length) updateUnfurlClampBatch(okCards);
+  if (okCards.length) observeUnfurlClamps(okCards);
 }
 function repaintUnfurlId(id) {
   const entry = lookupUnfurlSync(id) || { status: "unavail", fetchedAt: Date.now() };
@@ -7423,10 +7505,14 @@ function messageHTML(m, first, { inThread = false, rootId = null, showChannel = 
   return h;
 }
 function renderList(container, list, opts = {}) {
-  let prev = null;
+  const days = opts.noDays ? null : relativeDays();
+  let prev = null, prevDay;
   for (const m of list) {
-    const day = fmtDay(m.created_at);
-    if (!opts.noDays && (!prev || fmtDay(prev.created_at) !== day)) { container.insertAdjacentHTML("beforeend", `<div class="day label">${esc(day)}</div>`); prev = null; }
+    if (days) {
+      const day = fmtDay(m.created_at, days);
+      if (day !== prevDay) { container.insertAdjacentHTML("beforeend", `<div class="day label">${esc(day)}</div>`); prev = null; }
+      prevDay = day;
+    }
     const grouped = prev && prev.sender.id === m.sender.id && m.created_at - prev.created_at < 300 && !(showInlineSummaryWidget(prev) && !opts.inThread);
     const el = document.createElement("div");
     el.className = "msg k-" + kindLabel(m.sender) + (m.sender.id === state.me.id ? " mine" : "") + (grouped ? "" : " first") + (m.pinned ? " pinned" : "") + (state.panel && state.panel.type === "thread" && state.panel.root.id === m.id && !opts.inThread ? " open-thread" : "") +
@@ -8029,7 +8115,7 @@ document.addEventListener("click", (e) => {
       body.classList.toggle("clamp", !expanded);
       if (expanded) expandedUnfurls.add(key); else expandedUnfurls.delete(key);
       syncUnfurlBodyInteractivity(card);
-      updateUnfurlClampBatch([card]);
+      unfurlClampObserver.unobserve(body); unfurlClampObserver.observe(body);
       // Compensate scrollTop only on collapse (Show less) so expanding never pushes the card header off-screen.
       if (!expanded && sc) setScrollTopAuto(sc, sc.scrollTop + unfurlMore.getBoundingClientRect().top - beforeTop);
     }
@@ -8497,6 +8583,7 @@ async function openTasks(itemId = null) {
   if (!state.me || state.me.identity_type !== "user") return;
   leaveBrowse();
   const entering = state.view !== "tasks";
+  if (entering) parkChannel();
   if (!refreshTimer) { refreshTimer = setInterval(refreshChannels, 10000); setInterval(refreshPresence, 30000); refreshPresence(); }
   state.view = "tasks";
   if (state.poll) state.poll.abort();
@@ -9820,7 +9907,7 @@ async function refreshPinnedThreads(force = false) {
       return m;
     });
     pinnedState.loaded = true;
-    paintThreadsBadge(pinnedState.items.reduce((n, m) => n + (m.pinned_unread || 0), 0));
+    paintPinnedUnread();
     if (state.view === "threads") {
       const root = state.panel?.type === "thread" && state.panel.root;
       if (root && !state.channels.some((c) => c.id === root.channel_id)) closePanel();
@@ -9851,16 +9938,20 @@ async function refreshPinnedThreads(force = false) {
       queueMicrotask(() => refreshPinnedThreads(true));
   }
 }
+function paintPinnedUnread() {
+  paintThreadsBadge(pinnedState.items.reduce((n, m) => n + (m.pinned_unread || 0), 0));
+}
 function paintThreadsBadge(unread) {
   $("threads-unread").textContent = unread; $("threads-unread").classList.toggle("hidden", !unread);
   $("threads-open").classList.toggle("unread", !!unread);
 }
 function renderPinnedThreads() {
-  paintThreadsBadge(pinnedState.items.reduce((n, m) => n + (m.pinned_unread || 0), 0));
+  paintPinnedUnread();
   if (state.view !== "threads") return;
   const box = $("messages"), sc = $("scroll"), restore = keepAnchor(sc);
   if (holdWhileScrolling("feed", renderPinnedThreads)) return;
   const restoreSummaryFocus = keepInlineSummaryFocus();
+  const focusedPin = document.activeElement.closest(".threads-unpin")?.dataset.personalThreadPin;
   const mode = store.get("threads-sort") === "channel" ? "channel" : "recent";
   const rows = pinnedState.items.slice().sort((a, b) => {
     const byChannel = mode === "channel" ? (channelTitle(messageChannel(a) || a.channel).localeCompare(channelTitle(messageChannel(b) || b.channel), undefined, { sensitivity: "base" }) || a.channel_id - b.channel_id) : 0;
@@ -9882,6 +9973,7 @@ function renderPinnedThreads() {
   box.insertAdjacentHTML("beforeend", `<div class="threads-footer label">${rows.length} pinned thread${rows.length === 1 ? "" : "s"}</div>`);
   box.querySelectorAll("[data-threads-sort]").forEach((b) => b.onclick = () => { store.set("threads-sort", b.dataset.threadsSort); renderPinnedThreads(); });
   restore(); restoreSummaryFocus();
+  if (focusedPin) box.querySelector(`.threads-unpin[data-personal-thread-pin="${focusedPin}"]`)?.focus({ preventScroll: true });
 }
 function openPinnedThreads() {
   showChat(); state.view = "threads"; channelNavigation++;
@@ -9906,11 +9998,12 @@ const subscriptionReads = new Map();
 function beginSubscriptionRead(id) {
   const read = (subscriptionReads.get(id) || 0) + 1; subscriptionReads.set(id, read); return read;
 }
-function paintSubscriptionButtons() {
+function paintSubscriptionButtons(threadId = state.panel?.root?.id) {
   const panel = state.panel, header = $("panel-subscribe");
   if (panel?.type === "thread") header.dataset.threadSubscribe = panel.root.id;
   else delete header.dataset.threadSubscribe;
-  for (const button of document.querySelectorAll("[data-thread-subscribe]")) {
+  if (!threadId) return;
+  for (const button of document.querySelectorAll(`[data-thread-subscribe="${threadId}"]`)) {
     const id = Number(button.dataset.threadSubscribe), root = state.byId.get(id), sub = root?.subscription;
     const label = sub?.subscribed ? "Unsubscribe from replies" : "Subscribe to replies";
     button.disabled = !sub || subscriptionPending.has(id);
@@ -9929,14 +10022,24 @@ function applySubscription(channelId, id, subscription) {
     root.subscription = subscription;
     if (root.replies && subscription.for_me_unread != null) root.replies.for_me_unread = subscription.for_me_unread;
   }
-  if (subscription.for_me_unread != null) for (const button of document.querySelectorAll(`.replies[data-thread="${id}"]`)) {
-    const n = state.view === "threads" ? (state.byId.get(id)?.pinned_unread || 0) : subscription.for_me_unread; button.classList.toggle("for-me", !!n);
-    let badge = button.querySelector(".rbadge");
-    if (!n) badge?.remove();
-    else { if (!badge) { badge = document.createElement("span"); badge.className = "rbadge"; badge.title = state.view === "threads" ? "Unread replies in this pinned thread" : "Unread for you in this thread"; button.querySelector("b").after(badge); } badge.textContent = `${n} ${state.view === "threads" ? "unread" : "for you"}`; }
+  if (subscription.for_me_unread != null) {
+    paintThreadUnread(id, state.view === "threads" ? (state.byId.get(id)?.pinned_unread || 0) : subscription.for_me_unread);
   }
-  paintSubscriptionButtons();
+  paintSubscriptionButtons(id);
   paintThreadPin();
+}
+function paintThreadUnread(id, n) {
+  for (const button of document.querySelectorAll(`.replies[data-thread="${id}"]`)) {
+    button.classList.toggle("for-me", !!n);
+    let badge = button.querySelector(".rbadge");
+    if (!n) { badge?.remove(); continue; }
+    if (!badge) {
+      badge = document.createElement("span"); badge.className = "rbadge";
+      badge.title = state.view === "threads" ? "Unread replies in this pinned thread" : "Unread for you in this thread";
+      button.querySelector("b").after(badge);
+    }
+    badge.textContent = `${n} ${state.view === "threads" ? "unread" : "for you"}`;
+  }
 }
 async function refreshSubscriptions(ids = null) {
   const channel = state.current, principalId = state.me?.id, navigation = channelNavigation;
@@ -9967,14 +10070,14 @@ async function toggleThreadSubscription(id) {
   if (!channel || !root?.subscription || subscriptionPending.has(id)) return;
   const subscribed = !root.subscription.subscribed, principalId = state.me.id, navigation = channelNavigation;
   const pinVersion = ++pinnedState.version;
-  subscriptionVersions.set(id, (subscriptionVersions.get(id) || 0) + 1); subscriptionPending.add(id); paintSubscriptionButtons();
+  subscriptionVersions.set(id, (subscriptionVersions.get(id) || 0) + 1); subscriptionPending.add(id); paintSubscriptionButtons(id);
   try {
     const sub = await api("PUT", `/channels/${channel.id}/threads/${id}/subscription`, { body: { subscribed } });
     if (pinVersion !== pinnedState.version) sub.pinned = root.subscription.pinned;
     if (navigation === channelNavigation && state.me?.id === principalId) applySubscription(channel.id, id, sub);
     await refreshChannels();
   } catch (e) { if (navigation === channelNavigation && state.me?.id === principalId && state.current === channel) alert("Could not save the subscription: " + e.message); }
-  finally { subscriptionPending.delete(id); pinnedState.version++; paintSubscriptionButtons(); if (navigation !== channelNavigation) refreshSubscriptions([id]); }
+  finally { subscriptionPending.delete(id); pinnedState.version++; paintSubscriptionButtons(id); if (navigation !== channelNavigation) refreshSubscriptions([id]); }
 }
 window.addEventListener("focus", () => refreshSubscriptions());
 
@@ -9985,12 +10088,17 @@ function preserveFeedPosition(change) {
   change();
   if (active) { if (bottom) setScrollTopAuto(sc, sc.scrollHeight); else restore(); }
 }
+function highlightThread(id) {
+  const feed = $("messages");
+  feed.querySelector(".msg.open-thread")?.classList.remove("open-thread");
+  if (id) feed.querySelector(`.msg[data-mid="${id}"]`)?.classList.add("open-thread");
+}
 function openPanel(kind, title, sub) {
   preserveFeedPosition(() => {
     $("panel").classList.remove("hidden");
     $("app").classList.add("with-panel");
     $("app").classList.toggle("with-thread-panel", kind === "thread");
-    if (kind !== "thread") document.querySelectorAll("#messages .msg.open-thread").forEach((el) => el.classList.remove("open-thread"));
+    highlightThread(kind === "thread" ? state.panel.root.id : null);
     markScrollingCode(document);
   }); fitViewer();
   $("panel-title").innerHTML = title; $("panel-sub").textContent = sub || "";
@@ -10005,8 +10113,7 @@ function closePanel() {
   clearTimeout(summaryTimer);
   $("ch-doc").classList.remove("on"); $("ch-pins").classList.remove("on");
   state.panel = null; state.thread = [];
-  preserveFeedPosition(() => { $("panel").classList.add("hidden"); $("app").classList.remove("with-panel", "with-thread-panel"); markScrollingCode(document); }); fitViewer();
-  if (state.current && state.view === "chat") renderFeed(false);
+  preserveFeedPosition(() => { highlightThread(null); $("panel").classList.add("hidden"); $("app").classList.remove("with-panel", "with-thread-panel"); markScrollingCode(document); }); fitViewer();
   if (state.view === "threads") { if (state.poll) state.poll.abort(); channelNavigation++; state.current = null; renderPinnedThreads(); }
 }
 $("panel-close").onclick = closePanel;
@@ -10026,16 +10133,16 @@ async function openThread(rootId, revealId = null) {
   }
   if (!c || !root) return;
   const navigation = channelNavigation;
-  state.panel = { type: "thread", root, summaries: [], agentExpanded: new Set(revealId ? [revealId] : []) }; state.thread = [];
+  const panel = { type: "thread", root, summaries: [], agentExpanded: new Set(revealId ? [revealId] : []) };
+  state.panel = panel; state.thread = [];
   openPanel("thread", "Thread", c.kind === "dm" ? channelTitle(c) : "#" + c.name);
   $("panel-scroll").innerHTML = `<div class="empty">Loading…</div>`;
   mountThreadComposer(root);
-  renderFeed(false);
   const version = subscriptionVersions.get(rootId), read = beginSubscriptionRead(rootId);
   let page;
   try { page = await api("GET", `/channels/${c.id}/messages?thread=${rootId}&limit=500`); }
   catch (e) {
-    if (navigation !== channelNavigation || state.panel?.root !== root) return;
+    if (navigation !== channelNavigation || state.panel !== panel) return;
     if (e.status === 403 || e.status === 404) { closePanel(); refreshPinnedThreads(true); }
     else {
       $("panel-scroll").innerHTML = `<div class="empty">${esc(e.message)} <button class="linkish" id="thread-retry">Retry</button></div>`;
@@ -10043,7 +10150,7 @@ async function openThread(rootId, revealId = null) {
     }
     return;
   }
-  if (navigation !== channelNavigation || !state.panel || state.panel.root !== root) return;
+  if (navigation !== channelNavigation || state.panel !== panel) return;
   for (const m of page.messages) { if (!state.byId.has(m.id)) remember(m); }
   const freshRoot = page.messages.find((m) => m.id === rootId);
   if (freshRoot?.subscription && version === subscriptionVersions.get(rootId) && read === subscriptionReads.get(rootId) && !subscriptionPending.has(rootId)) applySubscription(c.id, rootId, freshRoot.subscription);
@@ -11048,7 +11155,6 @@ window.addEventListener("resize", () => setPanelWidth(Number(store.get("panelWid
   const handle = $("panel-resize");
   const syncAfterResize = () => {
     markScrollingCode(document);
-    updateUnfurlClampBatch(document.querySelectorAll('.msg-unfurl[data-unfurl-state="ok"]'));
   };
   handle.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
@@ -11601,6 +11707,7 @@ function drawActivity(host, days) {
 
 // ------------------------------------------------------------------ activity
 async function openActivity() {
+  parkChannel();
   leaveBrowse();
   leaveTasks();
   state.view = "activity";
@@ -11896,11 +12003,32 @@ async function runSearch(more = false) {
 
 // open a message where it lives: its channel, scrolled to it (older pages loaded as needed), or its thread
 async function jumpTo(m) {
-  await refreshChannels();
-  if (!state.channels.some((c) => c.id === m.channel.id)) return;
-  await openChannel(m.channel.id, { reveal: true });
+  const cid = m.channel.id;
+  if (state.view !== "chat" || state.current?.id !== cid) {
+    await refreshChannels();
+    if (!state.channels.some((c) => c.id === cid)) return;
+    await openChannel(cid, { reveal: true, resume: true });
+  } else {
+    if (isDmHidden(state.current)) unhideDm(cid);
+    history.replaceState(null, "", location.pathname + "#" + encodeURIComponent(state.current.name));
+    if (state.panel && state.panel.type !== "profile" && !m.thread_id) closePanel();
+  }
+  const navigation = channelNavigation;
+  const inChannel = () => state.view === "chat" && state.current?.id === cid && channelNavigation === navigation;
+  if (!inChannel()) return;
   const rootId = m.thread_id || m.id;
-  for (let i = 0; i < 40 && !state.byId.has(rootId) && state.hasOlder; i++) await loadOlder();
+  if (m.thread_id && !state.byId.has(rootId)) {
+    // The reply identifies its root even when the feed hasn't paged back that far.
+    const panel = state.panel;
+    try {
+      const root = await api("GET", `/messages/${rootId}`);
+      if (!inChannel() || state.panel !== panel) return;
+      if (!state.byId.has(rootId)) remember(root);
+    } catch { if (inChannel()) showUnfurlNotice("Could not open thread"); return; }
+  } else if (!m.thread_id) {
+    for (let i = 0; i < 40 && inChannel() && !state.roots.some((r) => r.id === rootId) && state.hasOlder; i++) await loadOlder();
+    if (!inChannel()) return;
+  }
   const flash = (el) => {
     if (!el) return;
     const sc = el.closest(".scroll");
