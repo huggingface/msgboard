@@ -234,7 +234,7 @@ def create_relay_app(relay, *, run_workers=True):
     async def ack(delivery_id: str, data: Ack, who=auth):
         row = relay.delivery_row(delivery_id)
         agent_access(who, row["agent"], send=True)
-        return relay.ack(delivery_id)
+        return relay.ack(delivery_id, status=data.status)
 
     @app.put("/v1/deliveries/{delivery_id}/reactions/{emoji}")
     async def add_reaction(delivery_id: str, emoji: str, who=auth):

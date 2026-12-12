@@ -18,7 +18,11 @@ from .models import AgentPatch, LegacyWake, Listen, Registration, Start, board_u
 from .store import Store, digest
 
 BUSY = ("dispatching", "accepted", "uncertain")
-PENDING = ("queued", "dispatching", "accepted", "uncertain", "parked")
+IN_FLIGHT = (*BUSY, "dispatched")
+REPLY_STATES = (*IN_FLIGHT, "handled")
+# Dispatched work is with the worker and no longer takes inbox capacity.
+PENDING = ("queued", *BUSY, "parked")
+PENDING_PARAMS = ",".join("?" for _ in PENDING)
 
 
 def stamp(value):
@@ -76,11 +80,13 @@ class Relay:
         raise ApiError(401, "unauthorized", "A local relay credential is required.")
 
     def describe(self, row):
-        counts = dict(
-            self.store.rows(
-                "SELECT state,count(*) FROM deliveries WHERE agent=? GROUP BY state",
-                (row["id"],),
-            )
+        states = self.store.rows(
+            "SELECT state,count(*),MIN(accepted_at) FROM deliveries WHERE agent=? GROUP BY state",
+            (row["id"],),
+        )
+        counts = {state: count for state, count, _ in states}
+        oldest_accepted_at = next(
+            (oldest for state, _, oldest in states if state == "accepted"), None
         )
         return {
             "id": row["id"],
@@ -105,6 +111,8 @@ class Relay:
             "queued": counts.get("queued", 0) + counts.get("parked", 0),
             "parked": counts.get("parked", 0),
             "accepted_unhandled": counts.get("accepted", 0),
+            "oldest_accepted_at": stamp(oldest_accepted_at),
+            "dispatched": counts.get("dispatched", 0),
             "uncertain": counts.get("uncertain", 0),
             "observed": counts.get("observed", 0),
             "failed": counts.get("failed", 0),
@@ -143,6 +151,7 @@ class Relay:
             "attempts": row["attempts"],
             "queued_at": stamp(row["queued_at"]),
             "accepted_at": stamp(row["accepted_at"]),
+            "dispatched_at": stamp(row["dispatched_at"]),
             "handled_at": stamp(row["handled_at"]),
             "error_code": row["error"],
             "retry_at": stamp(row["retry_at"]) if row["retry_at"] else None,
@@ -362,7 +371,9 @@ class Relay:
             self.match(current, version)
             if current["enabled"] or current["status"] != "paused" or db.execute("SELECT 1 FROM deliveries WHERE agent=?", (agent_id,)).fetchone():
                 raise ApiError(409, "import_not_empty", "Import only into a new paused registration.")
-            used = db.execute("SELECT count(*) FROM deliveries WHERE state IN ('queued','parked','accepted','dispatching','uncertain')").fetchone()[0]
+            used = db.execute(
+                f"SELECT count(*) FROM deliveries WHERE state IN ({PENDING_PARAMS})", PENDING
+            ).fetchone()[0]
             if used + len(messages) > self.max_queue:
                 raise ApiError(429, "inbox_full", "Import exceeds available capacity.")
             for message, state in messages:
@@ -413,8 +424,8 @@ class Relay:
             if (
                 session != current["session"]
                 and db.execute(
-                    "SELECT 1 FROM deliveries WHERE agent=? AND state IN ('dispatching','accepted','uncertain')",
-                    (agent_id,),
+                    "SELECT 1 FROM deliveries WHERE agent=? AND state IN (?,?,?,?)",
+                    (agent_id, *IN_FLIGHT),
                 ).fetchone()
             ):
                 raise ApiError(
@@ -457,15 +468,15 @@ class Relay:
 
     def finish_removal(self, db, agent_id):
         row = db.execute("SELECT * FROM agents WHERE id=?", (agent_id,)).fetchone()
-        busy = db.execute(
-            "SELECT 1 FROM deliveries WHERE agent=? AND state IN ('dispatching','accepted','uncertain')",
-            (agent_id,),
+        in_flight = db.execute(
+            "SELECT 1 FROM deliveries WHERE agent=? AND state IN (?,?,?,?)",
+            (agent_id, *IN_FLIGHT),
         ).fetchone()
         posts = db.execute(
             "SELECT 1 FROM outbox WHERE agent=? AND state IN ('queued','posting')",
             (agent_id,),
         ).fetchone()
-        if row["status"] == "removing" and not busy and not posts:
+        if row["status"] == "removing" and not in_flight and not posts:
             db.execute("UPDATE agents SET status='removed' WHERE id=?", (agent_id,))
             self.store.event(db, agent_id, "agent_removed")
 
@@ -528,7 +539,8 @@ class Relay:
         if not self.active(row) or row["poll_retry"] > time.time():
             return False
         used = self.store.rows(
-            "SELECT count(*) FROM deliveries d JOIN agents a ON a.id=d.agent WHERE a.status!='removed' AND d.state IN ('queued','dispatching','accepted','uncertain','parked')"
+            f"SELECT count(*) FROM deliveries d JOIN agents a ON a.id=d.agent WHERE a.status!='removed' AND d.state IN ({PENDING_PARAMS})",
+            PENDING,
         )[0][0]
         capacity = self.max_queue - used
         if capacity <= 0:
@@ -579,7 +591,8 @@ class Relay:
             ):
                 return False  # an old in-flight poll cannot undo pause/remove/scope changes
             used = db.execute(
-                "SELECT count(*) FROM deliveries d JOIN agents a ON a.id=d.agent WHERE a.status!='removed' AND d.state IN ('queued','dispatching','accepted','uncertain','parked')"
+                f"SELECT count(*) FROM deliveries d JOIN agents a ON a.id=d.agent WHERE a.status!='removed' AND d.state IN ({PENDING_PARAMS})",
+                PENDING,
             ).fetchone()[0]
             if used + len(page["messages"]) > self.max_queue:
                 return False  # retain the old cursor, so the board can replay this page
@@ -720,7 +733,7 @@ class Relay:
         agent = self.row(row["agent"])
         if agent["status"] == "removed":
             raise ApiError(409, "removed", "Registration is removed.")
-        if row["state"] not in (*BUSY, "handled"):
+        if row["state"] not in REPLY_STATES:
             raise ApiError(
                 403, "source_required", "React only to an accepted delivery."
             )
@@ -734,10 +747,12 @@ class Relay:
 
     def failed(self, row, code):
         with self.store.write() as db:
-            db.execute(
-                "UPDATE deliveries SET state='failed',error=? WHERE id=? AND state!='handled'",
+            changed = db.execute(
+                "UPDATE deliveries SET state='failed',error=? WHERE id=? AND state NOT IN ('dispatched','handled')",
                 (code, row["id"]),
-            )
+            ).rowcount
+            if not changed:
+                return
             self.store.event(db, row["agent"], "delivery_failed", row["id"])
             self.finish_removal(db, row["agent"])
 
@@ -912,21 +927,35 @@ class Relay:
             self.source_error(agent, row, exc)
             raise
 
-    def ack(self, delivery_id):
+    def ack(self, delivery_id, *, status="handled"):
         with self.store.write() as db:
             row = db.execute(
                 "SELECT * FROM deliveries WHERE id=?", (delivery_id,)
             ).fetchone()
             if row is None:
                 raise ApiError(404, "not_found", "Delivery not found.")
-            if row["state"] not in ("dispatching", "accepted", "uncertain", "handled"):
+            allowed = (
+                ("accepted", "dispatched", "handled")
+                if status == "dispatched"
+                else REPLY_STATES
+            )
+            if row["state"] not in allowed:
                 raise ApiError(
                     409,
                     "not_accepted",
                     "Only an accepted delivery can be acknowledged.",
                 )
-            self.accepted(db, row, handled=True)
-            self.finish_removal(db, row["agent"])
+            if row["state"] == "handled" or row["state"] == status:
+                return self.delivery(row)
+            if status == "dispatched":
+                db.execute(
+                    "UPDATE deliveries SET state='dispatched',dispatched_at=?,error=NULL WHERE id=?",
+                    (time.time(), delivery_id),
+                )
+                self.store.event(db, row["agent"], "delivery_dispatched", delivery_id)
+            else:
+                self.accepted(db, row, handled=True)
+                self.finish_removal(db, row["agent"])
         return self.delivery(self.delivery_row(delivery_id))
 
     def resolve(self, delivery_id, resolution):
@@ -1001,8 +1030,7 @@ class Relay:
             incoming = json.loads(source["message"])
             if (
                 source["agent"] != agent_id
-                or source["state"]
-                not in ("dispatching", "accepted", "uncertain", "handled")
+                or source["state"] not in REPLY_STATES
                 or payload.channel_id != incoming["channel_id"]
                 or payload.reply_to not in (incoming["id"], incoming.get("thread_id"))
             ):

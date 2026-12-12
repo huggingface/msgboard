@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS deliveries (
  seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL,
  agent TEXT NOT NULL REFERENCES agents(id), message_id INTEGER NOT NULL, message TEXT NOT NULL,
  state TEXT NOT NULL, adapter TEXT, session TEXT, queued_at REAL NOT NULL,
- accepted_at REAL, handled_at REAL, attempts INTEGER NOT NULL DEFAULT 0,
+ accepted_at REAL, dispatched_at REAL, handled_at REAL, attempts INTEGER NOT NULL DEFAULT 0,
  retry_at REAL NOT NULL DEFAULT 0, error TEXT, evidence TEXT, UNIQUE(agent, message_id)
 );
 CREATE INDEX IF NOT EXISTS delivery_agent_state ON deliveries(agent,state,seq);
@@ -111,6 +111,8 @@ class Store:
                 self.db.execute("ALTER TABLE agents ADD COLUMN strict_scope INTEGER NOT NULL DEFAULT 0")
             with self.write() as db:
                 columns = {r[1] for r in db.execute("PRAGMA table_info(deliveries)")}
+                if "dispatched_at" not in columns:
+                    db.execute("ALTER TABLE deliveries ADD COLUMN dispatched_at REAL")
                 if "mention" not in columns:
                     db.execute("ALTER TABLE deliveries ADD COLUMN mention INTEGER NOT NULL DEFAULT 0")
                     for row in db.execute("SELECT d.id,d.message,a.principal FROM deliveries d JOIN agents a ON a.id=d.agent").fetchall():

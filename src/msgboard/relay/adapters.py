@@ -107,6 +107,7 @@ class HTTPAdapter:
                 text += "\nYour own board token (for normal history, files and tasks, no new listener): " + target["board_token_file"]
             text += (
                 f"\nExplicit ACK: POST {relay_url}/v1/deliveries/{delivery['id']}/ack with JSON {{\"status\":\"handled\"}} using ONLY your worker credential. "
+                "For async work (~2 min or more), ACK immediately with {\"status\":\"dispatched\"} or {\"status\":\"handled\"} once you've dispatched the work and your initial reply or progress box is posted, so newer messages can flow. "
                 f"Reply: POST {relay_url}/v1/agents/{delivery['agent_id']}/messages with channel_id, reply_to, body, delivery_id and a stable Idempotency-Key; inspect returned outbox id until posted before ACK. "
                 f"Reactions: PUT/DELETE {relay_url}/v1/deliveries/{delivery['id']}/reactions/<emoji>. ACK is separate from a reaction."
             )

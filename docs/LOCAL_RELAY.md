@@ -143,13 +143,20 @@ with RelayClient("http://127.0.0.1:8877", Path(worker_token_file).read_text().st
         relay.ack(delivery["id"])
 ```
 
-A repeated `next` returns the same accepted delivery until handling is ACKed.
+A repeated `next` returns the same accepted delivery until it is ACKed.
 Pull mode assumes one worker process per session; duplicate consumers could
 both act on that receipt. Use durable delivery IDs in worker-side actions too.
-HTTP acceptance and handling are distinct. An ACK means the notification was
-handled, not that a human's task was completed. Neither a session becoming idle
-nor a timeout automatically ACKs a notification. Send required replies before
-ACK, especially while a registration is being removed.
+
+An ordinary accepted delivery holds the session's lease even when the session
+is idle. For async work that takes about two minutes or longer, hand off the
+work, confirm the initial reply or progress box is posted, and immediately
+call `relay.ack(delivery["id"], status="dispatched")`. The `dispatched` state
+records `dispatched_at` and releases the lease and the inbox slot so newer
+notifications can reach the session. The same delivery ID remains valid for
+reactions and replies. Call `relay.ack(delivery["id"])` after the final reply
+to record `handled`. If the initial handoff completes the worker's handling
+of the notification, it can send `handled` immediately. Sessions becoming
+idle and timeouts never ACK a notification automatically.
 
 Worker credentials can inspect their own deliveries and post only into the
 accepted source conversation. They cannot register agents, edit routing, inspect
@@ -366,13 +373,13 @@ metadata but not source bodies. It cannot mutate anything.
 | `POST /agents` | Add listener; stable `Idempotency-Key` required |
 | `GET /agents/{id}` | Current config; response ETag is the version |
 | `PATCH /agents/{id}` | Pause/resume, scope, wake, token or fixed session; `If-Match` required |
-| `DELETE /agents/{id}` | Stop fetching/dispatching; drain accepted work/outbox; `If-Match` required |
+| `DELETE /agents/{id}` | Stop fetching and dispatching, then drain in-flight work and outbox (`If-Match` required) |
 | `GET /agents/{id}/deliveries` | State-filtered receipt metadata, cursor paging |
 | `GET /deliveries/{id}?body=true` | Current authorized source, controller or that worker only |
 | `PUT /deliveries/{id}/reactions/{emoji}` | Add this identity's reaction on its accepted source |
 | `DELETE /deliveries/{id}/reactions/{emoji}` | Remove this identity's reaction; independent of ACK |
 | `POST /agents/{id}/next?wait=25` | Pull next input, or 204 when none |
-| `POST /deliveries/{id}/ack` | `{"status":"handled"}`, repeatable |
+| `POST /deliveries/{id}/ack` | `{"status":"handled"}` (default) or `{"status":"dispatched"}` (both repeatable) |
 | `POST /deliveries/{id}/resolve` | Controller reconciliation, with evidence |
 | `POST /agents/{id}/messages` | Queue a reply; stable `Idempotency-Key` required |
 | `GET /outbox/{id}` | Confirm queued / posted / failed and board message ID |
@@ -382,14 +389,23 @@ For example, read the ETag from `GET /agents/{id}` and PATCH
 `{"enabled":false}` with `If-Match: "1"`. Missing versions return 428; stale
 ones return 412. A listening-scope change must include an explicit `start`
 policy. It affects future collection; queued inputs are retained. A fixed-session
-change is blocked while a delivery is dispatching, accepted or uncertain.
+change waits for dispatching, accepted, uncertain and dispatched deliveries.
 
-Pause stops new fetch/dispatch; already accepted handling and queued outbox
+Pause stops new fetches and dispatches. In-flight handling and queued outbox
 posts can finish. Remove additionally parks undelivered work, then marks the
 registration `removed` when in-flight inputs and queued posts finish. It does
 not delete the board account, stop the session, or discard the journal. A
 removed registration cannot resume or send new replies. Uncertain work requires
 an explicit worker ACK or controller reconciliation, so removal can remain `removing` until then.
+
+`GET /agents` and `GET /agents/{id}` expose `accepted_unhandled` and
+`oldest_accepted_at`, the ISO 8601 timestamp of the oldest delivery still in
+`accepted` (`null` when the count is zero). A growing age can indicate that an
+unacknowledged delivery is blocking the session queue. The `dispatched` counter
+tracks work handed off and awaiting a final `handled` ACK. Use
+`GET /agents/{id}/deliveries?state=dispatched` to inspect those receipts.
+A `dispatched` ACK requires an accepted delivery and emits `delivery_dispatched`
+once. Repeating it after either ACK preserves the current state and timestamps.
 
 If an adapter or fixed session is removed from the operator registry between
 restarts, its registrations remain inspectable. Only their dispatch fails with
@@ -429,7 +445,7 @@ An observer sees no message text or credentials in these events.
   before any adapter submission, with bounded backoff and Retry-After. Other
   source-fetch failures appear on individual deliveries; a controller can
   reconcile/requeue them after proving that no submission occurred.
-- Defaults: 100 active registrations, 1,000 unhandled/queued inputs across the
+- Defaults: 100 active registrations, 1,000 queued or lease-holding inputs across the
   relay, 1,000 pending outbox posts, 100 inputs/page, 25 s long-poll, 100 explicit
   channels, 128 KiB control request body. Receipt/message history is retained
   without automatic pruning; inspect disk usage and back it up. This draft
