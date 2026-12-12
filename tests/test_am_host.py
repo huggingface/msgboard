@@ -84,12 +84,13 @@ def test_am_host_bridge_and_standalone_unchanged(env):
                 """([target, agents]) => {
                   const f = document.getElementById("f").contentWindow;
                   f.postMessage({ type: "msgboard:active", active: true }, target);
-                  f.postMessage({ type: "am:host", agents, workingCount: 2, label: "Workspace" }, target);
+                  f.postMessage({ type: "am:host", agents, label: "Workspace" }, target);
                 }""",
                 [env.url, [my_linked["id"], other_agent["id"]]],
             )
             pw.expect(frame.locator("aside .brand .am-switch")).to_be_visible()
-            pw.expect(frame.locator("aside .brand .am-switch .am-badge")).to_have_text("2")
+            pw.expect(frame.locator("aside .brand .am-switch .am-badge")).to_have_count(0)
+            page2.wait_for_function("window.__msgs.some(m => m && m.type === 'am:switch-visible' && m.visible === true)")
 
             # Clicking >_ sends am:open.
             frame.locator("aside .brand .am-switch").click()
@@ -134,6 +135,10 @@ def test_am_host_bridge_and_standalone_unchanged(env):
             )
             pw.expect(frame.locator("#am-open-session")).to_be_visible()
             assert dm_posts == []
+
+            # Hiding #app (e.g. sign-out / 401 login screen) reports am:switch-visible=false.
+            child.evaluate("showLogin('signed out')")
+            page2.wait_for_function("window.__msgs.some(m => m && m.type === 'am:switch-visible' && m.visible === false)")
 
             browser.close()
     finally:

@@ -100,7 +100,6 @@ body.tabs-hidden aside .brand .tabs-reveal { display: grid; }
 /* Launcher host switch: only injected when framed inside a launcher */
 aside .brand .am-switch { position: relative; color: var(--ink); }
 aside .brand .am-switch .am-ico, .am-switch-mobile .am-ico { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-.am-switch .am-badge, .am-switch-mobile .am-badge { position: absolute; top: -1px; right: -2px; min-width: 13px; height: 13px; padding: 0 3px; border-radius: 999px; background: var(--ink); color: var(--bg); font: 600 9px/13px var(--mono); text-align: center; pointer-events: none; }
 .am-switch-mobile { display: none; position: relative; background: none; border: 0; padding: 4px; width: 28px; height: 28px; flex: none; color: var(--ink); place-items: center; }
 /* each theme's own tab look */
 [data-theme="swiss"] #board-tabs button { font-size: 12px; }
@@ -4603,6 +4602,7 @@ function showLoginBox(html) {
   clearDmUndo();
   clearUnfurlCache();
   $("app").classList.add("hidden"); $("login").classList.remove("hidden");
+  amReportSwitchVisible();
   $("login-box").innerHTML = `<div class="label">message board</div><h1>msgboard</h1>` + html;
 }
 async function showLogin(error) {
@@ -4682,6 +4682,7 @@ function finishJoin(result) {
 async function signOut() {
   clearUnfurlCache();
   inlineSummaries.clear(); clearTimeout(inlineSummaryTimer);
+  amReportSwitchVisible(false);
   try { if (state.me) await api("DELETE", "/tokens/" + encodeURIComponent(state.me.token.id)); } catch {}
   store.del("token"); location.replace(location.pathname);
 }
@@ -4707,6 +4708,7 @@ async function boot(afterSignIn = false) {
   clearUnfurlCache();
   $("login").classList.add("hidden");
   $("app").classList.remove("hidden");
+  amReportSwitchVisible();
   state.agentsFilter = { owner: "all", query: "" };
   state.settingsSort = {};
   resetPinnedThreads();
@@ -5065,9 +5067,10 @@ const BOARD_PATH = location.pathname.replace(/embed$/, "");
 if (EMBED_PARENT) window.parent.postMessage({ type: "msgboard:hello", version: 1 }, EMBED_PARENT);
 let embedActive = !EMBED_PARENT;   // a framed board waits to be told it is on screen
 // Launcher host bridge: stays null for standalone boards and normal board-in-board tabs.
-let amHost = null;   // { agents: Set<number>, workingCount: number, label: string }
+let amHost = null;   // { agents: Set<number>, label: string }
 let amLastProfileId = null;
 let amPendingDm = null;
+let amLastSwitchVisible = null;
 const AM_TERM_ICO = `<svg class="am-ico" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M4.5 6.2 7 8.2 4.5 10.2M8.5 10.2h3"/></svg>`;
 function amNotifyProfile(principalId) {
   if (!EMBED_PARENT || !amHost) return;
@@ -5075,6 +5078,14 @@ function amNotifyProfile(principalId) {
   if (next === amLastProfileId) return;
   amLastProfileId = next;
   window.parent.postMessage({ type: "am:profile", principalId: next }, EMBED_PARENT);
+}
+function amReportSwitchVisible(force) {
+  if (!EMBED_PARENT || !amHost) return;
+  const appEl = $("app");
+  const visible = typeof force === "boolean" ? force : !!(appEl && !appEl.classList.contains("hidden"));
+  if (visible === amLastSwitchVisible) return;
+  amLastSwitchVisible = visible;
+  window.parent.postMessage({ type: "am:switch-visible", visible }, EMBED_PARENT);
 }
 // Read-only navigation: never creates a DM or un-hides a hidden DM from a parent message.
 function amNavigateToAgent(principalId) {
@@ -5086,10 +5097,8 @@ function amNavigateToAgent(principalId) {
 function paintAmSwitch() {
   const on = !!(EMBED_PARENT && amHost);
   document.body.classList.toggle("am-hosted", on);
-  const count = on && amHost.workingCount > 0 ? (amHost.workingCount > 99 ? "99+" : String(amHost.workingCount)) : "";
-  const html = AM_TERM_ICO + (count ? `<span class="am-badge" aria-hidden="true">${count}</span>` : "");
   const hostName = (on && amHost.label) || "launcher";
-  const label = count ? `Switch to ${hostName} (${count} working)` : `Switch to ${hostName}`;
+  const label = `Switch to ${hostName}`;
   const brand = document.querySelector("aside .brand");
   if (brand) {
     let b = brand.querySelector(".am-switch");
@@ -5101,7 +5110,7 @@ function paintAmSwitch() {
         brand.appendChild(b);
       }
       b.title = label; b.setAttribute("aria-label", label);
-      if (b._html !== html) { b.innerHTML = html; b._html = html; }
+      if (b._html !== AM_TERM_ICO) { b.innerHTML = AM_TERM_ICO; b._html = AM_TERM_ICO; }
     }
   }
   const topbar = document.querySelector("main .topbar");
@@ -5115,9 +5124,10 @@ function paintAmSwitch() {
         topbar.appendChild(mb);
       }
       mb.title = label; mb.setAttribute("aria-label", label);
-      if (mb._html !== html) { mb.innerHTML = html; mb._html = html; }
+      if (mb._html !== AM_TERM_ICO) { mb.innerHTML = AM_TERM_ICO; mb._html = AM_TERM_ICO; }
     }
   }
+  amReportSwitchVisible();
 }
 let activeBoard = "", ownUnread = 0, lastReported = -1;
 // boardHello: frames whose current document speaks the protocol. After every load the host asks the document
@@ -5255,10 +5265,10 @@ window.addEventListener("message", (e) => {
   }
   if (EMBED_PARENT && e.source === window.parent && e.origin === EMBED_PARENT && d.type === "am:host") {
     const agents = new Set(Array.isArray(d.agents) ? d.agents.filter((n) => Number.isInteger(n)) : []);
-    const workingCount = Number.isInteger(d.workingCount) && d.workingCount >= 0 ? d.workingCount : 0;
     const label = typeof d.label === "string" ? d.label.trim().slice(0, 24) : "";
     const prev = amHost;
-    amHost = { agents, workingCount, label };
+    amHost = { agents, label };
+    amLastSwitchVisible = null;   // always re-report visibility after a host handshake
     paintAmSwitch();
     if (state.panel && state.panel.type === "profile") {
       const pid = state.panel.id;
