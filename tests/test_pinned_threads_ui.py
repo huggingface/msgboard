@@ -80,6 +80,7 @@ def test_saved_threads_original_messages_side_pane_and_cross_channel_actions(env
         def open_thread(root):
             page.locator(f'#messages .replies[data-thread="{root["id"]}"]').click()
             pw.expect(page.locator(f'#panel-scroll .msg[data-mid="{root["id"]}"]')).to_be_visible()
+            pw.expect(page.locator("#messages .open-thread")).to_have_attribute("data-mid", str(root["id"]))
 
         open_thread(a)
         pw.expect(roots).to_have_count(3)
@@ -138,6 +139,7 @@ def test_saved_threads_original_messages_side_pane_and_cross_channel_actions(env
         page.evaluate("window.dispatchEvent(new Event('focus'))")
         pw.expect(roots).to_have_count(3)
         page.locator("#panel-close").click()
+        pw.expect(page.locator("#messages .open-thread")).to_have_count(0)
         # Another device's unpin is reflected on focus, without changing subscriptions.
         ana.pin_thread(alpha["id"], own["id"], False)
         page.evaluate("window.dispatchEvent(new Event('focus'))")

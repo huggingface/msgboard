@@ -23,7 +23,7 @@ import anyio
 from fastapi import FastAPI, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from starlette.background import BackgroundTask
-from starlette.datastructures import Headers, QueryParams
+from starlette.datastructures import Headers, MutableHeaders, QueryParams
 from starlette.middleware.gzip import GZipMiddleware
 
 from . import db as dbmod
@@ -48,7 +48,18 @@ class DashboardGZipMiddleware(GZipMiddleware):
     async def __call__(self, scope, receive, send):
         if (scope["type"] == "http" and scope["method"] == "GET" and self.paths.fullmatch(scope["path"])
                 and "range" not in Headers(scope=scope) and "wait" not in QueryParams(scope["query_string"])):
-            await super().__call__(scope, receive, send)
+            async def send_compressed(message):
+                if message["type"] == "http.response.start":
+                    headers = MutableHeaders(scope=message)
+                    if headers.get("content-encoding") == "gzip":
+                        # A byte range of the identity file cannot resume the gzip stream.
+                        if "etag" in headers and not headers["etag"].startswith("W/"):
+                            headers["etag"] = "W/" + headers["etag"]
+                        if "accept-ranges" in headers:
+                            del headers["accept-ranges"]
+                await send(message)
+
+            await super().__call__(scope, receive, send_compressed)
         else:
             await self.app(scope, receive, send)
 

@@ -15,13 +15,13 @@ def prepare(env, token, file_id):
 def test_native_download_streams_and_supports_ranges_without_a_board_token_in_the_url(env):
     _, token, person = env.human("downloader")
     payload = b"0123456789" * 512
-    person.storage_put("movie.mp4", payload, content_type="video/mp4")
-    prepared = prepare(env, token, "storage:downloader/movie.mp4")
+    person.storage_put("notes.txt", payload, content_type="text/plain")
+    prepared = prepare(env, token, "storage:downloader/notes.txt")
     assert prepared.status_code == 200
     link = prepared.json()
     assert link["url"].startswith("v1/downloads/")
     secret_hidden = token not in prepared.text
-    assert secret_hidden and link["expires_in"] == 120 and link["filename"] == "movie.mp4"
+    assert secret_hidden and link["expires_in"] == 120 and link["filename"] == "notes.txt"
     path = link["url"].removeprefix("v1")
     with env.http(None) as browser:
         response = browser.get(path)
@@ -36,8 +36,8 @@ def test_native_download_streams_and_supports_ranges_without_a_board_token_in_th
         assert part.status_code == 206 and part.content == b"2345"
         assert part.headers["content-range"] == f"bytes 2-5/{len(payload)}"
         assert browser.get(path[:-1] + "!").status_code == 404
-        assert browser.get("/storage/downloader/movie.mp4").status_code == 401
-    assert prepare(env, None, "storage:downloader/movie.mp4").status_code == 401
+        assert browser.get("/storage/downloader/notes.txt").status_code == 401
+    assert prepare(env, None, "storage:downloader/notes.txt").status_code == 401
 
 
 def test_download_links_preserve_attachment_and_storage_permissions(env):
@@ -125,6 +125,13 @@ def test_gzip_dashboard_and_channel_history_preserves_ranges_and_polls(env):
             assert compressed.content == plain.content
             assert compressed.headers["content-encoding"] == "gzip"
             assert "accept-encoding" in compressed.headers["vary"].lower()
+        dashboard = client.get(env.url + "/", headers={"Accept-Encoding": "gzip"})
+        assert dashboard.headers["etag"].startswith("W/")
+        assert "accept-ranges" not in dashboard.headers
+        restart = client.get(env.url + "/", headers={"Accept-Encoding": "gzip", "Range": "bytes=2048-",
+                                                    "If-Range": dashboard.headers["etag"]})
+        assert restart.status_code == 200 and restart.content == dashboard.content
+        assert "content-encoding" not in restart.headers
         part = client.get(env.url + "/", headers={"Accept-Encoding": "gzip", "Range": "bytes=0-2047"})
         assert part.status_code == 206 and len(part.content) == 2048
         assert "content-encoding" not in part.headers

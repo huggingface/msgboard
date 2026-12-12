@@ -5,6 +5,8 @@ import os
 import re
 import struct
 import zlib
+from datetime import datetime, timedelta, timezone
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -545,6 +547,7 @@ def test_task_source_opens_an_old_reply_without_paging_the_feed(env):
     root = agent.post(channel["id"], "Earlier discussion")
     reply = agent.post(channel["id"], "Decision to review", reply_to=root["id"])
     task = agent.put_task("review", "Review the decision", channel_id=channel["id"], sources=[reply["id"]])
+    owner.pin(channel["id"], root["id"])
     for i in range(201):
         newest = agent.post(channel["id"], f"Later post {i}")
     with pw.sync_playwright() as p:
@@ -567,4 +570,174 @@ def test_task_source_opens_an_old_reply_without_paging_the_feed(env):
         pw.expect(page.locator("#ch-title")).to_contain_text("history")
         assert original_row.evaluate("el => el.isConnected")
         assert history_requests == []
+        # Pins must locate the actual feed row, even though the panel already knows the root.
+        page.locator("#ch-pins").click()
+        page.locator(f'[data-jump="{root["id"]}"]').click()
+        pw.expect(page.locator(f'#messages .msg[data-mid="{root["id"]}"]')).to_have_class(re.compile(r"\bflash\b"))
+        assert len(history_requests) == 1
+
         browser.close()
+
+
+@pytest.fixture
+def task_navigation(env):
+    from .test_message_unfurl import _serve_pinned_cdn
+
+    _, token, owner = env.human("reader")
+    cid = owner.create_channel("source-links")["id"]
+    _, _, agent = env.agent("helper", owner=owner, channels=["source-links"])
+    with pw.sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
+        page = browser.new_page()
+        _serve_pinned_cdn(page)
+        page.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
+        yield page, owner, agent, cid
+        browser.close()
+
+
+def _park_on_task(page, task):
+    page.locator("#tasks-open").click()
+    page.locator(f'[data-tasks-open="{task["id"]}"]').click()
+
+
+def test_same_channel_deep_link_to_message_ahead_of_poll(env, task_navigation):
+    page, owner, _, cid = task_navigation
+    for i in range(201):
+        newest = owner.post(cid, f"Older post {i}")
+    # Keep the latest page on screen but prevent the browser from ingesting the new post.
+    page.route("**/v1/channels/*/messages?*wait=25*", lambda route: None)
+    page.goto(env.url + "/#source-links")
+    pw.expect(page.locator(f'#messages .msg[data-mid="{newest["id"]}"]')).to_be_in_viewport()
+    fresh = owner.post(cid, "Arrived ahead of the poll")
+    row = page.locator(f'#messages .msg[data-mid="{fresh["id"]}"]')
+    pw.expect(row).to_have_count(0)
+    history = []
+    page.on("request", lambda req: history.append(req.url) if "top_level=true" in req.url else None)
+    page.evaluate("id => location.hash = '#msg/' + id", fresh["id"])
+    pw.expect(row).to_have_class(re.compile(r"\bflash\b"))
+    assert [parse_qs(urlsplit(url).query)["before"] for url in history] == [[str(fresh["seq"] + 1)]]
+
+
+def test_task_return_finishes_queued_cross_channel_previews(env, task_navigation):
+    page, owner, agent, cid = task_navigation
+    other = owner.create_channel("preview-targets")["id"]
+    target_urls = set()
+    for i in range(12):
+        target = owner.post(other, f"Preview {i}")["id"]
+        target_urls.add(f"{env.url}/v1/messages/{target}")
+        owner.post(cid, f"{env.url}/#msg/{target}")
+    source = agent.post(cid, "Return to the previews")["id"]
+    task = agent.put_task("previews", "Check previews", channel_id=cid, sources=[source])
+    held = []
+    def hold_previews(route):
+        if route.request.url in target_urls:
+            held.append(route)
+        else:
+            route.continue_()
+
+    page.set_viewport_size({"width": 1400, "height": 2600})
+    page.route("**/v1/messages/*", hold_previews)
+    page.goto(env.url + "/#source-links")
+    feed = page.locator("#messages")
+    pw.expect(feed.locator('[data-unfurl-state="loading"]')).to_have_count(12)
+    # Hold all four workers while the other eight cards wait in the queue.
+    for _ in range(4):
+        if len(held) == 4:
+            break
+        with page.expect_request(lambda req: req.url in target_urls):
+            pass
+    assert len(held) == 4
+    original = feed.locator(".msg").first.element_handle()
+    _park_on_task(page, task)
+    page.locator(f'[data-tasks-source="{source}"]').click()
+    pw.expect(feed.locator(f'[data-mid="{source}"]')).to_have_class(re.compile(r"\bflash\b"))
+    assert original.evaluate("el => el.isConnected")
+    page.unroute("**/v1/messages/*", hold_previews)
+    for route in held:
+        route.continue_()
+    pw.expect(feed.locator('[data-unfurl-state="ok"]')).to_have_count(12)
+
+
+@pytest.mark.parametrize("change", ["delete_before", "delete_after", "reaction", "pin"])
+def test_task_return_reloads_changed_history(env, task_navigation, change):
+    page, owner, agent, cid = task_navigation
+    changed = owner.post(cid, "Watch this row")["id"]
+    source = owner.post(cid, "Visit this source")["id"]
+    task = agent.put_task("changes", "Review changes", channel_id=cid, sources=[source])
+    page.goto(env.url + "/#source-links")
+    row = page.locator(f'#messages .msg[data-mid="{changed}"]')
+    pw.expect(row).to_be_visible()
+    if change == "delete_before":
+        # A coalesced ordinary edit wakes the poll. Wait for the next poll to prove that
+        # its cursor already includes the deletion before leaving the channel.
+        with page.expect_request(lambda req: int(parse_qs(urlsplit(req.url).query).get("edits_after", ["0"])[0]) >= 2):
+            env.op.delete_message(cid, changed)
+            owner.edit(cid, source, "Updated source")
+    _park_on_task(page, task)
+    if change == "delete_after":
+        env.op.delete_message(cid, changed)
+    elif change == "reaction":
+        owner.react(cid, changed, "🎉")
+    elif change == "pin":
+        owner.pin(cid, changed)
+    with page.expect_response(lambda r: "top_level=true" in r.url, timeout=4500):
+        page.locator(f'[data-tasks-source="{source}"]').click()
+    pw.expect(page.locator(f'#messages .msg[data-mid="{source}"]')).to_have_class(re.compile(r"\bflash\b"))
+    if change.startswith("delete"):
+        pw.expect(row).to_have_count(0)
+    elif change == "reaction":
+        pw.expect(row).to_contain_text("🎉")
+    else:
+        pw.expect(row).to_have_class(re.compile(r"\bpinned\b"))
+
+
+def test_task_return_refreshes_offscreen_thread_state(env, task_navigation):
+    page, owner, agent, cid = task_navigation
+    root = owner.post(cid, "Old question")["id"]
+    owner.subscribe_thread(cid, root)
+    reply = agent.post(cid, "Answer", reply_to=root)
+    task = agent.put_task("answer", "Check answer", channel_id=cid, sources=[root])
+    for i in range(40):
+        agent.post(cid, f"Later message {i}")
+    page.goto(env.url + "/#source-links")
+    row = page.locator(f'#messages .msg[data-mid="{root}"]')
+    pw.expect(row.locator(".rbadge")).to_have_text("1 for you")
+    pw.expect(row).not_to_be_in_viewport()
+    original = row.element_handle()
+    _park_on_task(page, task)
+    owner.mark_thread_read(cid, root, reply["seq"])
+    owner.subscribe_thread(cid, root, False)
+    with page.expect_response(lambda r: str(root) in parse_qs(urlsplit(r.url).query).get("roots", [""])[0].split(","), timeout=4500):
+        page.locator(f'[data-tasks-source="{root}"]').click()
+    pw.expect(row).to_be_in_viewport()
+    pw.expect(row.locator(".rbadge")).to_have_count(0)
+    pw.expect(row.locator("[data-thread-subscribe]")).to_have_attribute("aria-pressed", "false")
+    assert original.evaluate("el => el.isConnected")
+
+
+def test_switching_channel_threads_moves_highlight_and_clears_unread(env, task_navigation):
+    page, owner, agent, cid = task_navigation
+    roots = []
+    for i in range(2):
+        root = owner.post(cid, f"Question {i}")["id"]
+        agent.post(cid, f"Answer {i}", reply_to=root)
+        roots.append(root)
+    page.goto(env.url + "/#source-links")
+    sidebar = page.locator(f'[data-side-key="channel-{cid}"] .count')
+    pw.expect(sidebar).to_have_text("2")
+    last_reply = page.locator("#messages .replies .when").first
+    pw.expect(last_reply).to_have_text("Last reply just now")
+    page.clock.set_fixed_time(datetime.now(timezone.utc) + timedelta(minutes=10))
+    for i, root in enumerate(roots):
+        row = page.locator(f'#messages .msg[data-mid="{root}"]')
+        pw.expect(row.locator(".rbadge")).to_have_text("1 for you")
+        row.locator(".replies").click()
+        pw.expect(page.locator("#messages .open-thread")).to_have_attribute("data-mid", str(root))
+        pw.expect(row.locator(".rbadge")).to_have_count(0)
+        pw.expect(last_reply).to_have_text("Last reply 10 min ago")
+        if i == 0:
+            pw.expect(sidebar).to_have_text("1")
+        else:
+            pw.expect(sidebar).to_have_count(0)
+    page.locator("#panel-close").click()
+    pw.expect(page.locator("#messages .open-thread")).to_have_count(0)

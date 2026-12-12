@@ -5922,7 +5922,8 @@ function parkChannel() {
 function canResumeChannel(c) {
   const previous = parkedChannel?.channel;
   return previous?.id === c.id && parkedChannel.day === new Date().toDateString()
-    && state.cursor === c.last_seq && state.editCursor === c.edit_rev
+    // Compare the history snapshot: the poll cursor can advance past deleted rows.
+    && state.cursor === c.last_seq && previous.edit_rev === c.edit_rev
     && previous.member === c.member && previous.posting_mode === c.posting_mode && previous.archived === c.archived;
 }
 async function openChannel(id, { reveal = false, resume = false } = {}) {
@@ -5939,14 +5940,16 @@ async function openChannel(id, { reveal = false, resume = false } = {}) {
   if (!reuse) Object.assign(state, { roots: [], cursor: c.last_seq, oldest: null, hasOlder: false, loadingOlder: false, editCursor: c.edit_rev || 0, editing: null });
   if (reveal && isDmHidden(c)) unhideDm(c.id);
   newBelow(0);
-  if (!reuse) state.byId.clear();
+  if (!reuse) {
+    state.byId.clear();
+    held.clear();
+    heldUnfurlCards.clear();
+    pruneUnfurlQueue();
+  }
+  markCrossChannelUnfurlsStale(c.id);
   clearTimeout(unfurlClickTimer);
   unfurlClickTimer = 0;
   clearJumpAnchor();
-  held.clear();
-  heldUnfurlCards.clear();
-  pruneUnfurlQueue();
-  markCrossChannelUnfurlsStale(c.id);
   store.set("channel", c.name);
   history.replaceState(null, "", location.pathname + "#" + encodeURIComponent(c.name));
   renderCurrentChannelHeader();
@@ -5958,7 +5961,16 @@ async function openChannel(id, { reveal = false, resume = false } = {}) {
   updateMeta(reuse); renderChannels();
   mountChannelComposer(c);
   if (reuse) {
-    markSeen(); pollLoop(c); refreshSubscriptions();
+    // Keep queued loads attached to their rows, and recheck settled previews as they become visible.
+    const observer = unfurlObserverFor($("scroll"));
+    for (const card of $("messages").querySelectorAll('.msg-unfurl[data-unfurl-state="ok"], .msg-unfurl[data-unfurl-state="unavail"]')) {
+      if (!isUnfurlExpired(lookupUnfurlSync(Number(card.dataset.unfurlId)))) continue;
+      if (observer) observer.observe(card); else loadUnfurlCard(card);
+    }
+    refreshReplyTimes();
+    setScrollTopAuto($("scroll"), $("scroll").scrollHeight);
+    markSeen(); pollLoop(c);
+    refreshSubscriptions(state.roots.map((root) => root.id));
     return;
   }
   try {
@@ -5974,10 +5986,14 @@ async function openChannel(id, { reveal = false, resume = false } = {}) {
 }
 const PAGE = 200;   // messages per page of history
 // older history loads by itself as you scroll near the top; renderFeed keeps what you are reading in place
-async function loadOlder() {
-  const c = state.current; if (!c || !state.oldest || state.loadingOlder) return;
-  const navigation = channelNavigation;
-  state.loadingOlder = true; renderOlderMarker();
+function loadOlder() {
+  if (state.loadingOlder) return state.loadingOlder;
+  if (!state.current || !state.oldest) return;
+  state.loadingOlder = prependOlderPage(state.current, channelNavigation);
+  renderOlderMarker();
+  return state.loadingOlder;
+}
+async function prependOlderPage(c, navigation) {
   try {
     const page = await api("GET", `/channels/${c.id}/messages?top_level=true&limit=${PAGE}&before=${state.oldest}`);
     if (state.current !== c || navigation !== channelNavigation) return;
@@ -10055,17 +10071,23 @@ async function refreshSubscriptions(ids = null) {
     }).map((el) => Number(el.dataset.mid));
     if (state.panel?.type === "thread") ids.push(state.panel.root.id);
   }
-  ids = [...new Set(ids)].filter((id) => state.byId.has(id) && !subscriptionPending.has(id)).slice(0, 200);
+  ids = [...new Set(ids)].filter((id) => state.byId.has(id) && !subscriptionPending.has(id));
   if (!ids.length) return;
   const reads = new Map(ids.map((id) => [id, { version: subscriptionVersions.get(id), read: beginSubscriptionRead(id) }]));
   try {
-    const data = await api("GET", `/channels/${channel.id}/thread-subscriptions?roots=${ids.join(",")}`);
-    if (navigation !== channelNavigation || state.current !== channel || state.me?.id !== principalId) return;
-    for (const sub of data.subscriptions) {
-      const id = sub.thread_id, ticket = reads.get(id);
-      if (!ticket || subscriptionPending.has(id) || ticket.version !== subscriptionVersions.get(id) || ticket.read !== subscriptionReads.get(id)) continue;
-      if (state.panel?.type === "thread" && state.panel.root.id === id && document.visibilityState === "visible") sub.for_me_unread = 0;
-      applySubscription(channel.id, id, sub);
+    for (let start = 0; start < ids.length; start += 200) {
+      const batch = ids.slice(start, start + 200);
+      const data = await api("GET", `/channels/${channel.id}/thread-subscriptions?roots=${batch.join(",")}`);
+      if (navigation !== channelNavigation || state.current !== channel || state.me?.id !== principalId) return;
+      for (const sub of data.subscriptions) {
+        const id = sub.thread_id, ticket = reads.get(id);
+        if (!ticket || subscriptionPending.has(id) || ticket.version !== subscriptionVersions.get(id) || ticket.read !== subscriptionReads.get(id)) continue;
+        if (state.panel?.type === "thread" && state.panel.root.id === id && document.visibilityState === "visible") sub.for_me_unread = 0;
+        const root = state.byId.get(id);
+        if (root?.subscription && (root.replies?.for_me_unread || 0) === sub.for_me_unread &&
+            Object.entries(sub).every(([key, value]) => key === "for_me_unread" || root.subscription[key] === value)) continue;
+        applySubscription(channel.id, id, sub);
+      }
     }
   } catch {}   // keep known state while offline; polling and focus retry
 }
@@ -10092,6 +10114,15 @@ function preserveFeedPosition(change) {
   change();
   if (active) { if (bottom) setScrollTopAuto(sc, sc.scrollHeight); else restore(); }
 }
+function refreshReplyTimes() {
+  for (const el of $("messages").querySelectorAll(".replies[data-thread] .when")) {
+    const root = state.byId.get(Number(el.closest(".replies").dataset.thread));
+    if (root?.replies) {
+      const label = "Last reply " + ago(root.replies.last_at);
+      if (el.textContent !== label) el.textContent = label;
+    }
+  }
+}
 function highlightThread(id) {
   const feed = $("messages");
   feed.querySelector(".msg.open-thread")?.classList.remove("open-thread");
@@ -10103,6 +10134,7 @@ function openPanel(kind, title, sub) {
     $("app").classList.add("with-panel");
     $("app").classList.toggle("with-thread-panel", kind === "thread");
     highlightThread(kind === "thread" ? state.panel.root.id : null);
+    refreshReplyTimes();
     markScrollingCode(document);
   }); fitViewer();
   $("panel-title").innerHTML = title; $("panel-sub").textContent = sub || "";
@@ -10117,7 +10149,7 @@ function closePanel() {
   clearTimeout(summaryTimer);
   $("ch-doc").classList.remove("on"); $("ch-pins").classList.remove("on");
   state.panel = null; state.thread = [];
-  preserveFeedPosition(() => { highlightThread(null); $("panel").classList.add("hidden"); $("app").classList.remove("with-panel", "with-thread-panel"); markScrollingCode(document); }); fitViewer();
+  preserveFeedPosition(() => { highlightThread(null); refreshReplyTimes(); $("panel").classList.add("hidden"); $("app").classList.remove("with-panel", "with-thread-panel"); markScrollingCode(document); }); fitViewer();
   if (state.view === "threads") { if (state.poll) state.poll.abort(); channelNavigation++; state.current = null; renderPinnedThreads(); }
 }
 $("panel-close").onclick = closePanel;
@@ -10157,6 +10189,8 @@ async function openThread(rootId, revealId = null) {
   if (navigation !== channelNavigation || state.panel !== panel) return;
   for (const m of page.messages) { if (!state.byId.has(m.id)) remember(m); }
   const freshRoot = page.messages.find((m) => m.id === rootId);
+  if (freshRoot && !root.replies && freshRoot.replies) root.replies = freshRoot.replies;
+  if (freshRoot?.has_thread_summary) root.has_thread_summary = true;
   if (freshRoot?.subscription && version === subscriptionVersions.get(rootId) && read === subscriptionReads.get(rootId) && !subscriptionPending.has(rootId)) applySubscription(c.id, rootId, freshRoot.subscription);
   state.thread = page.messages.filter((m) => m.id !== rootId);
   renderThread(true);
@@ -11014,7 +11048,11 @@ async function setPinned(id, on) {
 }
 async function jumpToPinned(m) {
   const rootId = m.thread_id || m.id;
-  for (let i = 0; i < 40 && !state.byId.has(rootId) && state.hasOlder; i++) await loadOlder();
+  const navigation = channelNavigation;
+  for (let i = 0; i < 40 && state.hasOlder && !state.roots.some((r) => r.id === rootId) && (m.thread_id || m.seq < state.oldest); i++) {
+    await loadOlder();
+    if (navigation !== channelNavigation) return;
+  }
   const flash = (el) => {
     if (!el) return;
     const sc = el.closest(".scroll");
@@ -11639,6 +11677,7 @@ function applyIdentityChange(id, changes) {
   return changed;
 }
 function repaintAfterIdentityChange(skipSettings = false) {
+  parkedChannel = null;
   renderChannels();
   if (state.view === "chat" && state.current) { renderCurrentChannelHeader(); renderFeed(false); }
   if (state.view === "threads") renderPinnedThreads();
@@ -12008,8 +12047,11 @@ async function runSearch(more = false) {
 // open a message where it lives: its channel, scrolled to it (older pages loaded as needed), or its thread
 async function jumpTo(m) {
   const cid = m.channel.id;
-  if (state.view !== "chat" || state.current?.id !== cid) {
+  const sameChannel = state.view === "chat" && state.current?.id === cid;
+  if (!sameChannel || (!m.thread_id && m.seq > state.cursor)) {
+    const view = state.view, current = state.current, beforeNavigation = channelNavigation;
     await refreshChannels();
+    if (state.view !== view || state.current !== current || channelNavigation !== beforeNavigation) return;
     if (!state.channels.some((c) => c.id === cid)) return;
     await openChannel(cid, { reveal: true, resume: true });
   } else {
@@ -12030,7 +12072,7 @@ async function jumpTo(m) {
       if (!state.byId.has(rootId)) remember(root);
     } catch { if (inChannel()) showUnfurlNotice("Could not open thread"); return; }
   } else if (!m.thread_id) {
-    for (let i = 0; i < 40 && inChannel() && !state.roots.some((r) => r.id === rootId) && state.hasOlder; i++) await loadOlder();
+    for (let i = 0; i < 40 && inChannel() && m.seq < state.oldest && state.hasOlder; i++) await loadOlder();
     if (!inChannel()) return;
   }
   const flash = (el) => {
