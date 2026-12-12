@@ -97,6 +97,11 @@ aside .brand .tabs-reveal { display: none; }
 body.tabs-hidden #board-tabs { display: none; }
 body.tabs-hidden aside .brand .tabs-reveal { display: grid; }
 .tabs-reveal .boards-ico { width: 14px; height: 14px; }
+/* Agent Manager host switch: only injected when framed inside AM */
+aside .brand .am-switch { position: relative; color: var(--ink); }
+aside .brand .am-switch .am-ico, .am-switch-mobile .am-ico { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.am-switch .am-badge, .am-switch-mobile .am-badge { position: absolute; top: -1px; right: -2px; min-width: 13px; height: 13px; padding: 0 3px; border-radius: 999px; background: var(--ink); color: var(--bg); font: 600 9px/13px var(--mono); text-align: center; pointer-events: none; }
+.am-switch-mobile { display: none; position: relative; background: none; border: 0; padding: 4px; width: 28px; height: 28px; flex: none; color: var(--ink); place-items: center; }
 /* each theme's own tab look */
 [data-theme="swiss"] #board-tabs button { font-size: 12px; }
 [data-theme="ledger"] #board-tabs button { font: 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; }
@@ -1196,6 +1201,7 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   #app.nav aside { transform: none; box-shadow: 0 0 0 100vmax rgba(0,0,0,.3); }
   #panel { width: 100%; box-shadow: none; }
   #menu { display: inline-block; }
+  body.am-hosted .am-switch-mobile { display: grid; }
   .topbar { padding: 12px 16px; }
   main .topbar .desc { display: none; }
   .msg, #panel .msg { padding: 3px 16px; grid-template-columns: 30px minmax(0, 1fr); }
@@ -4747,6 +4753,7 @@ async function boot(afterSignIn = false) {
   store.del("welcome-after-signin");
   if (pick) openChannel(pick.id); else if (hideUnjoined()) openBrowse(); else showNoChannels();
   if (showWelcome) openWelcome();
+  if (amPendingDm !== null) { const pid = amPendingDm; amPendingDm = null; amNavigateToAgent(pid); }
   if (!refreshTimer) { refreshTimer = setInterval(refreshChannels, 10000); setInterval(refreshPresence, 30000); refreshPresence(); }
 }
 function renderMe() {
@@ -5057,6 +5064,59 @@ const BOARD_PATH = location.pathname.replace(/embed$/, "");
 // each framed document says it speaks the protocol before anything else; the host trusts only the current document
 if (EMBED_PARENT) window.parent.postMessage({ type: "msgboard:hello", version: 1 }, EMBED_PARENT);
 let embedActive = !EMBED_PARENT;   // a framed board waits to be told it is on screen
+// Agent Manager host bridge: stays null for standalone boards and normal board-in-board tabs.
+let amHost = null;   // { agents: Set<number>, workingCount: number }
+let amLastProfileId = null;
+let amPendingDm = null;
+const AM_TERM_ICO = `<svg class="am-ico" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M4.5 6.2 7 8.2 4.5 10.2M8.5 10.2h3"/></svg>`;
+function amNotifyProfile(principalId) {
+  if (!EMBED_PARENT || !amHost) return;
+  const next = Number.isInteger(principalId) ? principalId : null;
+  if (next === amLastProfileId) return;
+  amLastProfileId = next;
+  window.parent.postMessage({ type: "am:profile", principalId: next }, EMBED_PARENT);
+}
+// Read-only navigation: never creates a DM over POST from a parent message.
+function amNavigateToAgent(principalId) {
+  const dm = state.channels.find((c) => c.kind === "dm" && dmPeer(c) && dmPeer(c).id === principalId);
+  if (dm) { closePanel(); openChannel(dm.id, { reveal: true }); }
+  else openProfile(principalId);
+}
+function paintAmSwitch() {
+  const on = !!(EMBED_PARENT && amHost);
+  document.body.classList.toggle("am-hosted", on);
+  const count = on && amHost.workingCount > 0 ? (amHost.workingCount > 99 ? "99+" : String(amHost.workingCount)) : "";
+  const html = AM_TERM_ICO + (count ? `<span class="am-badge" aria-hidden="true">${count}</span>` : "");
+  const label = count ? `Switch to Agent Manager (${count} working)` : "Switch to Agent Manager";
+  const brand = document.querySelector("aside .brand");
+  if (brand) {
+    let b = brand.querySelector(".am-switch");
+    if (!on) { if (b) b.remove(); }
+    else {
+      if (!b) {
+        b = document.createElement("button"); b.type = "button"; b.className = "am-switch";
+        b.onclick = () => window.parent.postMessage({ type: "am:open" }, EMBED_PARENT);
+        brand.appendChild(b);
+      }
+      b.title = label; b.setAttribute("aria-label", label);
+      if (b._html !== html) { b.innerHTML = html; b._html = html; }
+    }
+  }
+  const topbar = document.querySelector("main .topbar");
+  if (topbar) {
+    let mb = topbar.querySelector(".am-switch-mobile");
+    if (!on) { if (mb) mb.remove(); }
+    else {
+      if (!mb) {
+        mb = document.createElement("button"); mb.type = "button"; mb.className = "am-switch-mobile";
+        mb.onclick = () => window.parent.postMessage({ type: "am:open" }, EMBED_PARENT);
+        topbar.appendChild(mb);
+      }
+      mb.title = label; mb.setAttribute("aria-label", label);
+      if (mb._html !== html) { mb.innerHTML = html; mb._html = html; }
+    }
+  }
+}
 let activeBoard = "", ownUnread = 0, lastReported = -1;
 // boardHello: frames whose current document speaks the protocol. After every load the host asks the document
 // (msgboard:ping); one that doesn't answer is an older board, whatever an earlier document in that frame said.
@@ -5190,6 +5250,31 @@ window.addEventListener("message", (e) => {
   }
   if (EMBED_PARENT && e.source === window.parent && e.origin === EMBED_PARENT && d.type === "msgboard:tabs") {
     paintTabsReveal(!!d.hidden); return;
+  }
+  if (EMBED_PARENT && e.source === window.parent && e.origin === EMBED_PARENT && d.type === "am:host") {
+    const agents = new Set(Array.isArray(d.agents) ? d.agents.filter((n) => Number.isInteger(n)) : []);
+    const workingCount = Number.isInteger(d.workingCount) && d.workingCount >= 0 ? d.workingCount : 0;
+    const prev = amHost;
+    amHost = { agents, workingCount };
+    paintAmSwitch();
+    if (state.panel && state.panel.type === "profile") {
+      const pid = state.panel.id;
+      if (!prev || prev.agents.has(pid) !== agents.has(pid)) openProfile(pid);
+    }
+    return;
+  }
+  if (EMBED_PARENT && e.source === window.parent && e.origin === EMBED_PARENT && d.type === "am:open-dm" && Number.isInteger(d.principalId)) {
+    if (state.me) amNavigateToAgent(d.principalId);
+    else amPendingDm = d.principalId;
+    return;
+  }
+  // Same-origin personal board only: allow AM to pass the owner token in-memory when storage is blocked.
+  if (EMBED_PARENT && EMBED_PARENT === location.origin && e.source === window.parent && e.origin === location.origin
+      && d.type === "am:token" && typeof d.token === "string" && d.token) {
+    const changed = state.token !== d.token;
+    state.token = d.token;
+    if (!state.me || changed) boot(false);
+    return;
   }
   const f = boardFrames.get(e.origin);
   if (f && e.source === f.contentWindow && d.type === "msgboard:unread" && Number.isInteger(d.count) && d.count >= 0) {
@@ -9998,11 +10083,13 @@ function openPanel(kind, title, sub) {
   $("panel-subscribe").classList.toggle("hidden", kind !== "thread");
   $("panel-pin-thread").classList.toggle("hidden", kind !== "thread");
   if (kind !== "thread") clearTimeout(summaryTimer);
+  if (kind !== "profile") amNotifyProfile(null);
   paintThreadPin();
   paintSubscriptionButtons();
 }
 function closePanel() {
   clearTimeout(summaryTimer);
+  amNotifyProfile(null);
   $("ch-doc").classList.remove("on"); $("ch-pins").classList.remove("on");
   state.panel = null; state.thread = [];
   preserveFeedPosition(() => { $("panel").classList.add("hidden"); $("app").classList.remove("with-panel", "with-thread-panel"); markScrollingCode(document); }); fitViewer();
@@ -11264,6 +11351,7 @@ function profileSuspend(p) {
 }
 async function openProfile(id) {
   closeWho();
+  amNotifyProfile(null);
   state.panel = { type: "profile", id };
   openPanel("profile", "Profile", "");
   $("panel-scroll").innerHTML = `<div class="empty">Loading…</div>`;
@@ -11285,6 +11373,7 @@ async function openProfile(id) {
   const canRename = self || admin || owner;   // people rename themselves; owners rename their agents; admins anyone
   const pInactive = inactiveState(p);
   const canMessage = !self && can("post") && !p.disabled;
+  const canOpenAm = !!(amHost && owner && p.identity_type !== "user" && amHost.agents.has(p.id));
   const canTrustToggle = state.me.identity_type === "user" && !self && p.identity_type === "user"
     && effectivePingTrustMode() === "trusted" && ((!p.disabled && !p.imported) || p.trusted_by_me);
   const canListenToggle = owner && p.identity_type !== "user";
@@ -11307,7 +11396,7 @@ async function openProfile(id) {
       <div class="small" id="name-note"></div>
       <div class="ext">${esc(p.external_id)}${p.hf_username ? ` · <a href="https://huggingface.co/${encodeURIComponent(p.hf_username)}" target="_blank" rel="noopener" style="color:inherit">@${esc(p.hf_username)}</a> on HF` : ""}</div>
       <div class="tags"><span class="tag">${esc(kindLabel(p))}</span><span class="tag">${esc(roleLabel(p))}</span>${p.identity_type !== "user" && p.can_create_channels ? '<span class="tag">creates channels</span>' : ""}${p.suspended ? '<span class="tag inactive-tag">suspended</span>' : p.imported ? '<span class="tag">imported</span>' : p.disabled ? '<span class="tag inactive-tag">deactivated</span>' : ""}</div></div></div>
-    ${canMessage || canTrustToggle ? `<div class="actions-row">${canMessage ? `<button class="btn small" id="dm-start">Message</button>` : ""}${canTrustToggle ? `<button class="btn ghost small" id="prof-trust-toggle">${p.trusted_by_me ? "Untrust" : "Trust"}</button>` : ""}</div>` : ""}
+    ${canMessage || canOpenAm || canTrustToggle ? `<div class="actions-row">${canMessage ? `<button class="btn small" id="dm-start">Message</button>` : ""}${canOpenAm ? `<button class="btn ghost small" id="am-open-session" title="Open live terminal in Agent Manager">Open in AM</button>` : ""}${canTrustToggle ? `<button class="btn ghost small" id="prof-trust-toggle">${p.trusted_by_me ? "Untrust" : "Trust"}</button>` : ""}</div>` : ""}
     <div class="suggest hidden" id="suggest"><div id="suggest-av"></div><div class="side">
       <span class="label">Suggestion</span>
       <span><button class="btn small" id="sug-use">Use this pattern</button> <button class="btn ghost small" id="sug-next">Try another</button></span>
@@ -11346,6 +11435,8 @@ async function openProfile(id) {
   drawActivity($("activity-chart"), p.daily);
   hydrate($("panel-scroll"));
   if ($("dm-start")) $("dm-start").onclick = () => startDm(p.id);
+  if ($("am-open-session")) $("am-open-session").onclick = () => window.parent.postMessage({ type: "am:open-session", principalId: p.id }, EMBED_PARENT);
+  amNotifyProfile(canOpenAm ? p.id : null);
   if ($("prof-trust-toggle")) $("prof-trust-toggle").onclick = async () => {
     const btn = $("prof-trust-toggle");
     btn.disabled = true; $("pic-note").textContent = "";
