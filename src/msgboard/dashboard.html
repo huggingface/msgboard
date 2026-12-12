@@ -6483,7 +6483,7 @@ const MAX_UNFURLS = 3;
 const UNFURL_CONCURRENCY = 4;
 const UNFURL_TTL_MS = 60_000;
 const UNFURL_UNAVAIL_TTL_MS = 30_000;
-const UNFURL_TIMEOUT_MS = 10_000;
+const MESSAGE_LOOKUP_TIMEOUT_MS = 10_000;
 const JUMP_ANCHOR_TIMEOUT_MS = 10_000;
 const UNFURL_MAX_BODY_CHARS = 4000;
 const MSG_LINK_RE = /^msg\/(\d+)$/;
@@ -6749,7 +6749,7 @@ function pumpUnfurlQueue() {
     }
     unfurlActive++;
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), UNFURL_TIMEOUT_MS);
+    const timer = setTimeout(() => ctrl.abort(), MESSAGE_LOOKUP_TIMEOUT_MS);
     api("GET", `/messages/${task.id}`, { signal: ctrl.signal }).then(
       (m) => {
         const entry = { status: "ok", msg: normalizeUnfurlMsg(m) || m, fetchedAt: Date.now(), stale: false };
@@ -12044,14 +12044,34 @@ async function runSearch(more = false) {
   const btn = box.querySelector(".more"); if (btn) btn.onclick = () => { btn.disabled = true; runSearch(true); };
 }
 
+// An off-page reply can usually open with one root lookup. Walk history if that read is unavailable.
+async function findJumpRoot(id, isCurrent) {
+  const ctrl = new AbortController();
+  const timeout = setTimeout(() => ctrl.abort(), MESSAGE_LOOKUP_TIMEOUT_MS);
+  try {
+    return await api("GET", `/messages/${id}`, { signal: ctrl.signal });
+  } catch (e) {
+    if (e.status === 403 || e.status === 404) return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+  while (isCurrent() && !state.byId.has(id) && state.hasOlder) {
+    const before = state.oldest;
+    await loadOlder();
+    if (state.oldest === before) break;
+  }
+  return state.byId.get(id);
+}
 // open a message where it lives: its channel, scrolled to it (older pages loaded as needed), or its thread
+let latestJump = 0;
 async function jumpTo(m) {
+  const jump = ++latestJump;
   const cid = m.channel.id;
   const sameChannel = state.view === "chat" && state.current?.id === cid;
   if (!sameChannel || (!m.thread_id && m.seq > state.cursor)) {
     const view = state.view, current = state.current, beforeNavigation = channelNavigation;
     await refreshChannels();
-    if (state.view !== view || state.current !== current || channelNavigation !== beforeNavigation) return;
+    if (jump !== latestJump || state.view !== view || state.current !== current || channelNavigation !== beforeNavigation) return;
     if (!state.channels.some((c) => c.id === cid)) return;
     await openChannel(cid, { reveal: true, resume: true });
   } else {
@@ -12060,17 +12080,16 @@ async function jumpTo(m) {
     if (state.panel && state.panel.type !== "profile" && !m.thread_id) closePanel();
   }
   const navigation = channelNavigation;
-  const inChannel = () => state.view === "chat" && state.current?.id === cid && channelNavigation === navigation;
+  const inChannel = () => jump === latestJump && state.view === "chat" && state.current?.id === cid && channelNavigation === navigation;
   if (!inChannel()) return;
   const rootId = m.thread_id || m.id;
   if (m.thread_id && !state.byId.has(rootId)) {
-    // The reply identifies its root even when the feed hasn't paged back that far.
     const panel = state.panel;
-    try {
-      const root = await api("GET", `/messages/${rootId}`);
-      if (!inChannel() || state.panel !== panel) return;
-      if (!state.byId.has(rootId)) remember(root);
-    } catch { if (inChannel()) showUnfurlNotice("Could not open thread"); return; }
+    const isCurrent = () => inChannel() && state.panel === panel;
+    const root = await findJumpRoot(rootId, isCurrent).catch(() => null);
+    if (!isCurrent()) return;
+    if (!root) { showUnfurlNotice("Could not open thread"); return; }
+    if (!state.byId.has(rootId)) remember(root);
   } else if (!m.thread_id) {
     for (let i = 0; i < 40 && inChannel() && m.seq < state.oldest && state.hasOlder; i++) await loadOlder();
     if (!inChannel()) return;
@@ -12092,6 +12111,7 @@ async function jumpTo(m) {
   reveal($("messages").querySelector(`.msg[data-mid="${rootId}"]`), !m.thread_id);
   if (m.thread_id && state.byId.has(m.thread_id)) {
     await openThread(m.thread_id, m.id);
+    if (!inChannel() || state.panel?.root?.id !== m.thread_id) return;
     reveal($("panel-scroll").querySelector(`.msg[data-mid="${m.id}"]`), true);
   }
 }

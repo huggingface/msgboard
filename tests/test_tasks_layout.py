@@ -757,3 +757,61 @@ def test_task_reply_source_flashes_only_the_linked_reply(env, task_navigation):
         return row.classList.contains("open-thread") && !row.classList.contains("flash")
             && document.querySelector(`#panel-scroll .msg.flash[data-mid="${reply}"]`) !== null;
     }""", [root, reply])
+
+
+@pytest.fixture
+def off_page_reply(env, task_navigation):
+    page, owner, _, cid = task_navigation
+    root = owner.post(cid, "Original layout")["id"]
+    reply = owner.post(cid, "Keep the original drawing.", reply_to=root)["id"]
+    for i in range(401):
+        newest = owner.post(cid, f"Later note {i}")["id"]
+    page.goto(env.url + "/#source-links")
+    pw.expect(page.locator(f'#messages .msg[data-mid="{newest}"]')).to_be_in_viewport()
+    pw.expect(page.locator(f'#messages .msg[data-mid="{root}"]')).to_have_count(0)
+    return page, cid, root, reply
+
+
+@pytest.mark.parametrize("failure", ["http_503", "network", "timeout"])
+def test_old_reply_recovers_through_channel_history(off_page_reply, failure):
+    page, cid, root, reply = off_page_reply
+    requests = []
+
+    def fail_lookup(route):
+        requests.append("lookup")
+        if failure == "http_503":
+            route.fulfill(status=503, json={"detail": "temporarily unavailable"})
+        elif failure == "network":
+            route.abort("connectionreset")
+        # For timeout, leave the request pending until the dashboard aborts it.
+
+    page.route(f"**/v1/messages/{root}", fail_lookup)
+    page.on("request", lambda r: requests.append("history") if "top_level=true" in r.url else None)
+    with page.expect_request(lambda r: f"/channels/{cid}/messages?thread={root}&" in r.url, timeout=20000):
+        page.evaluate("id => location.hash = '#msg/' + id", reply)
+    pw.expect(page.locator(f'#panel-scroll .msg[data-mid="{reply}"]')).to_have_class(re.compile(r"\bflash\b"))
+    pw.expect(page.locator(f'#messages .msg[data-mid="{root}"]')).to_have_class(re.compile(r"\bopen-thread\b"))
+    pw.expect(page.locator("#unfurl-notice")).not_to_contain_text("Could not open thread")
+    assert requests == ["lookup", "history", "history"]
+
+
+def test_old_reply_lookup_notice_for_denied_missing_or_failed_history(off_page_reply):
+    page, cid, root, reply = off_page_reply
+    pages = []
+
+    def fail_history(route):
+        pages.append(route.request.url)
+        route.fulfill(status=503, json={"detail": "history unavailable"})
+
+    page.route(f"**/v1/channels/{cid}/messages?top_level=true*", fail_history)
+    for status in (403, 404, 503):
+        root_url = f"**/v1/messages/{root}"
+        page.route(root_url, lambda route: route.fulfill(status=status, json={"detail": "unavailable"}))
+        with page.expect_response(lambda r: r.url.endswith(f"/messages/{root}") and r.status == status):
+            page.evaluate("id => location.hash = '#msg/' + id", reply)
+        pw.expect(page.locator("#unfurl-notice.show")).to_have_text("Could not open thread")
+        pw.expect(page.locator("#panel")).to_be_hidden()
+        assert len(pages) == (1 if status == 503 else 0)
+        page.unroute(root_url)
+        if status != 503:
+            pw.expect(page.locator("#unfurl-notice.show")).to_have_count(0)
