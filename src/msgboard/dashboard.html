@@ -6618,7 +6618,8 @@ function markCrossChannelUnfurlsStale(currentChannelId) {
 }
 function reconcileUnfurlChannels() {
   const visible = new Set(state.channels.map((c) => c.id));
-  const sig = state.channels.map((c) => `${c.id}:${c.kind}:${c.member === false ? 0 : 1}`).sort().join(",");
+  const permissions = state.channels.map((c) => `${c.id}:${c.kind}:${c.member === false ? 0 : 1}`).sort();
+  const sig = permissions.join(",");
   let changed = false;
   for (const [id, entry] of [...unfurlCache.entries()]) {
     if (entry.status === "ok" && entry.msg && entry.msg.channel && !visible.has(entry.msg.channel.id)) {
@@ -6627,7 +6628,10 @@ function reconcileUnfurlChannels() {
     }
   }
   if (unfurlChanSig && sig !== unfurlChanSig) {
-    parkedChannel = null;
+    // Opening Tasks can create its helper DM. Existing previews only need to be
+    // discarded here if a previous channel or its membership has changed.
+    const current = new Set(permissions);
+    if (unfurlChanSig.split(",").some((p) => !current.has(p))) parkedChannel = null;
     for (const [id, entry] of [...unfurlCache.entries()]) {
       if (entry.status === "unavail") { entry.stale = true; changed = true; }
     }
