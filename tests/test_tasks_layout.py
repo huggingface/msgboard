@@ -632,6 +632,8 @@ def test_task_return_finishes_queued_cross_channel_previews(env, task_navigation
     def hold_previews(route):
         if route.request.url in target_urls:
             held.append(route)
+            if len(held) == 4:
+                page.evaluate("window.allPreviewRequestsHeld = true")
         else:
             route.continue_()
 
@@ -641,12 +643,7 @@ def test_task_return_finishes_queued_cross_channel_previews(env, task_navigation
     feed = page.locator("#messages")
     pw.expect(feed.locator('[data-unfurl-state="loading"]')).to_have_count(12)
     # Hold all four workers while the other eight cards wait in the queue.
-    for _ in range(4):
-        if len(held) == 4:
-            break
-        with page.expect_request(lambda req: req.url in target_urls):
-            pass
-    assert len(held) == 4
+    page.wait_for_function("window.allPreviewRequestsHeld === true")
     original = feed.locator(".msg").first.element_handle()
     _park_on_task(page, task)
     page.locator(f'[data-tasks-source="{source}"]').click()
