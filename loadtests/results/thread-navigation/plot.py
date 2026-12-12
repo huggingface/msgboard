@@ -2,10 +2,9 @@
 import csv
 from pathlib import Path
 from statistics import median
-from math import ceil
 
 import matplotlib.pyplot as plt
-from matplotlib.ticker import FuncFormatter, MaxNLocator
+from matplotlib.ticker import FuncFormatter, NullLocator
 
 here = Path(__file__).resolve().parent
 with (here / "runs.csv").open() as source:
@@ -43,10 +42,13 @@ for cpu, ax in zip((1, 4), axes):
                             ha="center", size=9, weight="bold", color=colors[version])
     ax.set_yticks(range(5, 0, -1), labels)
     ax.set_ylim(.35, 5.65)
-    ax.set_xlim(0, ceil(max(int(r["ms"]) for r in rows) / 250) * 250 + 100)
-    ax.xaxis.set_major_locator(MaxNLocator(5))
+    ax.set_xscale("log")
+    all_ms = [int(row["ms"]) for row in rows]
+    ax.set_xlim(min(100, .9 * min(all_ms)), max(11000, 1.1 * max(all_ms)))
+    ax.set_xticks([100, 250, 500, 1000, 2500, 5000, 10000])
+    ax.xaxis.set_minor_locator(NullLocator())
     ax.xaxis.set_major_formatter(FuncFormatter(lambda ms, _: f"{ms / 1000:g}"))
-    ax.set_xlabel("Elapsed time (seconds)", fontsize=10)
+    ax.set_xlabel("Elapsed seconds (log scale)", fontsize=10)
     ax.grid(axis="x", color="#E2EEEE")
     ax.set_axisbelow(True)
     ax.spines[["left", "right", "top"]].set_visible(False)
