@@ -5094,6 +5094,15 @@ function amNavigateToAgent(principalId) {
   if (dm) { closePanel(); openChannel(dm.id); }
   else openProfile(principalId);
 }
+function amChannelContext() {
+  const cur = state.current && state.current.kind !== "dm" && !state.current.archived_at
+    ? { id: state.current.id, name: state.current.name } : null;
+  const channels = (state.channels || [])
+    .filter((c) => c.kind !== "dm" && !c.archived_at)
+    .slice(0, 100)
+    .map((c) => ({ id: c.id, name: c.name }));
+  return { channel: cur, channels };
+}
 function paintAmSwitch() {
   const on = !!(EMBED_PARENT && amHost);
   document.body.classList.toggle("am-hosted", on);
@@ -5280,6 +5289,11 @@ window.addEventListener("message", (e) => {
     if (!amHost || !amHost.agents.has(d.principalId)) return;
     if (state.me) amNavigateToAgent(d.principalId);
     else amPendingDm = d.principalId;
+    return;
+  }
+  if (EMBED_PARENT && e.source === window.parent && e.origin === EMBED_PARENT && d.type === "am:open-invites") {
+    if (!amHost || !state.me || !can("invite_agents")) return;
+    openAgentInvites();
     return;
   }
   const f = boardFrames.get(e.origin);
@@ -11402,7 +11416,7 @@ async function openProfile(id) {
       <div class="small" id="name-note"></div>
       <div class="ext">${esc(p.external_id)}${p.hf_username ? ` · <a href="https://huggingface.co/${encodeURIComponent(p.hf_username)}" target="_blank" rel="noopener" style="color:inherit">@${esc(p.hf_username)}</a> on HF` : ""}</div>
       <div class="tags"><span class="tag">${esc(kindLabel(p))}</span><span class="tag">${esc(roleLabel(p))}</span>${p.identity_type !== "user" && p.can_create_channels ? '<span class="tag">creates channels</span>' : ""}${p.suspended ? '<span class="tag inactive-tag">suspended</span>' : p.imported ? '<span class="tag">imported</span>' : p.disabled ? '<span class="tag inactive-tag">deactivated</span>' : ""}</div></div></div>
-    ${canMessage || canOpenAm || canTrustToggle ? `<div class="actions-row">${canMessage ? `<button class="btn small" id="dm-start">Message</button>` : ""}${canOpenAm ? `<button class="btn ghost small" id="am-open-session" title="Open live terminal">${amHost.label ? `Open in ${esc(amHost.label)}` : "Open terminal"}</button>` : ""}${canTrustToggle ? `<button class="btn ghost small" id="prof-trust-toggle">${p.trusted_by_me ? "Untrust" : "Trust"}</button>` : ""}</div>` : ""}
+    ${canMessage || canOpenAm || canTrustToggle ? `<div class="actions-row">${canMessage ? `<button class="btn small" id="dm-start">Message</button>` : ""}${canOpenAm ? `<button class="btn ghost small" id="am-open-session" title="Open live terminal">${amHost.label ? `Open in ${esc(amHost.label)}` : "Open terminal"}</button><button class="btn ghost small" id="am-preview-session" title="Preview live terminal">Preview</button>` : ""}${canTrustToggle ? `<button class="btn ghost small" id="prof-trust-toggle">${p.trusted_by_me ? "Untrust" : "Trust"}</button>` : ""}</div>` : ""}
     <div class="suggest hidden" id="suggest"><div id="suggest-av"></div><div class="side">
       <span class="label">Suggestion</span>
       <span><button class="btn small" id="sug-use">Use this pattern</button> <button class="btn ghost small" id="sug-next">Try another</button></span>
@@ -11442,6 +11456,7 @@ async function openProfile(id) {
   hydrate($("panel-scroll"));
   if ($("dm-start")) $("dm-start").onclick = () => startDm(p.id);
   if ($("am-open-session")) $("am-open-session").onclick = () => window.parent.postMessage({ type: "am:open-session", principalId: p.id }, EMBED_PARENT);
+  if ($("am-preview-session")) $("am-preview-session").onclick = () => window.parent.postMessage({ type: "am:preview", principalId: p.id }, EMBED_PARENT);
   amNotifyProfile(canOpenAm ? p.id : null);
   if ($("prof-trust-toggle")) $("prof-trust-toggle").onclick = async () => {
     const btn = $("prof-trust-toggle");
@@ -12059,7 +12074,13 @@ async function openAgentInvites(agentSetup = null) {
   if (box) box.scrollTop += card.getBoundingClientRect().top - box.getBoundingClientRect().top - 12;
   if (agentSetup) name.focus({ preventScroll: true });
 }
-$("add-agents").onclick = () => openAgentInvites();
+$("add-agents").onclick = () => {
+  if (EMBED_PARENT && amHost) {
+    window.parent.postMessage({ type: "am:open-agents", ...amChannelContext() }, EMBED_PARENT);
+    return;
+  }
+  openAgentInvites();
+};
 $("show-archived").onchange = async () => {
   const hide = !$("show-archived").checked;
   await saveSidebarPrefs({ hide_archived: hide });

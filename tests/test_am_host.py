@@ -55,16 +55,19 @@ def test_am_host_bridge_and_standalone_unchanged(env):
             page = ctx.new_page()
             page.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
 
-            # 1. Standalone board: zero launcher buttons, Sign out stays visible.
+            # 1. Standalone board: zero launcher buttons, Sign out stays visible, + Agents opens normal invite view.
             page.add_init_script(f"localStorage.setItem('msgboard:token', {json.dumps(token_owner)});")
             page.goto(env.url + "/#general")
             pw.expect(page.locator("#app")).to_be_visible()
             pw.expect(page.locator("aside .brand .am-switch")).to_have_count(0)
+            page.locator("#add-agents").click()
+            pw.expect(page.locator("#ai-name")).to_be_visible()
             page.locator("#me-who").click()
             pw.expect(page.locator("#signout")).to_be_visible()
             page.evaluate(f"openProfile({my_linked['id']})")
             pw.expect(page.locator("#dm-start")).to_be_visible()
             pw.expect(page.locator("#am-open-session")).to_have_count(0)
+            pw.expect(page.locator("#am-preview-session")).to_have_count(0)
 
             # 2. Framed inside a separate-origin launcher host.
             page2 = ctx.new_page()
@@ -92,17 +95,34 @@ def test_am_host_bridge_and_standalone_unchanged(env):
             pw.expect(frame.locator("aside .brand .am-switch .am-badge")).to_have_count(0)
             page2.wait_for_function("window.__msgs.some(m => m && m.type === 'am:switch-visible' && m.visible === true)")
 
-            # Clicking >_ sends am:open.
+            # Clicking >_ sends am:open; clicking + Agents inside host sends am:open-agents with channel context.
             frame.locator("aside .brand .am-switch").click()
             page2.wait_for_function("window.__msgs.some(m => m && m.type === 'am:open')")
+            frame.locator("#add-agents").click()
+            page2.wait_for_function(
+                f"window.__msgs.some(m => m && m.type === 'am:open-agents' && m.channel && m.channel.id === {ch['id']} && m.channel.name === 'general')"
+            )
+            # Parent can request read-only navigation to the invites view via am:open-invites.
+            page2.evaluate(
+                """(target) => {
+                  document.getElementById("f").contentWindow.postMessage({ type: "am:open-invites" }, target);
+                }""",
+                env.url,
+            )
+            pw.expect(frame.locator("#ai-name")).to_be_visible()
 
-            # Owned + linked agent shows host-labeled button and sends am:profile + am:open-session.
+            # Owned + linked agent shows host-labeled button + Preview button and sends am:open-session / am:preview.
             child = page2.frames[1]
             child.evaluate(f"openProfile({my_linked['id']})")
             pw.expect(frame.locator("#am-open-session")).to_be_visible()
             pw.expect(frame.locator("#am-open-session")).to_have_text("Open in Workspace")
+            pw.expect(frame.locator("#am-preview-session")).to_be_visible()
             page2.wait_for_function(
                 f"window.__msgs.some(m => m && m.type === 'am:profile' && m.principalId === {my_linked['id']})"
+            )
+            frame.locator("#am-preview-session").click()
+            page2.wait_for_function(
+                f"window.__msgs.some(m => m && m.type === 'am:preview' && m.principalId === {my_linked['id']})"
             )
             frame.locator("#am-open-session").click()
             page2.wait_for_function(
