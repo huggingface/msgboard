@@ -5067,7 +5067,7 @@ const BOARD_PATH = location.pathname.replace(/embed$/, "");
 if (EMBED_PARENT) window.parent.postMessage({ type: "msgboard:hello", version: 1 }, EMBED_PARENT);
 let embedActive = !EMBED_PARENT;   // a framed board waits to be told it is on screen
 // Launcher host bridge: stays null for standalone boards and normal board-in-board tabs.
-let amHost = null;   // { agents: Set<number>, label: string }
+let amHost = null;   // { agents: Set<number>, label: string, agentsModal: boolean }
 let amLastProfileId = null;
 let amPendingDm = null;
 let amLastSwitchVisible = null;
@@ -5094,14 +5094,9 @@ function amNavigateToAgent(principalId) {
   if (dm) { closePanel(); openChannel(dm.id); }
   else openProfile(principalId);
 }
-function amChannelContext() {
-  const cur = state.current && state.current.kind !== "dm" && !state.current.archived_at
-    ? { id: state.current.id, name: state.current.name } : null;
-  const channels = (state.channels || [])
-    .filter((c) => c.kind !== "dm" && !c.archived_at)
-    .slice(0, 100)
-    .map((c) => ({ id: c.id, name: c.name }));
-  return { channel: cur, channels };
+function amPublicChannelId() {
+  const c = state.current;
+  return c && c.kind === "public" && !c.archived && Number.isInteger(c.id) && c.id > 0 ? c.id : null;
 }
 function paintAmSwitch() {
   const on = !!(EMBED_PARENT && amHost);
@@ -5275,8 +5270,9 @@ window.addEventListener("message", (e) => {
   if (EMBED_PARENT && e.source === window.parent && e.origin === EMBED_PARENT && d.type === "am:host") {
     const agents = new Set(Array.isArray(d.agents) ? d.agents.filter((n) => Number.isInteger(n)) : []);
     const label = typeof d.label === "string" ? d.label.trim().slice(0, 24) : "";
+    const agentsModal = !!d.agentsModal;
     const prev = amHost;
-    amHost = { agents, label };
+    amHost = { agents, label, agentsModal };
     amLastSwitchVisible = null;   // always re-report visibility after a host handshake
     paintAmSwitch();
     if (state.panel && state.panel.type === "profile") {
@@ -11456,7 +11452,10 @@ async function openProfile(id) {
   hydrate($("panel-scroll"));
   if ($("dm-start")) $("dm-start").onclick = () => startDm(p.id);
   if ($("am-open-session")) $("am-open-session").onclick = () => window.parent.postMessage({ type: "am:open-session", principalId: p.id }, EMBED_PARENT);
-  if ($("am-preview-session")) $("am-preview-session").onclick = () => window.parent.postMessage({ type: "am:preview", principalId: p.id }, EMBED_PARENT);
+  if ($("am-preview-session")) $("am-preview-session").onclick = () => {
+    amLastProfileId = p.id;
+    window.parent.postMessage({ type: "am:preview", principalId: p.id }, EMBED_PARENT);
+  };
   amNotifyProfile(canOpenAm ? p.id : null);
   if ($("prof-trust-toggle")) $("prof-trust-toggle").onclick = async () => {
     const btn = $("prof-trust-toggle");
@@ -12075,8 +12074,8 @@ async function openAgentInvites(agentSetup = null) {
   if (agentSetup) name.focus({ preventScroll: true });
 }
 $("add-agents").onclick = () => {
-  if (EMBED_PARENT && amHost) {
-    window.parent.postMessage({ type: "am:open-agents", ...amChannelContext() }, EMBED_PARENT);
+  if (EMBED_PARENT && amHost && amHost.agentsModal) {
+    window.parent.postMessage({ type: "am:open-agents", channelId: amPublicChannelId() }, EMBED_PARENT);
     return;
   }
   openAgentInvites();

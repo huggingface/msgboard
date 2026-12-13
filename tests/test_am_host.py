@@ -20,6 +20,9 @@ def test_am_host_bridge_and_standalone_unchanged(env):
     ch = owner.create_channel("general")
     owner.add_member(ch["id"], other.me()["id"])
     owner.post(ch["id"], "hello from owner")
+    priv_ch = owner.create_channel("secret-ops", private=True)
+    arch_ch = owner.create_channel("old-public")
+    owner.update_channel(arch_ch["id"], archived=True)
 
     # Minimal separate-origin host page simulating a launcher framing an external board.
     class HostHandler(http.server.BaseHTTPRequestHandler):
@@ -82,7 +85,7 @@ def test_am_host_bridge_and_standalone_unchanged(env):
             # Before am:host arrives, still no switch button.
             pw.expect(frame.locator("aside .brand .am-switch")).to_have_count(0)
 
-            # Send am:host with my_linked + other_agent (other_agent must NOT show launcher jump to owner).
+            # Send am:host WITHOUT agentsModal first (older host): + Agents must keep opening board's own invite view.
             page2.evaluate(
                 """([target, agents]) => {
                   const f = document.getElementById("f").contentWindow;
@@ -94,14 +97,38 @@ def test_am_host_bridge_and_standalone_unchanged(env):
             pw.expect(frame.locator("aside .brand .am-switch")).to_be_visible()
             pw.expect(frame.locator("aside .brand .am-switch .am-badge")).to_have_count(0)
             page2.wait_for_function("window.__msgs.some(m => m && m.type === 'am:switch-visible' && m.visible === true)")
+            frame.locator("#add-agents").click()
+            pw.expect(frame.locator("#ai-name")).to_be_visible()
+            assert not page2.evaluate("window.__msgs.some(m => m && m.type === 'am:open-agents')")
 
-            # Clicking >_ sends am:open; clicking + Agents inside host sends am:open-agents with channel context.
+            # Upgrade am:host with agentsModal: true.
+            child = page2.frames[1]
+            child.evaluate(f"openChannel({ch['id']})")
+            page2.evaluate(
+                """([target, agents]) => {
+                  const f = document.getElementById("f").contentWindow;
+                  f.postMessage({ type: "am:host", agents, label: "Workspace", agentsModal: true }, target);
+                }""",
+                [env.url, [my_linked["id"], other_agent["id"]]],
+            )
+
+            # Clicking >_ sends am:open; clicking + Agents on a public channel sends ONLY channelId (never names/lists).
             frame.locator("aside .brand .am-switch").click()
             page2.wait_for_function("window.__msgs.some(m => m && m.type === 'am:open')")
             frame.locator("#add-agents").click()
             page2.wait_for_function(
-                f"window.__msgs.some(m => m && m.type === 'am:open-agents' && m.channel && m.channel.id === {ch['id']} && m.channel.name === 'general')"
+                f"window.__msgs.some(m => m && m.type === 'am:open-agents' && m.channelId === {ch['id']} && !('channel' in m) && !('channels' in m))"
             )
+
+            # On private or archived channels, am:open-agents sends channelId: null.
+            for hidden_id in (priv_ch["id"], arch_ch["id"]):
+                before = page2.evaluate("window.__msgs.length")
+                child.evaluate(f"openChannel({hidden_id})")
+                frame.locator("#add-agents").click()
+                page2.wait_for_function(
+                    f"window.__msgs.slice({before}).some(m => m && m.type === 'am:open-agents' && m.channelId === null && !('channel' in m) && !('channels' in m))"
+                )
+
             # Parent can request read-only navigation to the invites view via am:open-invites.
             page2.evaluate(
                 """(target) => {
@@ -112,7 +139,6 @@ def test_am_host_bridge_and_standalone_unchanged(env):
             pw.expect(frame.locator("#ai-name")).to_be_visible()
 
             # Owned + linked agent shows host-labeled button + Preview button and sends am:open-session / am:preview.
-            child = page2.frames[1]
             child.evaluate(f"openProfile({my_linked['id']})")
             pw.expect(frame.locator("#am-open-session")).to_be_visible()
             pw.expect(frame.locator("#am-open-session")).to_have_text("Open in Workspace")
@@ -120,10 +146,19 @@ def test_am_host_bridge_and_standalone_unchanged(env):
             page2.wait_for_function(
                 f"window.__msgs.some(m => m && m.type === 'am:profile' && m.principalId === {my_linked['id']})"
             )
+            before_prev = page2.evaluate("window.__msgs.length")
             frame.locator("#am-preview-session").click()
             page2.wait_for_function(
-                f"window.__msgs.some(m => m && m.type === 'am:preview' && m.principalId === {my_linked['id']})"
+                f"window.__msgs.slice({before_prev}).some(m => m && m.type === 'am:preview' && m.principalId === {my_linked['id']})"
             )
+            # Closing profile after Preview always emits am:profile null.
+            before_close = page2.evaluate("window.__msgs.length")
+            child.evaluate("closePanel()")
+            page2.wait_for_function(
+                f"window.__msgs.slice({before_close}).some(m => m && m.type === 'am:profile' && m.principalId === null)"
+            )
+            child.evaluate(f"openProfile({my_linked['id']})")
+            pw.expect(frame.locator("#am-open-session")).to_be_visible()
             frame.locator("#am-open-session").click()
             page2.wait_for_function(
                 f"window.__msgs.some(m => m && m.type === 'am:open-session' && m.principalId === {my_linked['id']})"
