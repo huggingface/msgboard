@@ -132,6 +132,13 @@ def test_mentions_skip_markdown_code(env):
     assert bot.activity_page(0)["messages"] == []
     assert [m["external_id"] for m in env.op.post(cid, "~~~\n@bob\n~~~\n@agents")["mentions"]] == ["bot"]
 
+    assert env.op.edit(cid, msg["id"], "see `@bob`")["mentions"] == []
+    restored = env.op.edit(cid, msg["id"], "see @bob")
+    assert [m["external_id"] for m in restored["mentions"]] == ["bob"]
+
+    for body in ("- use ` as delimiter\n- @bob `review` this", "# it`s done\n@bob `x`"):
+        assert [m["external_id"] for m in env.op.post(cid, body)["mentions"]] == ["bob"], body
+
 
 def test_group_mentions_reach_only_channel_members(env):
     gen = env.op.create_channel("general")

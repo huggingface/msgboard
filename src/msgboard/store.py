@@ -2759,8 +2759,10 @@ def set_pattern(conn, actor: Principal, target_id: int, seed, now: float) -> dic
 
 MENTION = re.compile(r"(?<![\w@/])@([A-Za-z0-9][A-Za-z0-9_.:-]{0,127})")
 
-# Parse only code and escapes. Keep escaped punctuation in its original spelling.
-_mention_markdown = MarkdownIt("zero").enable(["fence", "backticks", "escape"]).disable("text_join")
+# Block boundaries keep backticks from pairing across blocks. Indented text still counts.
+_mention_markdown = MarkdownIt("zero").enable([
+    "fence", "backticks", "escape", "list", "heading", "lheading", "hr", "blockquote", "table",
+]).disable("text_join")
 
 
 def _mention_text(body: str) -> str:
