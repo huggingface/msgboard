@@ -98,11 +98,11 @@ body.tabs-hidden #board-tabs { display: none; }
 body.tabs-hidden aside .brand .tabs-reveal { display: grid; }
 .tabs-reveal .boards-ico { width: 14px; height: 14px; }
 /* Launcher host switch: only injected when framed inside a launcher */
-aside .brand button.am-switch { position: relative; width: 28px; height: 26px; padding: 4px; border-radius: 6px; color: var(--bg); background: var(--accent); border: 1px solid var(--accent); margin-left: 2px; }
-aside .brand button.am-switch:hover { color: var(--bg); opacity: 0.88; }
+aside .brand button.am-switch { position: relative; width: 28px; height: 26px; padding: 4px; border-radius: 6px; color: var(--bg); background: var(--accent, var(--ink)); border: 1px solid var(--accent, var(--ink)); margin-left: 2px; }
+aside .brand button.am-switch:hover { color: var(--bg); opacity: 0.85; }
 aside .brand button.am-switch .am-ico, .am-switch-mobile .am-ico { width: 15px; height: 15px; display: block; overflow: hidden; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 aside .brand button.am-switch .am-ico-fill, .am-switch-mobile .am-ico-fill { width: 16px; height: 14px; display: block; overflow: hidden; fill: currentColor; stroke: none; }
-.am-switch-mobile { display: none; position: relative; background: var(--accent); border: 1px solid var(--accent); border-radius: 6px; padding: 4px; width: 30px; height: 28px; flex: none; color: var(--bg); place-items: center; }
+.am-switch-mobile { display: none; position: relative; background: var(--accent, var(--ink)); border: 1px solid var(--accent, var(--ink)); border-radius: 6px; padding: 4px; width: 30px; height: 28px; flex: none; color: var(--bg); place-items: center; }
 /* each theme's own tab look */
 [data-theme="swiss"] #board-tabs button { font-size: 12px; }
 [data-theme="ledger"] #board-tabs button { font: 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; }
