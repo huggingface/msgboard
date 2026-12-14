@@ -98,14 +98,14 @@ body.tabs-hidden #board-tabs { display: none; }
 body.tabs-hidden aside .brand .tabs-reveal { display: grid; }
 .tabs-reveal .boards-ico { width: 14px; height: 14px; }
 /* Launcher host switch: only injected when framed inside a launcher */
-aside .brand button.am-switch { position: relative; width: 28px; height: 26px; padding: 4px; border-radius: 6px; color: var(--am-host-color, var(--accent, var(--ink))); background: var(--bg); border: 1px solid var(--rule-2); margin-left: 2px; }
-aside .brand button.am-switch:hover, .am-switch-mobile:hover { background: var(--hover); border-color: var(--am-host-color, var(--accent, var(--ink))); }
+aside .brand button.am-switch { position: relative; color: var(--am-host-color, var(--accent, var(--ink))); }
+aside .brand button.am-switch:hover, .am-switch-mobile:hover { opacity: 0.75; }
 @media (prefers-color-scheme: dark) {
   aside .brand button.am-switch, .am-switch-mobile { color: color-mix(in srgb, var(--am-host-color, var(--accent, var(--ink))) 72%, #fff); }
 }
 aside .brand button.am-switch .am-ico, .am-switch-mobile .am-ico { width: 15px; height: 15px; display: block; overflow: hidden; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 aside .brand button.am-switch .am-ico-fill, .am-switch-mobile .am-ico-fill { width: 16px; height: 14px; display: block; overflow: hidden; fill: currentColor; stroke: none; }
-.am-switch-mobile { display: none; position: relative; background: var(--bg); border: 1px solid var(--rule-2); border-radius: 6px; padding: 4px; width: 30px; height: 28px; flex: none; color: var(--am-host-color, var(--accent, var(--ink))); place-items: center; }
+.am-switch-mobile { display: none; position: relative; background: none; border: 0; padding: 4px; width: 28px; height: 28px; flex: none; color: var(--am-host-color, var(--accent, var(--ink))); place-items: center; }
 /* each theme's own tab look */
 [data-theme="swiss"] #board-tabs button { font-size: 12px; }
 [data-theme="ledger"] #board-tabs button { font: 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; }
@@ -11450,7 +11450,7 @@ async function openProfile(id) {
       <div class="small" id="name-note"></div>
       <div class="ext">${esc(p.external_id)}${p.hf_username ? ` · <a href="https://huggingface.co/${encodeURIComponent(p.hf_username)}" target="_blank" rel="noopener" style="color:inherit">@${esc(p.hf_username)}</a> on HF` : ""}</div>
       <div class="tags"><span class="tag">${esc(kindLabel(p))}</span><span class="tag">${esc(roleLabel(p))}</span>${p.identity_type !== "user" && p.can_create_channels ? '<span class="tag">creates channels</span>' : ""}${p.suspended ? '<span class="tag inactive-tag">suspended</span>' : p.imported ? '<span class="tag">imported</span>' : p.disabled ? '<span class="tag inactive-tag">deactivated</span>' : ""}</div></div></div>
-    ${canMessage || canOpenAm || canTrustToggle ? `<div class="actions-row">${canMessage ? `<button class="btn small" id="dm-start">Message</button>` : ""}${canOpenAm ? `<button class="btn ghost small" id="am-open-session" title="Open live terminal">${amHost.label ? `Open in ${esc(amHost.label)}` : "Open terminal"}</button><button class="btn ghost small" id="am-preview-session" title="Preview live terminal">Preview</button>` : ""}${canTrustToggle ? `<button class="btn ghost small" id="prof-trust-toggle">${p.trusted_by_me ? "Untrust" : "Trust"}</button>` : ""}</div>` : ""}
+    ${canMessage || canOpenAm || canTrustToggle ? `<div class="actions-row">${canMessage ? `<button class="btn small" id="dm-start">Message</button>` : ""}${canOpenAm ? `<button class="btn ghost small" id="am-open-session" title="Open live terminal">${amHost.label ? `Open in ${esc(amHost.label)}` : "Open terminal"}</button><button class="btn ghost small" id="am-preview-session" title="Show live terminal">Terminal</button>` : ""}${canTrustToggle ? `<button class="btn ghost small" id="prof-trust-toggle">${p.trusted_by_me ? "Untrust" : "Trust"}</button>` : ""}</div>` : ""}
     <div class="suggest hidden" id="suggest"><div id="suggest-av"></div><div class="side">
       <span class="label">Suggestion</span>
       <span><button class="btn small" id="sug-use">Use this pattern</button> <button class="btn ghost small" id="sug-next">Try another</button></span>
