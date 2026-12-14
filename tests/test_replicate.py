@@ -210,3 +210,36 @@ def test_writes_rejected_once_shutdown_begins(tmp_path):
             c.post(ch["id"], "too late")
         assert getattr(exc.value, "status", None) == 503
         assert c.read(ch["id"])["messages"] == []   # reads still work while draining
+
+
+def test_cli_restore_waits_for_the_old_instance(tmp_path):
+    """`msgboard restore` (used by hosts such as Agent Manager) waits for the hand-over,
+    so it gets the old instance's final writes and never races its release."""
+    import argparse
+    import threading
+
+    from msgboard.cli import cmd_restore
+
+    data, bucket = tmp_path / "a", tmp_path / "bucket"
+    replica = DirStore(bucket)
+    token = init_board(data)
+    rep = Replicator(replica, data, interval=3600)
+    server = ThreadedServer(data, replicator=rep).start()
+    c = Client(server.url, token)
+    ch = c.create_channel("x")
+    c.post(ch["id"], "before")
+    rep.push_if_changed()
+
+    result = {}
+    args = argparse.Namespace(replica=str(bucket), data_dir=str(tmp_path / "b"))
+    waiter = threading.Thread(target=lambda: result.setdefault("rc", cmd_restore(args)))
+    waiter.start()
+    time.sleep(0.5)
+    assert waiter.is_alive()                # held until the old instance lets go
+    c.post(ch["id"], "during the overlap")
+    c.close()
+    server.stop()
+    waiter.join(timeout=15)
+    assert result["rc"] == 0
+    with ThreadedServer(tmp_path / "b") as s, Client(s.url, token) as c2:
+        assert [m["body"] for m in c2.read(ch["id"])["messages"]] == ["before", "during the overlap"]
