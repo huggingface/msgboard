@@ -222,3 +222,100 @@ def test_summary_completion_keeps_the_reply_inside_an_expanded_group_in_view(env
         pw.expect(panel.locator(f'[data-summary-card="block:{replies[0]["id"]}"]')).to_contain_text('Result paragraph 0', timeout=15000)
         assert abs(reading.bounding_box()['y'] - before) < 2
         browser.close()
+
+
+def test_robot_toggle_collapses_agent_runs_and_remembers_the_choice(env):
+    _, token, person_a = env.human("person-a", role="admin", display_name="person-a")
+    _, _, person_b = env.human("person-b", display_name="person-b")
+    _, _, agent_a = env.agent("agent-a", owner=person_a, display_name="agent-a")
+    _, _, agent_b = env.agent("agent-b", owner=person_a, display_name="agent-b")
+    cid = person_a.create_channel("robots")["id"]
+    for member in [person_b, agent_a, agent_b]:
+        person_a.add_member(cid, member.me()["id"])
+    root = agent_a.post(cid, "An agent root stays visible")
+    pair = [agent_a.post(cid, "Pair one", reply_to=root["id"]), agent_b.post(cid, "Pair two", reply_to=root["id"])]
+    h1 = person_a.post(cid, "What person-a said", reply_to=root["id"])
+    long = [agent_b.post(cid, f"Long block {i}", reply_to=root["id"]) for i in range(1, 5)]
+    h2 = person_b.post(cid, "What person-b said", reply_to=root["id"])
+    single = agent_a.post(cid, "One last agent note", reply_to=root["id"])
+    agents = [*pair, *long, single]
+
+    errors = []
+    with pw.sync_playwright() as w:
+        browser = w.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
+        ctx = browser.new_context(viewport={"width": 1280, "height": 1000})
+        ctx.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
+        page = ctx.new_page()
+        _serve_pinned_cdn(page)
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto(env.url + "/#robots")
+        page.locator(f'#messages .replies[data-thread="{root["id"]}"]').click()
+        panel, toggle = page.locator("#panel-scroll"), page.locator("#panel-agent-collapse")
+        runs = panel.locator(".agent-run")
+
+        def view():
+            pw.expect(panel.locator(f'.msg[data-mid="{single["id"]}"]')).to_be_visible()
+            return panel.evaluate("b=>[...b.querySelectorAll('.msg[data-mid], .agent-fold, .agent-run')]"
+                                  ".map(e=>e.className.split(' ')[0]+':'+(e.dataset.mid||e.dataset.agentFoldRow||''))")
+
+        # Off by default: the normal view, with the long block folded as before.
+        pw.expect(toggle).to_be_visible()
+        pw.expect(toggle).to_have_attribute("aria-pressed", "false")
+        pw.expect(toggle).to_have_attribute("title", "Collapse agent messages")
+        assert toggle.locator("svg").count() == 1
+        pw.expect(panel.locator(".agent-fold")).to_have_count(1)
+        panel.locator(f'[data-agent-fold="{long[0]["id"]}"]').click()  # an opened long block stays open
+        pw.expect(panel.locator(f'.msg[data-mid="{long[0]["id"]}"]')).to_be_visible()
+        before = view()
+        pw.expect(runs).to_have_count(0)
+
+        toggle.click()
+        pw.expect(toggle).to_have_attribute("aria-pressed", "true")
+        pw.expect(runs).to_have_count(3)
+        for m in [root, h1, h2]:
+            pw.expect(panel.locator(f'.msg[data-mid="{m["id"]}"]')).to_be_visible()
+        for m in agents:
+            pw.expect(panel.locator(f'.msg[data-mid="{m["id"]}"]')).to_have_count(0)
+        pw.expect(panel.locator(".agent-fold")).to_have_count(0)
+        pw.expect(runs.nth(0)).to_have_text("2 agent messages")
+        pw.expect(runs.nth(0).locator(".avatar")).to_have_count(2)
+        pw.expect(runs.nth(1)).to_have_text("4 agent messages")
+        pw.expect(runs.nth(1).locator(".avatar")).to_have_count(1)
+        pw.expect(runs.nth(2)).to_have_text("1 agent message")
+        assert runs.nth(0).bounding_box()["height"] <= 28
+
+        # Opening a run shows the normal view of it, including the long-block fold; the keyboard closes it.
+        runs.nth(1).click()
+        pw.expect(runs.nth(1)).to_have_attribute("aria-expanded", "true")
+        pw.expect(runs.nth(1)).to_be_focused()
+        pw.expect(panel.locator(".agent-fold")).to_have_count(1)
+        for m in long:
+            pw.expect(panel.locator(f'.msg[data-mid="{m["id"]}"]')).to_be_visible()
+        pw.expect(panel.locator(f'.msg[data-mid="{pair[0]["id"]}"]')).to_have_count(0)
+        # A new reply joins the open run, which stays open.
+        late = agent_b.post(cid, "Late agent update", reply_to=root["id"])
+        pw.expect(runs.nth(2)).to_have_text("2 agent messages")
+        runs.nth(2).press("Enter")
+        pw.expect(panel.locator(f'.msg[data-mid="{late["id"]}"]')).to_be_visible()
+        runs.nth(1).press("Enter")
+        pw.expect(runs.nth(1)).to_have_attribute("aria-expanded", "false")
+        pw.expect(panel.locator(f'.msg[data-mid="{long[-1]["id"]}"]')).to_have_count(0)
+
+        # Turning it off restores exactly the original view, opened fold included; Enter works too.
+        toggle.focus()
+        toggle.press("Enter")
+        pw.expect(toggle).to_have_attribute("aria-pressed", "false")
+        pw.expect(runs).to_have_count(0)
+        assert view() == before + [f"msg:{late['id']}"]
+        assert page.evaluate("localStorage.getItem('msgboard:collapse-agents')") is None
+
+        # The choice is per browser and survives a reload.
+        toggle.click()
+        assert page.evaluate("localStorage.getItem('msgboard:collapse-agents')") == "1"
+        page.reload()
+        page.locator(f'#messages .replies[data-thread="{root["id"]}"]').click()
+        pw.expect(toggle).to_have_attribute("aria-pressed", "true")
+        pw.expect(runs).to_have_count(3)
+        pw.expect(panel.locator(f'.msg[data-mid="{root["id"]}"]')).to_be_visible()
+        assert errors == []
+        browser.close()
