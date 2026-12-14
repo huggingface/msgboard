@@ -2759,6 +2759,25 @@ def set_pattern(conn, actor: Principal, target_id: int, seed, now: float) -> dic
 
 MENTION = re.compile(r"(?<![\w@/])@([A-Za-z0-9][A-Za-z0-9_.:-]{0,127})")
 
+# Parse only code and escapes. Keep escaped punctuation in its original spelling.
+_mention_markdown = MarkdownIt("zero").enable(["fence", "backticks", "escape"]).disable("text_join")
+
+
+def _mention_text(body: str) -> str:
+    """Skip fenced blocks and separate text across code spans so adjacent tags still match."""
+    if "@" not in body or ("`" not in body and "~~~" not in body):
+        return body
+    parts = []
+    for block in _mention_markdown.parse(body):
+        if block.type == "inline":
+            for token in block.children:
+                if token.type in ("code_inline", "hardbreak"):
+                    parts.append("\n")
+                else:
+                    parts.append(token.markup or token.content)
+            parts.append("\n")
+    return "".join(parts)
+
 
 def _principal_obj(row) -> Principal:
     return Principal(id=row["id"], issuer=row["issuer"], external_id=row["external_id"],
@@ -2798,6 +2817,7 @@ def find_mention_spans(conn, body: str, candidates: list | None = None) -> list[
     """(identity row, the text after @ as written) for each identity mentioned in `body`. At each @, the
     longest matching name wins, so `@Loubna Ben Allal` beats a shorter `@Loubna`; it must end at a word boundary.
     `candidates` (from _mention_candidates) replaces the default: every active identity."""
+    body = _mention_text(body)
     if "@" not in body:
         return []
     candidates = _mention_candidates(conn) if candidates is None else candidates
@@ -2831,6 +2851,7 @@ GROUP_RE = re.compile(r"(?<![\w@/])@(" + "|".join(GROUP_MENTIONS) + r")(?![\w-])
 
 def group_mentions(body: str) -> set[str]:
     """Which channel-wide or author-owned group tags a message uses."""
+    body = _mention_text(body)
     return {m.group(1).lower() for m in GROUP_RE.finditer(body)} if "@" in body else set()
 
 

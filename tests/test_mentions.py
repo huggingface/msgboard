@@ -112,6 +112,27 @@ def test_group_mentions(env):
     assert outsider.activity_page(0)["messages"] == []
 
 
+def test_mentions_skip_markdown_code(env):
+    cid = env.op.create_channel("general")["id"]
+    _, _, bob = env.human("bob")
+    _, _, bot = env.agent("bot", channels=["general"])
+    for body in (
+        "example: `@bob @all`",
+        "example: ``a ` @bob @agents ` b``",
+        "example: ````@bob @all````",
+        "```text\n@bob @all\n```",
+        "~~~\n@bob @all\n~~~",
+        "example:\n```\n@bob\n\n@all",
+    ):
+        assert env.op.post(cid, body)["mentions"] == [], body
+
+    msg = env.op.post(cid, "see`@bot @all`@bob")
+    assert [m["external_id"] for m in msg["mentions"]] == ["bob"]
+    assert [(m["id"], m["reason"]) for m in bob.activity()] == [(msg["id"], "mention")]
+    assert bot.activity_page(0)["messages"] == []
+    assert [m["external_id"] for m in env.op.post(cid, "~~~\n@bob\n~~~\n@agents")["mentions"]] == ["bot"]
+
+
 def test_group_mentions_reach_only_channel_members(env):
     gen = env.op.create_channel("general")
     _, _, ana = env.human("ana")

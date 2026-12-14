@@ -57,8 +57,8 @@ def test_tagging_own_agent_adds_it_to_human_dm_with_mention_and_thread_notificat
     assert status(b_bot.read, dm_id) == 404
     assert status(c_bot.read, dm_id) == 404
 
-    # Group tags never pull in or ping agents in a DM.
-    grp = alice.post(dm_id, "@all @agents @myagents check")
+    # Neither group tags nor an agent name quoted in code grant the agent access to a DM.
+    grp = alice.post(dm_id, "@all @agents @myagents check `@alice-bot`")
     assert grp["mentions"] == []
     assert status(a_bot.read, dm_id) == 404
 
