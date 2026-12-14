@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>msgboard</title>
 <link rel="icon" type="image/png" sizes="32x32" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAACKElEQVR42t1WPc6qQBT9ZoZfMUMEV2DjOkzchq2dMdGKxMbawoLEDbgMLdyGhTUVKhhQA5n7ismbIMIHz5/mTcfkcs7ce869M6jVav18c+GfL6+vE0jZD4TQR0ABoJggSZLPnFqSCggQQrZtv58EAIRhKJKQOHSSJLZt73Y70zQB4DUa/mMURb1ez/M8RVEAIJ9Bs9l8MwNN07Lny2sAAPwg/5qE+DEnZN5FAjcIAsZYTRqEEKUU/V2lBCI6CIJ+v+/7vizLWc8VBqdpSindbre2bVf0gViMsf1+f7lcatZH1/U0TasbLSuU4zhxHGNc3OqEEFEKxpimaWXukArl0nXdcZzXbFpNgBC63W6r1SqOY0JITgMAUFV1OBw2Go2y7q0u0fV6nc/nYRiWVXwwGFBK67RkMQHGuNPpPLtIeIYQ8so0FUWglG42mzKDIoQsy6o5faXnbuSJt9vt+jM5u5Pbl3JCZVsxG8oYy5Xl+fh8J6e2lBuzCCGOq6qqoihZ9CiKfu9qMU0fZBOXvrgPCCG+789ms9FoxPtTkiTXdReLhWEYjLHK0h2PRxH2kIHneRzufD7zOZGmqaZpruuOx2PDME6nUx3nyLJcrAGvCVeCEMJnAEfntvm9RNV3srABADDGMMbL5XI6nVqWxTc/+WwxTXO9Xk8mk3fQH0TOui1Jkm63ezgcAABj/DJ6MQHnuN/viqII1374ZcdHZn1VX9Hgfej/5fH7BwrjOa5vwgegAAAAAElFTkSuQmCC">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' fill='%23111'/><path d='M8 12h48v30H28l-11 11V42H8z' fill='%23fff'/><path d='M16 20h32v5H16zM16 29h20v5H16z' fill='%23111'/></svg>">
@@ -31,7 +31,9 @@ try { const t = localStorage.getItem("msgboard:theme"), c = localStorage.getItem
   }
 }
 * { box-sizing: border-box; }
-html, body { height: 100%; margin: 0; }
+html { height: 100%; }
+body { height: 100%; height: var(--vvh, 100dvh); margin: 0; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+html[style*="--vvh"] body { padding-bottom: 0; }
 body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
 button, input, textarea, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
@@ -57,7 +59,7 @@ select { background: var(--bg); }
 code.box { display: block; font: 12px/1.5 var(--mono); background: var(--panel); border: 1px solid var(--rule); padding: 8px 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Keep the gutter stable; reading or mouse focus must not keep an idle thumb visible. */
-.nav-scroll, .scroll { --scrollbar-thumb: transparent; scrollbar-width: thin; scrollbar-gutter: stable; scrollbar-color: var(--scrollbar-thumb) transparent; }
+.nav-scroll, .scroll { --scrollbar-thumb: transparent; scrollbar-width: thin; scrollbar-gutter: stable; scrollbar-color: var(--scrollbar-thumb) transparent; overscroll-behavior-y: contain; }
 :is(.nav-scroll, .scroll):is(.scrolling, .scrollbar-near, :focus-visible, :has(:focus-visible:not(:read-write, select))) { --scrollbar-thumb: var(--rule-2); }
 @supports not (scrollbar-color: auto) {
   .nav-scroll::-webkit-scrollbar, .scroll::-webkit-scrollbar { width: 8px; height: 8px; background: transparent; }
@@ -78,7 +80,7 @@ code.box { display: block; font: 12px/1.5 var(--mono); background: var(--panel);
 .or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--rule); }
 
 /* ---------- shell ---------- */
-#app { display: grid; grid-template-columns: 248px minmax(0, 1fr); height: 100%; }
+#app { position: relative; overflow: hidden; display: grid; grid-template-columns: 248px minmax(0, 1fr); height: 100%; }
 /* Board tabs: your other boards along the top, each in its own frame */
 body.with-tabs { display: flex; flex-direction: column; }
 body.with-tabs #app { flex: 1; min-height: 0; min-width: 0; height: auto; }
@@ -1228,12 +1230,12 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 
 @media (max-width: 1100px) {
   #app.with-panel { grid-template-columns: 248px minmax(0, 1fr); }
-  #panel { position: fixed; inset: 0 0 0 auto; width: min(var(--panel-w), 100%); z-index: 6; box-shadow: 0 0 0 100vmax rgba(0,0,0,.25); }
+  #panel { position: absolute; inset: 0 0 0 auto; width: min(var(--panel-w), 100%); z-index: 6; box-shadow: 0 0 0 100vmax rgba(0,0,0,.25); }
 }
 @media (max-width: 720px) {
   .resizer { display: none; }
   #app, #app.with-panel { grid-template-columns: minmax(0, 1fr); }
-  aside { position: fixed; inset: 0 auto 0 0; width: 82%; max-width: 300px; z-index: 5; transform: translateX(-100%); transition: transform .15s; }
+  aside { position: absolute; inset: 0 auto 0 0; width: 82%; max-width: 300px; z-index: 5; transform: translateX(-100%); transition: transform .15s; }
   #app.nav aside { transform: none; box-shadow: 0 0 0 100vmax rgba(0,0,0,.3); }
   #panel { width: 100%; box-shadow: none; }
   #menu { display: inline-block; }
@@ -1262,9 +1264,6 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   .agents-search { flex: 1 1 160px; width: auto; }
   .agents-meta { margin-left: 0; width: 100%; justify-content: space-between; }
   .form input[type=text] { width: 100%; }
-  /* the keyboard only shrinks the visible area; size to it so the headers stay on screen */
-  #app { height: var(--vvh, 100%); }
-  aside, #panel { bottom: auto; height: var(--vvh, 100%); }
   .topbar .close { font-size: 24px; padding: 10px 14px; margin: -10px -14px -10px auto; color: var(--ink); }
 }
 /* iOS zooms into any focused field under 16px */
@@ -3313,7 +3312,7 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 @media (max-width: 1100px) {
   [data-theme="cards"] #app.with-panel { grid-template-columns: 236px minmax(0, 1fr); }
   [data-theme="cards"] #panel {
-    position: fixed; inset: 10px 10px 10px auto; width: min(var(--panel-w), calc(100% - 20px));
+    position: absolute; inset: 10px 10px 10px auto; width: min(var(--panel-w), calc(100% - 20px));
     height: auto; z-index: 6; box-shadow: var(--sh2), 0 0 0 100vmax rgba(0, 0, 0, .25);
   }
 }
@@ -3323,14 +3322,14 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
     grid-template-columns: minmax(0, 1fr); padding: 8px; column-gap: 0;
   }
   [data-theme="cards"] aside {
-    position: fixed; inset: 8px auto 8px 8px; width: min(84%, 300px); height: calc(var(--vvh, 100%) - 16px);
+    position: absolute; inset: 8px auto 8px 8px; width: min(84%, 300px);
     z-index: 5; transform: translateX(calc(-100% - 16px)); transition: transform .15s;
   }
   [data-theme="cards"] #app.nav aside {
     transform: none; box-shadow: var(--sh2), 0 0 0 100vmax rgba(0, 0, 0, .3);
   }
   [data-theme="cards"] #panel {
-    position: fixed; inset: 8px; width: auto; height: calc(var(--vvh, 100%) - 16px);
+    position: absolute; inset: 8px; width: auto;
     box-shadow: var(--sh2), 0 0 0 12px var(--ground);
   }
   [data-theme="cards"] .topbar { padding: 0 10px 0 12px; gap: 8px; }
@@ -3342,6 +3341,25 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   [data-theme="cards"] #panel .msg { padding: 12px 14px; grid-template-columns: 28px minmax(0, 1fr); column-gap: 10px; }
   [data-theme="cards"] #panel .composer,
   [data-theme="cards"] main > #chat-view > .composer { padding: 8px; }
+}
+/* ---- touch screens (iPhone, iPhone Duo, iPad): tighter chrome, full-width portrait thread ---- */
+@media (pointer: coarse) {
+  [data-theme="cards"] #app,
+  [data-theme="cards"] #app.with-panel { padding: 4px; column-gap: 4px; }
+}
+@media (pointer: coarse) and (orientation: portrait) and (max-width: 900px) {
+  #panel { width: 100%; box-shadow: none; }
+  [data-theme="cards"] #panel { inset: 4px; width: auto; }
+}
+@media (pointer: coarse) and (max-height: 640px) {
+  .topbar { padding: 6px 12px; }
+  .composer, #panel .composer { padding: 6px 10px; }
+  [data-theme="cards"] .brand, [data-theme="cards"] .topbar { height: 40px; min-height: 40px; }
+  [data-theme="cards"] main > #chat-view > .composer { margin-top: 4px; padding: 6px 8px; }
+}
+@media (pointer: coarse) and (max-height: 640px) and (min-width: 721px) and (max-width: 1100px) {
+  #app, #app.with-panel,
+  [data-theme="cards"] #app, [data-theme="cards"] #app.with-panel { grid-template-columns: 200px minmax(0, 1fr); }
 }
 
 .reply-summary-widget{position:relative;margin-top:10px;width:100%;max-width:100%;border:1px solid var(--rule-2);border-radius:5px;font-size:13px;background:var(--bg)}
@@ -13694,13 +13712,18 @@ $("app").addEventListener("click", (e) => {
   e.preventDefault(); e.stopPropagation(); $("app").classList.remove("nav");
 }, true);
 if (window.visualViewport) {
-  const vv = window.visualViewport;
+  const vv = window.visualViewport, root = document.documentElement, touch = matchMedia("(pointer: coarse)");
   const fit = () => {
-    if (vv.scale > 1.01) return;  // pinch zoom: leave the layout alone
-    document.documentElement.style.setProperty("--vvh", vv.height + "px");
-    if (window.scrollY) window.scrollTo(0, 0);
+    if (touch.matches && vv.scale <= 1.02 && innerHeight - vv.height > 100) {
+      root.style.setProperty("--vvh", Math.round(vv.height) + "px");
+    } else {
+      root.style.removeProperty("--vvh");
+    }
   };
-  vv.addEventListener("resize", fit); vv.addEventListener("scroll", fit); fit();
+  vv.addEventListener("resize", fit);
+  addEventListener("resize", fit);
+  addEventListener("orientationchange", () => setTimeout(fit, 100));
+  fit();
 }
 // members to add right after the channel is made; ticked ones survive filtering
 const newChannel = { people: [], picked: new Set() };
