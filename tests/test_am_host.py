@@ -101,16 +101,40 @@ def test_am_host_bridge_and_standalone_unchanged(env):
             pw.expect(frame.locator("#ai-name")).to_be_visible()
             assert not page2.evaluate("window.__msgs.some(m => m && m.type === 'am:open-agents')")
 
-            # Upgrade am:host with agentsModal: true.
+            # Upgrade am:host with agentsModal: true and a checked host icon path.
             child = page2.frames[1]
             child.evaluate(f"openChannel({ch['id']})")
             page2.evaluate(
                 """([target, agents]) => {
                   const f = document.getElementById("f").contentWindow;
-                  f.postMessage({ type: "am:host", agents, label: "Workspace", agentsModal: true }, target);
+                  f.postMessage({
+                    type: "am:host",
+                    agents,
+                    label: "Workspace",
+                    agentsModal: true,
+                    icon: { viewBox: "0 0 16 16", d: "M2 2H14V14H2Z" },
+                  }, target);
                 }""",
                 [env.url, [my_linked["id"], other_agent["id"]]],
             )
+            pw.expect(frame.locator("aside .brand .am-switch svg.am-ico-fill path")).to_have_attribute("d", "M2 2H14V14H2Z")
+
+            # Invalid icon payload (script/bad viewBox/too long) falls back cleanly to default glyph.
+            page2.evaluate(
+                """([target, agents]) => {
+                  const f = document.getElementById("f").contentWindow;
+                  f.postMessage({
+                    type: "am:host",
+                    agents,
+                    label: "Workspace",
+                    agentsModal: true,
+                    icon: { viewBox: "0 0 10000 16", d: "M0 0<script>" },
+                  }, target);
+                }""",
+                [env.url, [my_linked["id"], other_agent["id"]]],
+            )
+            pw.expect(frame.locator("aside .brand .am-switch svg.am-ico")).to_be_visible()
+            pw.expect(frame.locator("aside .brand .am-switch svg.am-ico-fill")).to_have_count(0)
 
             # Clicking >_ sends am:open; clicking + Agents on a public channel sends ONLY channelId (never names/lists).
             frame.locator("aside .brand .am-switch").click()
