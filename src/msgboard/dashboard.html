@@ -98,11 +98,14 @@ body.tabs-hidden #board-tabs { display: none; }
 body.tabs-hidden aside .brand .tabs-reveal { display: grid; }
 .tabs-reveal .boards-ico { width: 14px; height: 14px; }
 /* Launcher host switch: only injected when framed inside a launcher */
-aside .brand button.am-switch { position: relative; width: 28px; height: 26px; padding: 4px; border-radius: 6px; color: var(--bg); background: var(--accent, var(--ink)); border: 1px solid var(--accent, var(--ink)); margin-left: 2px; }
-aside .brand button.am-switch:hover { color: var(--bg); opacity: 0.85; }
+aside .brand button.am-switch { position: relative; width: 28px; height: 26px; padding: 4px; border-radius: 6px; color: var(--am-host-color, var(--accent, var(--ink))); background: var(--bg); border: 1px solid var(--rule-2); margin-left: 2px; }
+aside .brand button.am-switch:hover, .am-switch-mobile:hover { background: var(--hover); border-color: var(--am-host-color, var(--accent, var(--ink))); }
+@media (prefers-color-scheme: dark) {
+  aside .brand button.am-switch, .am-switch-mobile { color: color-mix(in srgb, var(--am-host-color, var(--accent, var(--ink))) 72%, #fff); }
+}
 aside .brand button.am-switch .am-ico, .am-switch-mobile .am-ico { width: 15px; height: 15px; display: block; overflow: hidden; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 aside .brand button.am-switch .am-ico-fill, .am-switch-mobile .am-ico-fill { width: 16px; height: 14px; display: block; overflow: hidden; fill: currentColor; stroke: none; }
-.am-switch-mobile { display: none; position: relative; background: var(--accent, var(--ink)); border: 1px solid var(--accent, var(--ink)); border-radius: 6px; padding: 4px; width: 30px; height: 28px; flex: none; color: var(--bg); place-items: center; }
+.am-switch-mobile { display: none; position: relative; background: var(--bg); border: 1px solid var(--rule-2); border-radius: 6px; padding: 4px; width: 30px; height: 28px; flex: none; color: var(--am-host-color, var(--accent, var(--ink))); place-items: center; }
 /* each theme's own tab look */
 [data-theme="swiss"] #board-tabs button { font-size: 12px; }
 [data-theme="ledger"] #board-tabs button { font: 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; }
@@ -5083,6 +5086,11 @@ function parseAmIcon(raw) {
   if (!AM_VB_RE.test(vb) || !d || d.length > 256 || !AM_PATH_RE.test(d)) return null;
   return { viewBox: vb, d };
 }
+// The host may suggest the switch button's colour: exactly #rrggbb, nothing else.
+const parseAmColor = (raw) => (typeof raw === "string" && /^#[0-9a-fA-F]{6}$/.test(raw) ? raw : null);
+function paintAmColor(btn, color) {
+  if (color) btn.style.setProperty("--am-host-color", color); else btn.style.removeProperty("--am-host-color");
+}
 function paintAmIcon(btn, icon) {
   const key = icon ? `${icon.viewBox}|${icon.d}` : "default";
   if (btn._icoKey === key) return;
@@ -5142,7 +5150,7 @@ function paintAmSwitch() {
         brand.appendChild(b);
       }
       b.title = label; b.setAttribute("aria-label", label);
-      paintAmIcon(b, amHost.icon);
+      paintAmIcon(b, amHost.icon); paintAmColor(b, amHost.color);
     }
   }
   const topbar = document.querySelector("main .topbar");
@@ -5156,7 +5164,7 @@ function paintAmSwitch() {
         topbar.appendChild(mb);
       }
       mb.title = label; mb.setAttribute("aria-label", label);
-      paintAmIcon(mb, amHost.icon);
+      paintAmIcon(mb, amHost.icon); paintAmColor(mb, amHost.color);
     }
   }
   amReportSwitchVisible();
@@ -5300,8 +5308,9 @@ window.addEventListener("message", (e) => {
     const label = typeof d.label === "string" ? d.label.trim().slice(0, 24) : "";
     const agentsModal = !!d.agentsModal;
     const icon = parseAmIcon(d.icon);
+    const color = parseAmColor(d.color);
     const prev = amHost;
-    amHost = { agents, label, agentsModal, icon };
+    amHost = { agents, label, agentsModal, icon, color };
     amLastSwitchVisible = null;   // always re-report visibility after a host handshake
     paintAmSwitch();
     if (state.panel && state.panel.type === "profile") {

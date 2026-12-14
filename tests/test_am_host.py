@@ -113,11 +113,13 @@ def test_am_host_bridge_and_standalone_unchanged(env):
                     label: "Workspace",
                     agentsModal: true,
                     icon: { viewBox: "0 0 16 16", d: "M2 2H14V14H2Z" },
+                    color: "#0e7c86",
                   }, target);
                 }""",
                 [env.url, [my_linked["id"], other_agent["id"]]],
             )
             pw.expect(frame.locator("aside .brand .am-switch svg.am-ico-fill path")).to_have_attribute("d", "M2 2H14V14H2Z")
+            assert frame.locator("aside .brand .am-switch").evaluate("b => b.style.getPropertyValue('--am-host-color')") == "#0e7c86"
 
             # Invalid icon payload (script/bad viewBox/too long) falls back cleanly to default glyph.
             page2.evaluate(
@@ -129,12 +131,14 @@ def test_am_host_bridge_and_standalone_unchanged(env):
                     label: "Workspace",
                     agentsModal: true,
                     icon: { viewBox: "0 0 10000 16", d: "M0 0<script>" },
+                    color: "red; background: url(x)",
                   }, target);
                 }""",
                 [env.url, [my_linked["id"], other_agent["id"]]],
             )
             pw.expect(frame.locator("aside .brand .am-switch svg.am-ico")).to_be_visible()
             pw.expect(frame.locator("aside .brand .am-switch svg.am-ico-fill")).to_have_count(0)
+            assert frame.locator("aside .brand .am-switch").evaluate("b => b.style.getPropertyValue('--am-host-color')") == ""
 
             # Clicking >_ sends am:open; clicking + Agents on a public channel sends ONLY channelId (never names/lists).
             frame.locator("aside .brand .am-switch").click()
