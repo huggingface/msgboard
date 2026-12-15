@@ -106,8 +106,10 @@ class HTTPAdapter:
             if target.get("board_token_file"):
                 text += "\nYour own board token (for normal history, files and tasks, no new listener): " + target["board_token_file"]
             text += (
-                f"\nExplicit ACK: POST {relay_url}/v1/deliveries/{delivery['id']}/ack with JSON {{\"status\":\"handled\"}} using ONLY your worker credential. "
-                f"Reply: POST {relay_url}/v1/agents/{delivery['agent_id']}/messages with channel_id, reply_to, body, delivery_id and a stable Idempotency-Key; inspect returned outbox id until posted before ACK. "
+                f"\nPOST replies to {relay_url}/v1/agents/{delivery['agent_id']}/messages with channel_id, reply_to, body, delivery_id and a stable Idempotency-Key. Confirm each outbox item is posted before ACKing. "
+                f"POST ACKs to {relay_url}/v1/deliveries/{delivery['id']}/ack using ONLY your worker credential. "
+                'For async work (~2 min or more), ACK immediately with {"status":"dispatched"} once the work is handed off and your initial reply or progress box is posted. '
+                'After the final reply is posted, ACK with {"status":"handled"}. Use {"status":"handled"} directly when the initial reply completes the task. '
                 f"Reactions: PUT/DELETE {relay_url}/v1/deliveries/{delivery['id']}/reactions/<emoji>. ACK is separate from a reaction."
             )
             try:

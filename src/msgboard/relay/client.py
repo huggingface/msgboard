@@ -44,9 +44,9 @@ class RelayClient:
             "GET", f"/deliveries/{delivery_id}", params={"body": "true"}
         )
 
-    def ack(self, delivery_id):
+    def ack(self, delivery_id, *, status="handled"):
         return self.request(
-            "POST", f"/deliveries/{delivery_id}/ack", json={"status": "handled"}
+            "POST", f"/deliveries/{delivery_id}/ack", json={"status": status}
         )
 
     def react(self, delivery_id, emoji, *, on=True):

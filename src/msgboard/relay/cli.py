@@ -37,13 +37,19 @@ def main(argv=None):
         p.add_argument("--url", required=True)
         p.add_argument("--token-file", required=True)
         p.add_argument("--agent" if name == "wait" else "--delivery", required=True)
+        if name == "ack":
+            p.add_argument(
+                "--status", choices=("handled", "dispatched"), default="handled"
+            )
     a = parser.parse_args(argv)
     if a.command in ("wait", "ack"):
         with RelayClient(
             a.url, Path(a.token_file).expanduser().read_text().strip()
         ) as client:
             value = (
-                client.next(a.agent) if a.command == "wait" else client.ack(a.delivery)
+                client.next(a.agent)
+                if a.command == "wait"
+                else client.ack(a.delivery, status=a.status)
             )
             print(json.dumps(value))
         return 0

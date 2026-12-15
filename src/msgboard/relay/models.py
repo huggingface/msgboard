@@ -190,7 +190,7 @@ class Outgoing(Model):
 
 
 class Ack(Model):
-    status: Literal["handled"]
+    status: Literal["handled", "dispatched"] = "handled"
 
 
 class Resolution(Model):

@@ -2,7 +2,8 @@
 
 import asyncio
 import json
-from contextlib import asynccontextmanager
+import sqlite3
+from contextlib import asynccontextmanager, closing
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
@@ -273,19 +274,238 @@ def test_relay_restart_queue_cursor_and_backpressure(env, tmp_path):
             assert item["message"]["id"] == messages[0]["id"]
         async with running(env, folder, max_queue=1) as (relay, api, admin):
             assert (await pull(api, aid, worker))["id"] == item["id"]
-            await api.post(
+            dispatched = await api.post(
+                f"/v1/deliveries/{item['id']}/ack",
+                json={"status": "dispatched"},
+                headers=worker,
+            )
+            assert dispatched.json()["state"] == "dispatched"
+            assert await relay.poll_once(aid)
+            second = await pull(api, aid, worker)
+            assert second["message"]["id"] == messages[1]["id"]
+            handled = await api.post(
                 f"/v1/deliveries/{item['id']}/ack",
                 json={"status": "handled"},
                 headers=worker,
             )
-            assert await relay.poll_once(aid)
-            second = await pull(api, aid, worker)
-            assert second["message"]["id"] == messages[1]["id"]
+            assert handled.json()["state"] == "handled"
             assert (
                 await api.get(f"/v1/agents/{aid}/deliveries", headers=admin)
             ).json()["next_cursor"] is None
             status = (await api.get("/v1/agents/" + aid, headers=admin)).json()
             assert status["delivered_total"] == 2 and status["handled_total"] == 1
+
+    asyncio.run(check())
+
+
+def test_async_ack_releases_session_lease_and_keeps_delivery_replyable(env, tmp_path):
+    async def check():
+        channel = env.op.create_channel("async-work")["id"]
+        _, token, agent = new_agent(env, "async-worker", channel)
+        posts = []
+
+        async def boundary(request):
+            if request.method == "GET":
+                return httpx.Response(200, json={"state": "waiting"})
+            posts.append(json.loads(request.content))
+            return httpx.Response(200, json={"ok": True})
+
+        adapter = HTTPAdapter(
+            {
+                "one": {
+                    "status_url": "http://session/status",
+                    "prompt_url": "http://session/prompt",
+                }
+            },
+            transport=httpx.MockTransport(boundary),
+        )
+        async with running(env, tmp_path / "relay", adapters={"session": adapter}) as (
+            relay,
+            api,
+            admin,
+        ):
+            reg, _ = await register(api, admin, env, token, adapter_ref="session")
+            aid, worker = reg["id"], await worker_for(reg)
+            observe = headers(relay.store.observe)
+            agent_path = f"/v1/agents/{aid}"
+            source = env.op.post(channel, "@async-worker start a long job")
+            newer = env.op.post(channel, "@async-worker newer work")
+            assert await relay.poll_once(aid)
+            first, second = (
+                await api.get(agent_path + "/deliveries", headers=admin)
+            ).json()["deliveries"]
+            delivery_path = f"/v1/deliveries/{first['id']}"
+            ack_path = delivery_path + "/ack"
+            async_ack = {"status": "dispatched"}
+            invalid = await api.post(ack_path, headers=worker, json={"status": "done"})
+            assert invalid.status_code == 422
+            rejected = await api.post(ack_path, headers=worker, json=async_ack)
+            assert (
+                rejected.status_code == 409
+                and rejected.json()["error"]["code"] == "not_accepted"
+            )
+            assert await relay.dispatch_once(aid)
+            assert not await relay.dispatch_once(aid)
+            assert [post["requestId"] for post in posts] == [first["id"]]
+            prompt = posts[0]["text"]
+            assert (
+                prompt.index("Confirm each outbox item is posted before ACKing.")
+                < prompt.index('ACK immediately with {"status":"dispatched"}')
+                < prompt.index('After the final reply is posted, ACK with {"status":"handled"}')
+            )
+            second_path = f"/v1/deliveries/{second['id']}"
+            blocked = (await api.get(second_path, headers=admin)).json()
+            assert blocked["state"] == "queued" and blocked["attempts"] == 0
+            accepted = (await api.get(delivery_path, headers=admin)).json()
+            status = (await api.get(agent_path, headers=observe)).json()
+            assert status["dispatched"] == 0 and status["accepted_unhandled"] == 1
+            assert status["oldest_accepted_at"] == accepted["accepted_at"]
+            assert status["oldest_dispatched_at"] is None
+            assert accepted["dispatched_at"] is None
+            assert (
+                datetime.fromisoformat(status["oldest_accepted_at"]).utcoffset()
+                is not None
+            )
+
+            response = await api.post(ack_path, headers=worker, json=async_ack)
+            assert response.status_code == 200
+            dispatched = response.json()
+            assert (
+                dispatched["state"] == "dispatched" and dispatched["handled_at"] is None
+            )
+            assert datetime.fromisoformat(
+                dispatched["dispatched_at"]
+            ) >= datetime.fromisoformat(accepted["accepted_at"])
+            assert (
+                await api.post(ack_path, headers=worker, json=async_ack)
+            ).json() == dispatched
+            roster = (await api.get("/v1/agents", headers=observe)).json()["agents"]
+            assert roster[0]["dispatched"] == 1 and roster[0]["accepted_unhandled"] == 0
+            assert (
+                roster[0]["oldest_accepted_at"] is None
+                and roster[0]["handled_total"] == 0
+            )
+            assert roster[0]["oldest_dispatched_at"] == dispatched["dispatched_at"]
+            filtered = (
+                await api.get(
+                    agent_path + "/deliveries?state=dispatched", headers=observe
+                )
+            ).json()
+            assert filtered["deliveries"] == [dispatched]
+            resolution = await api.post(
+                delivery_path + "/resolve",
+                headers=admin,
+                json={"resolution": "requeue", "evidence": "Check async receipt"},
+            )
+            assert (
+                resolution.status_code == 409
+                and resolution.json()["error"]["code"] == "not_unresolved"
+            )
+            assert await relay.dispatch_once(aid)
+            assert [post["requestId"] for post in posts] == [first["id"], second["id"]]
+            unblocked = (await api.get(second_path, headers=admin)).json()
+            assert (
+                unblocked["state"] == "accepted"
+                and unblocked["message_id"] == newer["id"]
+            )
+            status = (await api.get(agent_path, headers=observe)).json()
+            assert status["oldest_accepted_at"] == unblocked["accepted_at"]
+            assert status["dispatched"] == status["accepted_unhandled"] == 1
+            second_ack_path = second_path + "/ack"
+            second_dispatch = (
+                await api.post(second_ack_path, headers=worker, json=async_ack)
+            ).json()
+            assert second_dispatch["state"] == "dispatched"
+            status = (await api.get(agent_path, headers=observe)).json()
+            assert status["dispatched"] == 2
+            assert status["oldest_dispatched_at"] == dispatched["dispatched_at"]
+            assert (
+                await api.post(second_ack_path, headers=worker, json={})
+            ).json()["state"] == "handled"
+
+            removed = await api.delete(agent_path, headers={**admin, "If-Match": '"1"'})
+            assert removed.json()["status"] == "removing"
+            reaction = delivery_path + "/reactions/" + quote("👀", safe="")
+            assert (await api.put(reaction, headers=worker)).status_code == 200
+            late = await api.post(
+                agent_path + "/messages",
+                headers={**worker, "Idempotency-Key": "async-result"},
+                json={
+                    "channel_id": channel,
+                    "reply_to": source["id"],
+                    "body": "Long job complete.",
+                    "delivery_id": first["id"],
+                },
+            )
+            assert late.status_code == 202
+            assert await relay.flush_once(aid)
+            reply = (
+                await api.get("/v1/outbox/" + late.json()["id"], headers=worker)
+            ).json()
+            assert reply["state"] == "posted"
+            assert (
+                agent.read(channel)["messages"][-1]["id"] == reply["board_message_id"]
+            )
+            assert (await api.delete(reaction, headers=worker)).status_code == 200
+
+            final_ack = {"status": "handled"}
+            handled = (await api.post(ack_path, headers=admin, json=final_ack)).json()
+            assert handled["state"] == "handled" and handled["handled_at"]
+            assert handled["dispatched_at"] == dispatched["dispatched_at"]
+            for payload in (final_ack, async_ack):
+                assert (
+                    await api.post(ack_path, headers=worker, json=payload)
+                ).json() == handled
+            final = (await api.get(agent_path, headers=observe)).json()
+            assert (
+                final["status"] == "removed"
+                and final["handled_total"] == final["delivered_total"] == 2
+            )
+            assert final["dispatched"] == final["accepted_unhandled"] == 0
+            assert final["oldest_accepted_at"] is final["oldest_dispatched_at"] is None
+            events = (await api.get("/v1/events?after=0", headers=observe)).json()[
+                "events"
+            ]
+            assert [
+                event["type"] for event in events if event["delivery_id"] == first["id"]
+            ] == ["delivery_accepted", "delivery_dispatched", "delivery_handled"]
+
+    asyncio.run(check())
+
+
+def test_relay_migrates_delivery_journal_without_dispatched_at(env, tmp_path):
+    async def check():
+        channel = env.op.create_channel("migration-work")["id"]
+        _, token, _ = new_agent(env, "migration-worker", channel)
+        folder = tmp_path / "relay"
+        async with running(env, folder) as (relay, api, admin):
+            reg, _ = await register(api, admin, env, token)
+            aid, worker = reg["id"], await worker_for(reg)
+            source = env.op.post(channel, "@migration-worker preserve this receipt")
+            assert await relay.poll_once(aid)
+            item = await pull(api, aid, worker)
+            assert item["message_id"] == source["id"]
+            agent_path = f"/v1/agents/{aid}"
+            old_status = (await api.get(agent_path, headers=admin)).json()
+        # Use the real journal with the new column removed to model the prior schema.
+        with closing(sqlite3.connect(folder / "relay.db")) as db:
+            db.execute("ALTER TABLE deliveries DROP COLUMN dispatched_at")
+        async with running(env, folder) as (_, api, admin):
+            assert (await api.get(agent_path, headers=admin)).json() == old_status
+            kept = await pull(api, aid, worker)
+            assert kept == item and kept["dispatched_at"] is None
+            ack_path = f"/v1/deliveries/{item['id']}/ack"
+            dispatched = (
+                await api.post(ack_path, headers=worker, json={"status": "dispatched"})
+            ).json()
+            assert dispatched["state"] == "dispatched" and dispatched["dispatched_at"]
+        async with running(env, folder) as (_, api, admin):
+            assert (
+                await api.get(ack_path.removesuffix("/ack"), headers=admin)
+            ).json() == dispatched
+            assert (
+                await api.post(agent_path + "/next", headers=worker)
+            ).status_code == 204
 
     asyncio.run(check())
 
@@ -351,6 +571,16 @@ def test_pause_remove_and_stale_poll_do_not_forward_new_work(env, tmp_path):
                 assert (
                     await api.post(path + "/next", headers=worker)
                 ).status_code == 204
+                parked = (
+                    await api.get(path + "/deliveries?state=parked", headers=admin)
+                ).json()["deliveries"]
+                assert [receipt["message_id"] for receipt in parked] == [queued["id"]]
+                rejected = await api.post(
+                    f"/v1/deliveries/{parked[0]['id']}/ack",
+                    json={"status": "dispatched"},
+                    headers=worker,
+                )
+                assert rejected.status_code == 409
                 await api.post(
                     f"/v1/deliveries/{item['id']}/ack",
                     json={"status": "handled"},
@@ -386,13 +616,17 @@ def test_http_adapter_ack_race_shared_session_and_ambiguous_restart(env, tmp_pat
             payload = json.loads(request.content)
             posts.append(payload)
             if ack_early:
-                worker_token = Path(reg["worker_token_file"]).read_text().strip()
+                delivery_path = "/v1/deliveries/" + payload["requestId"]
+                item = (await api.get(delivery_path, headers=admin)).json()
+                assert item["state"] == "dispatching" and item["accepted_at"] is None
                 result = await api.post(
-                    "/v1/deliveries/" + payload["requestId"] + "/ack",
-                    headers=headers(worker_token),
-                    json={"status": "handled"},
+                    delivery_path + "/ack",
+                    headers=other_worker,
+                    json={"status": "dispatched"},
                 )
                 assert result.status_code == 200
+                receipt = result.json()
+                assert receipt["state"] == "dispatched" and receipt["accepted_at"]
                 return httpx.Response(200, json={"ok": True})
             if malformed_receipt:
                 return httpx.Response(200, json=[])
@@ -422,6 +656,7 @@ def test_http_adapter_ack_race_shared_session_and_ambiguous_restart(env, tmp_pat
                 default_route={"session_ref": "shared"},
             )
             aid = reg["id"]
+            worker, other_worker = await worker_for(reg), await worker_for(other)
             env.op.post(channel, "@http-worker inspect")
             env.op.post(channel, "@http-other inspect")
             await relay.poll_once(aid)
@@ -449,12 +684,18 @@ def test_http_adapter_ack_race_shared_session_and_ambiguous_restart(env, tmp_pat
                 "state"
             ] == "handled"
             # The HTTP response can arrive after the worker has already ACKed.
-            reg = other
             ack_early = True
             assert await relay.dispatch_once(other["id"])
-            status = (await api.get("/v1/agents/" + other["id"], headers=admin)).json()
-            assert status["delivered_total"] == status["handled_total"] == 1
+            other_path = "/v1/agents/" + other["id"]
+            status = (await api.get(other_path, headers=admin)).json()
+            assert status["delivered_total"] == status["dispatched"] == 1
+            assert status["handled_total"] == status["accepted_unhandled"] == 0
             assert len(posts) == 2
+            early_ack_path = f"/v1/deliveries/{posts[1]['requestId']}/ack"
+            handled = await api.post(
+                early_ack_path, headers=other_worker, json={"status": "handled"}
+            )
+            assert handled.json()["state"] == "handled"
             env.op.post(channel, "@http-worker malformed receipt")
             await relay.poll_once(aid)
             ack_early = False
@@ -465,18 +706,23 @@ def test_http_adapter_ack_race_shared_session_and_ambiguous_restart(env, tmp_pat
                     f"/v1/agents/{aid}/deliveries?state=uncertain", headers=admin
                 )
             ).json()["deliveries"]
-            assert len(unresolved) == 1
-            # A worker's explicit handling receipt resolves an ambiguous submit.
-            original = (await api.get("/v1/agents/" + aid, headers=admin)).json()
-            original["worker_token_file"] = str(
-                tmp_path / "relay" / "workers" / (aid + ".token")
+            assert len(unresolved) == 1 and unresolved[0]["accepted_at"] is None
+            # A worker's ACK resolves an ambiguous submission and releases the session.
+            ack_path = "/v1/deliveries/" + unresolved[0]["id"] + "/ack"
+            dispatched = await api.post(
+                ack_path, headers=worker, json={"status": "dispatched"}
             )
-            handled = await api.post(
-                "/v1/deliveries/" + unresolved[0]["id"] + "/ack",
-                headers=await worker_for(original),
-                json={"status": "handled"},
-            )
+            assert dispatched.status_code == 200
+            receipt = dispatched.json()
+            assert receipt["state"] == "dispatched" and receipt["accepted_at"]
+            status = (await api.get("/v1/agents/" + aid, headers=admin)).json()
+            assert status["uncertain"] == status["accepted_unhandled"] == 0
+            assert status["dispatched"] == status["handled_total"] == 1
+            assert status["delivered_total"] == 2
+            handled = await api.post(ack_path, headers=worker, json={"status": "handled"})
             assert handled.status_code == 200 and handled.json()["state"] == "handled"
+            status = (await api.get("/v1/agents/" + aid, headers=admin)).json()
+            assert status["handled_total"] == status["delivered_total"] == 2
 
     asyncio.run(check())
 
@@ -581,6 +827,9 @@ def test_busy_mentions_bypass_ordinary_work_and_keep_independent_acks(env, tmp_p
             assert await relay.dispatch_once(aid)
             current = await rows()
             assert current[dm_mention["id"]]["state"] == "accepted"
+            status = (await api.get(f"/v1/agents/{aid}", headers=admin)).json()
+            assert status["accepted_unhandled"] == 3
+            assert status["oldest_accepted_at"] == original["accepted_at"]
             await ack(current[mention["id"]])
             current = await rows()
             assert current[work["id"]]["state"] == current[dm_mention["id"]]["state"] == "accepted"
@@ -971,6 +1220,65 @@ def test_source_access_rechecked_before_delivery(env, tmp_path):
             assert denied.status_code == 404
             status = (await api.get("/v1/agents/" + reg["id"], headers=admin)).json()
             assert status["delivered_total"] == 0 and status["failed"] == 1
+            failed = (
+                await api.get(f"/v1/agents/{reg['id']}/deliveries?state=failed", headers=admin)
+            ).json()["deliveries"][0]
+            rejected = await api.post(
+                f"/v1/deliveries/{failed['id']}/ack",
+                json={"status": "dispatched"},
+                headers=await worker_for(reg),
+            )
+            assert rejected.status_code == 409
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("ack_status", ["dispatched", "handled"])
+def test_ack_survives_late_source_failure(env, tmp_path, ack_status):
+    async def check():
+        channel = env.op.create_channel("late-source", private=True)["id"]
+        identity, token, _ = new_agent(env, "late-source-worker", channel)
+        read_started, release_read = asyncio.Event(), asyncio.Event()
+        held_path = None
+
+        async with httpx.AsyncClient() as upstream:
+
+            async def boundary(request):
+                if request.url.path == held_path:
+                    read_started.set()
+                    await release_read.wait()
+                return await upstream.send(request)
+
+            async with running(
+                env, tmp_path / "relay", board_transport=httpx.MockTransport(boundary)
+            ) as (relay, api, admin):
+                reg, _ = await register(api, admin, env, token)
+                worker = await worker_for(reg)
+                source = env.op.post(channel, "@late-source-worker inspect")
+                assert await relay.poll_once(reg["id"])
+                item = await pull(api, reg["id"], worker)
+                held_path = f"/v1/messages/{source['id']}"
+                delivery_path = f"/v1/deliveries/{item['id']}"
+                next_path = f"/v1/agents/{reg['id']}/next"
+                reread = asyncio.create_task(api.post(next_path, headers=worker))
+                try:
+                    await asyncio.wait_for(read_started.wait(), 3)
+                    ack = await api.post(
+                        delivery_path + "/ack",
+                        headers=worker,
+                        json={"status": ack_status},
+                    )
+                    assert ack.status_code == 200 and ack.json()["state"] == ack_status
+                    env.op.remove_member(channel, identity["id"])
+                finally:
+                    release_read.set()
+                assert (await asyncio.wait_for(reread, 3)).status_code == 404
+                receipt = (await api.get(delivery_path, headers=admin)).json()
+                assert receipt == ack.json()
+                events = (await api.get("/v1/events?after=0", headers=admin)).json()[
+                    "events"
+                ]
+                assert all(event["type"] != "delivery_failed" for event in events)
 
     asyncio.run(check())
 
@@ -1197,7 +1505,24 @@ def test_relay_cli_and_background_workers(env, tmp_path):
                         cursor = controller.request(
                             "GET", "/events", params={"after": cursor, "wait": 2}
                         )["next_cursor"]
-                    worker.ack(item["id"])
+                    ack = [
+                        *command,
+                        "ack",
+                        "--url",
+                        f"http://127.0.0.1:{port}",
+                        "--token-file",
+                        registration["worker_token_file"],
+                        "--delivery",
+                        item["id"],
+                    ]
+                    for flags, expected in [
+                        (["--status", "dispatched"], "dispatched"),
+                        ([], "handled"),
+                    ]:
+                        result = subprocess.run(
+                            [*ack, *flags], capture_output=True, text=True, check=True
+                        )
+                        assert json.loads(result.stdout)["state"] == expected
                 assert len(board_client.read(channel)["messages"]) == 2
                 assert controller.agents()["agents"][0]["handled_total"] == 1
         finally:
@@ -1227,6 +1552,12 @@ def test_listening_wake_policy_scope_changes_and_worker_rotation(env, tmp_path):
                 (addressed["id"], "queued"),
             ]
             assert all(r["message_id"] != old["id"] for r in rows)
+            rejected = await api.post(
+                f"/v1/deliveries/{rows[0]['id']}/ack",
+                json={"status": "dispatched"},
+                headers=worker,
+            )
+            assert rejected.status_code == 409
             path = "/v1/agents/" + aid
             bad_scope = await api.patch(
                 path,
@@ -1238,16 +1569,20 @@ def test_listening_wake_policy_scope_changes_and_worker_rotation(env, tmp_path):
                 path, json={"wake": "all"}, headers={**admin, "If-Match": '"1"'}
             )
             item = await pull(api, aid, worker)
-            await api.post(
-                f"/v1/deliveries/{item['id']}/ack",
-                json={"status": "handled"},
-                headers=worker,
+            ack_path = f"/v1/deliveries/{item['id']}/ack"
+            dispatched = await api.post(
+                ack_path, json={"status": "dispatched"}, headers=worker
             )
-            await api.patch(
-                path,
-                json={"default_route": {"session_ref": "new-worker"}},
-                headers={**admin, "If-Match": '"2"'},
-            )
+            assert dispatched.json()["state"] == "dispatched"
+            route = {"default_route": {"mode": "fixed", "session_ref": "new-worker"}}
+            match = {**admin, "If-Match": '"2"'}
+            busy = await api.patch(path, json=route, headers=match)
+            assert busy.status_code == 409 and busy.json()["error"]["code"] == "agent_busy"
+            handled = await api.post(ack_path, json={"status": "handled"}, headers=worker)
+            assert handled.json()["state"] == "handled"
+            rebound = await api.patch(path, json=route, headers=match)
+            assert rebound.status_code == 200
+            assert rebound.json()["default_route"] == route["default_route"]
             assert (await api.get(path, headers=worker)).status_code == 401
             worker = await worker_for(reg)
             unaddressed = env.op.post(channel, "new ordinary traffic")
