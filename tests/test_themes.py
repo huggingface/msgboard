@@ -112,6 +112,16 @@ def test_themes_restyle_the_board_and_follow_the_account(env):
         for name, status in (("newsreader-latin.woff2", 200), ("geist-latin.woff2", 200), ("dashboard.html", 404)):
             assert page.request.get(f"{env.url}/fonts/{name}").status == status
 
+        # and so does what a browser needs to install the dashboard as an app: a manifest with icons of the stated sizes
+        manifest = page.request.get(f"{env.url}/" + page.locator('link[rel="manifest"]').get_attribute("href"))
+        assert manifest.headers["content-type"] == "application/manifest+json"
+        assert manifest.json()["display"] == "standalone" and len(manifest.json()["icons"]) == 2
+        for icon in manifest.json()["icons"]:
+            width = page.evaluate("async (src) => { const i = new Image(); i.src = src; await i.decode(); return i.naturalWidth; }",
+                                  icon["src"])
+            assert icon["sizes"] == f"{width}x{width}"
+        assert page.request.get(f"{env.url}/icons/64.png").status == 404
+
         # Paper: warm paper and a Newsreader serif masthead, the time in a left column, small inline avatars
         pick("paper")
         pw.expect(html).to_have_attribute("data-theme", "paper")

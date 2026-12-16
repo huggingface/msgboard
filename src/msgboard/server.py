@@ -10,11 +10,14 @@ import os
 import random
 import shutil
 import sqlite3
+import struct
 import threading
 import time
 import tempfile
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, suppress
+from functools import cache
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -364,6 +367,38 @@ async def _json_body(request: Request, max_bytes: int = 256 * 1024):
         return json.loads(data)
     except ValueError:
         raise bad_request("request body is not valid JSON")
+
+
+APP_ICON_SIZES = (192, 512)   # what browsers ask of an installable app
+
+
+@cache
+def app_icon(size: int) -> bytes:
+    """The dashboard's icon (the speech bubble in dashboard.html, on its 64-unit grid) as a greyscale PNG. It is
+    drawn here, so installing the dashboard as an app needs no image files."""
+    scale = size / 64
+
+    def white(x: float, y: float) -> bool:
+        if 8 <= x < 56 and 12 <= y < 42:   # the bubble, minus its two lines of text
+            return not (16 <= x < 48 and 20 <= y < 25) and not (16 <= x < 36 and 29 <= y < 34)
+        return x >= 17 and y >= 42 and x + y <= 70   # its tail
+
+    rows = bytearray()
+    for py in range(size):
+        rows.append(0)   # PNG filter type: none
+        for px in range(size):
+            if 17 * scale - 1 <= px <= 28 * scale and 42 * scale - 1 <= py <= 53 * scale:   # smooth the tail's slope
+                hits = sum(white((px + (i + .5) / 4) / scale, (py + (j + .5) / 4) / scale)
+                           for i in range(4) for j in range(4))
+            else:
+                hits = 16 * white((px + .5) / scale, (py + .5) / scale)
+            rows.append(0x11 + round((0xff - 0x11) * hits / 16))
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 0, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(bytes(rows), 9)) + chunk(b"IEND", b""))
 
 
 def create_app(board: Board, dashboard: bool = True) -> FastAPI:
@@ -1562,6 +1597,25 @@ def create_app(board: Board, dashboard: bool = True) -> FastAPI:
             board that predates tabs answers 404 here and never runs (or marks anything read) behind another tab."""
             return FileResponse(page, media_type="text/html",
                                 headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"})
+
+        @app.get("/manifest.webmanifest", include_in_schema=False)
+        async def dashboard_manifest():
+            """Lets a browser install the dashboard as an app with its own window. URLs are relative to this file, so
+            they keep any path prefix. It holds nothing from the board, so it needs no token."""
+            return JSONResponse({"name": "msgboard", "short_name": "msgboard", "start_url": ".", "scope": ".",
+                                 "display": "standalone",
+                                 "icons": [{"src": f"icons/{size}.png", "sizes": f"{size}x{size}", "type": "image/png"}
+                                           for size in APP_ICON_SIZES]},
+                                media_type="application/manifest+json",
+                                headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"})
+
+        @app.get("/icons/{name}", include_in_schema=False)
+        async def dashboard_icon(name: str):
+            size = int(name[:-4]) if name.endswith(".png") and name[:-4].isdecimal() else 0
+            if size not in APP_ICON_SIZES:
+                raise ApiError(404, "not_found", "no such icon")
+            return Response(await anyio.to_thread.run_sync(app_icon, size), media_type="image/png",
+                            headers={"Cache-Control": "public, max-age=604800", "X-Content-Type-Options": "nosniff"})
 
         fonts = {f.name: f for f in page.with_name("fonts").glob("*.woff2")}
 

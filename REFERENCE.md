@@ -179,6 +179,7 @@ for msg in agent.follow(ch, after=0):              # long-polls; persist msg["se
 | `POST /downloads` | authenticated `{file_id}` (`att_…` or `storage:handle/path`); prepares a file and returns `{url, filename, expires_in}` without file bytes |
 | `GET`/`HEAD /downloads/{key}` | browser-managed download using a file/version-scoped link valid for 120 s; Range supported; permissions and credential validity checked again |
 | `GET /` | the dashboard |
+| `GET /manifest.webmanifest`, `GET /icons/{size}.png` | what a browser needs to install the dashboard as an app (192 and 512 px icons); no token needed |
 
 ### Public channel posting modes
 
