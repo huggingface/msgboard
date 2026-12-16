@@ -144,6 +144,41 @@ def _read_json(store, remote: str) -> dict | None:
         return json.loads(local.read_text())
 
 
+BASE = "replica-base.json"  # in the data dir: the replica snapshot this database last matched
+
+
+class ReplicaDiverged(RuntimeError):
+    """The replica moved on (another writer saved) since this local database last matched it."""
+
+
+def _write_base(data_dir: Path, snapshot: str) -> None:
+    tmp = Path(data_dir) / (BASE + ".tmp")
+    tmp.write_text(json.dumps({"snapshot": snapshot}))
+    os.replace(tmp, Path(data_dir) / BASE)
+
+
+def check_base(store, data_dir: Path) -> None:
+    """Before an existing local database resumes pushing, make sure the replica has not
+    advanced past it. If another writer saved meanwhile, pushing would supersede its data."""
+    data_dir = Path(data_dir)
+    if not (data_dir / "board.db").exists():
+        return
+    latest = _read_json(store, LATEST)
+    if latest is None:
+        return
+    try:
+        base = json.loads((data_dir / BASE).read_text()).get("snapshot")
+    except (OSError, ValueError):
+        log.warning("no record of which replica snapshot %s last matched; resuming", data_dir / "board.db")
+        return
+    if base != latest.get("snapshot"):
+        raise ReplicaDiverged(
+            f"the replica moved on to {latest.get('snapshot')} (instance {latest.get('instance')}) since this "
+            f"database last matched {base}. Both copies are kept: the local one in {data_dir / 'board.db'}, "
+            f"the newer one in the replica. Choose one: move the local board.db aside to restore the replica, "
+            f"or keep the local one and push it deliberately.")
+
+
 def restore(store, data_dir: Path) -> dict | None:
     """Restore board.db and attachment files from the latest snapshot. Returns the manifest or None."""
     data_dir = Path(data_dir)
@@ -174,6 +209,7 @@ def restore(store, data_dir: Path) -> dict | None:
         if not store.get(f"blobs/{key}", dest):
             log.warning("attachment %s missing from replica", key)
     os.replace(tmp, data_dir / "board.db")
+    _write_base(data_dir, latest["snapshot"])
     log.info("restored snapshot %s (%s bytes)", latest["snapshot"], latest["size"])
     return latest
 
@@ -330,6 +366,7 @@ class Replicator:
                         "created_at": time.time(), "instance": self.instance, "generation": generation}
             self.store.put([(snap, name)])
             self.store.put([(json.dumps(manifest).encode(), LATEST)])
+            _write_base(self.data_dir, name)
             self.status["last_snapshot"] = name
         self._prune()
 

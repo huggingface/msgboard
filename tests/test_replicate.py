@@ -243,3 +243,44 @@ def test_cli_restore_waits_for_the_old_instance(tmp_path):
     assert result["rc"] == 0
     with ThreadedServer(tmp_path / "b") as s, Client(s.url, token) as c2:
         assert [m["body"] for m in c2.read(ch["id"])["messages"]] == ["before", "during the overlap"]
+
+
+def test_fenced_writer_does_not_resume_over_a_newer_replica(tmp_path):
+    """A is fenced while B really saves. A restarting on its local database must not
+    push over B's snapshot: it stops (exit 3) and both copies are kept."""
+    import argparse
+
+    from msgboard.cli import cmd_serve
+    from msgboard.replicate import ReplicaDiverged, check_base
+
+    bucket = tmp_path / "bucket"
+    a_dir, b_dir = tmp_path / "a", tmp_path / "b"
+    token = init_board(a_dir)
+    rep_a = Replicator(DirStore(bucket), a_dir, interval=3600)
+    sa = ThreadedServer(a_dir, replicator=rep_a).start()
+    with Client(sa.url, token) as ca:
+        ca.create_channel("from-a")
+    rep_a.push_if_changed()
+    check_base(DirStore(bucket), a_dir)          # matches its own last push
+
+    # B takes the replica while A is still running, saves, and releases cleanly.
+    restore(DirStore(bucket), b_dir)
+    rep_b = Replicator(DirStore(bucket), b_dir, interval=3600)
+    sb = ThreadedServer(b_dir, replicator=rep_b).start()
+    with Client(sb.url, token) as cb:
+        cb.create_channel("from-b")
+    sb.stop()                                    # final push + release
+    sa.stop()                                    # A is fenced: no push
+
+    with pytest.raises(ReplicaDiverged):
+        check_base(DirStore(bucket), a_dir)
+    args = argparse.Namespace(data_dir=str(a_dir), replica=str(bucket), snapshot_interval=3600,
+                              host="127.0.0.1", port=0, log_level="warning")
+    assert cmd_serve(args) == 3                  # refuses to resume; nothing pushed
+
+    fresh = tmp_path / "fresh"
+    restore(DirStore(bucket), fresh)
+    with ThreadedServer(fresh) as s, Client(s.url, token) as c:
+        names = {ch["name"] for ch in c.list_channels()}
+    assert {"from-a", "from-b"} <= names         # B's newer snapshot is what a restore gets
+    assert (a_dir / "board.db").exists()         # and A's local copy is kept

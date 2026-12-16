@@ -183,6 +183,12 @@ def cmd_serve(args) -> int:
 
         store = store_from_url(args.replica)
         _wait_for_handover(store)
+        from .replicate import ReplicaDiverged, check_base
+        try:
+            check_base(store, data_dir)
+        except ReplicaDiverged as exc:
+            print(f"error: not resuming: {exc}", file=sys.stderr)
+            return 3  # hosts must not restart this automatically
         if not (data_dir / DB_NAME).exists():
             manifest = restore(store, data_dir)
             print(f"Restored {manifest['snapshot']} from replica." if manifest
