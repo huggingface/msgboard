@@ -8159,6 +8159,14 @@ function updateDownloadUI() {
 }
 async function download(id) {
   if (downloadStates.get(id)?.busy) return;
+  // An iOS home-screen app has no browser bar: a download replaces the board with the file and leaves no way back,
+  // and a browser sheet opened before the link is ready stays blank. Show the previewed copy in a sheet instead
+  // (it has Close, and Share to save it); anything else is downloaded from Safari.
+  if (navigator.standalone) {
+    if (viewer.sheetUrl) { window.open(viewer.sheetUrl, "_blank", "noopener"); return; }
+    downloadStates.set(id, { phase: "error", error: "open the board in Safari to download this file." }); updateDownloadUI();
+    return;
+  }
   const d = { phase: "preparing", busy: true }; downloadStates.set(id, d); updateDownloadUI();
   try {
     const file = await api("POST", "/downloads", { body: { file_id: id } });
@@ -8212,7 +8220,7 @@ async function showInViewer(view = "render") {
   $("v-prev").disabled = viewer.index === 0; $("v-next").disabled = viewer.index === n - 1;
   $("v-name").textContent = "Loading…"; $("v-meta").textContent = ""; $("v-tabs").classList.add("hidden"); $("v-open").classList.add("hidden");
   const body = $("v-body"); body.className = "v-body"; body.innerHTML = `<div class="v-empty">Loading…</div>`; zoomControls(false);
-  $("viewer").classList.remove("img-mode");
+  $("viewer").classList.remove("img-mode"); viewer.sheetUrl = null;
   $("v-download").onclick = () => download(id).catch(() => {});
   $("v-link").onclick = () => copyText(boardURL("file/" + id), $("v-link"));
   const info = await getInfo(id, true);
@@ -8238,6 +8246,7 @@ async function showInViewer(view = "render") {
   try { blob = typed(await getBlob(id, info), info); } catch (e) { if (current()) noPreview(esc(e.message)); return; }
   if (!current()) return;
   const url = kind === "image" || kind === "pdf" || (kind === "html" && view === "render") ? URL.createObjectURL(blob) : null; if (url) viewer.urls.push(url);
+  viewer.sheetUrl = url;
   if (kind === "image") {
     $("viewer").classList.add("img-mode");
     body.classList.add("center"); body.innerHTML = `<img alt="${esc(info.filename || "")}" src="${url}" title="Click to zoom">`;
@@ -13713,15 +13722,28 @@ $("app").addEventListener("click", (e) => {
 }, true);
 if (window.visualViewport) {
   const vv = window.visualViewport, root = document.documentElement, touch = matchMedia("(pointer: coarse)");
+  // The visible height with no keyboard, per screen width (so per orientation and fold). Taken only while
+  // nothing is being edited: iOS 27 shrinks innerHeight along with the keyboard, so comparing innerHeight to
+  // the visual viewport no longer reveals it, and a height taken mid-typing would already be the short one.
+  const base = {};
+  const editing = () => !!document.activeElement?.matches("input, textarea, select, [contenteditable]:not([contenteditable=false])");
   const fit = () => {
-    if (touch.matches && vv.scale <= 1.02 && innerHeight - vv.height > 100) {
-      root.style.setProperty("--vvh", Math.round(vv.height) + "px");
+    const w = Math.round(vv.width), h = vv.height;
+    if (!editing()) base[w] = h;
+    // Only while typing: Safari can keep a short visual viewport for a while after the keyboard closes.
+    const open = editing() && (base[w] - h > 100 || innerHeight - h > 100);
+    if (touch.matches && vv.scale <= 1.02 && open) {
+      root.style.setProperty("--vvh", Math.round(h) + "px");
+      // Safari leaves the page scrolled by the keyboard's height, which puts the now-short body off screen.
+      if (scrollY || vv.offsetTop) scrollTo(0, 0);
     } else {
       root.style.removeProperty("--vvh");
     }
   };
   vv.addEventListener("resize", fit);
   addEventListener("resize", fit);
+  addEventListener("focusin", () => setTimeout(fit, 50));
+  addEventListener("focusout", () => setTimeout(fit, 50));
   addEventListener("orientationchange", () => setTimeout(fit, 100));
   fit();
 }
