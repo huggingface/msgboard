@@ -370,6 +370,7 @@ async def _json_body(request: Request, max_bytes: int = 256 * 1024):
 
 
 APP_ICON_SIZES = (192, 512)   # what browsers ask of an installable app
+APP_ICON_FILES = {f"{size}.png": size for size in APP_ICON_SIZES}
 
 
 @cache
@@ -1611,8 +1612,8 @@ def create_app(board: Board, dashboard: bool = True) -> FastAPI:
 
         @app.get("/icons/{name}", include_in_schema=False)
         async def dashboard_icon(name: str):
-            size = int(name[:-4]) if name.endswith(".png") and name[:-4].isdecimal() else 0
-            if size not in APP_ICON_SIZES:
+            size = APP_ICON_FILES.get(name)
+            if size is None:
                 raise ApiError(404, "not_found", "no such icon")
             return Response(await anyio.to_thread.run_sync(app_icon, size), media_type="image/png",
                             headers={"Cache-Control": "public, max-age=604800", "X-Content-Type-Options": "nosniff"})

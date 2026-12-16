@@ -120,7 +120,8 @@ def test_themes_restyle_the_board_and_follow_the_account(env):
             width = page.evaluate("async (src) => { const i = new Image(); i.src = src; await i.decode(); return i.naturalWidth; }",
                                   icon["src"])
             assert icon["sizes"] == f"{width}x{width}"
-        assert page.request.get(f"{env.url}/icons/64.png").status == 404
+        for name in ("64.png", "0192.png", "not-an-icon.png"):
+            assert page.request.get(f"{env.url}/icons/{name}").status == 404
 
         # Paper: warm paper and a Newsreader serif masthead, the time in a left column, small inline avatars
         pick("paper")
