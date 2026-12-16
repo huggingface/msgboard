@@ -175,6 +175,8 @@ def _is_loopback(host: str) -> bool:
 def cmd_serve(args) -> int:
     from .server import AlreadyRunning, Board, NotInitialized
 
+    from .replicate import ReplicaDiverged
+
     data_dir = Path(args.data_dir).expanduser()
     _warn_fs(data_dir)
     replicator = None
@@ -199,6 +201,9 @@ def cmd_serve(args) -> int:
     except (NotInitialized, AlreadyRunning, dbmod.SchemaError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
+    except ReplicaDiverged as exc:
+        print(f"error: not resuming: {exc}", file=sys.stderr)
+        return 3
     if not _is_loopback(args.host):
         print(f"warning: listening on {args.host}. Tokens travel in plain HTTP; "
               "put HTTPS in front of this outside isolated local development.", file=sys.stderr)

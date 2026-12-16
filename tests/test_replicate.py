@@ -284,3 +284,40 @@ def test_fenced_writer_does_not_resume_over_a_newer_replica(tmp_path):
         names = {ch["name"] for ch in c.list_channels()}
     assert {"from-a", "from-b"} <= names         # B's newer snapshot is what a restore gets
     assert (a_dir / "board.db").exists()         # and A's local copy is kept
+
+
+def test_crash_between_latest_and_record_is_not_a_divergence(tmp_path):
+    """A push moves LATEST and then records it. A crash in between must not read as
+    another writer: LATEST names this database's own pending snapshot."""
+    from msgboard.replicate import BASE, LATEST, check_base
+
+    bucket, data = tmp_path / "bucket", tmp_path / "a"
+    init_board(data)
+    rep = Replicator(DirStore(bucket), data, interval=3600)
+    with ThreadedServer(data, replicator=rep) as s:
+        rep.push_if_changed()
+        rec = json.loads((data / BASE).read_text())
+        latest = json.loads((bucket / LATEST).read_text())
+        # as if the process died right after moving LATEST
+        (data / BASE).write_text(json.dumps({"snapshot": "snapshots/older.db", "pending": latest["snapshot"]}))
+        check_base(DirStore(bucket), data)       # no error
+        assert rec["snapshot"] == latest["snapshot"]
+
+
+def test_writer_that_saves_before_our_lease_is_still_caught(tmp_path):
+    """The check in `serve` runs before the lease; a save in between is caught by the
+    second check once the lease is ours, and the lease is released again."""
+    from msgboard.replicate import LATEST, LEASE, ReplicaDiverged
+
+    bucket, data = tmp_path / "bucket", tmp_path / "a"
+    init_board(data)
+    rep = Replicator(DirStore(bucket), data, interval=3600)
+    with ThreadedServer(data, replicator=rep):
+        rep.push_if_changed()
+    latest = json.loads((bucket / LATEST).read_text())
+    latest["snapshot"] = latest["snapshot"].replace(".db", "-other.db")   # another writer saved
+    (bucket / LATEST).write_text(json.dumps(latest))
+    again = Replicator(DirStore(bucket), data, interval=3600)
+    with pytest.raises(ReplicaDiverged):
+        again.start(lambda: 0)
+    assert json.loads((bucket / LEASE).read_text())["released"] is True
