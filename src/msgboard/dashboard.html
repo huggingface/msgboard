@@ -7066,9 +7066,9 @@ function unfurlFooterMeta(m) {
 }
 function unfurlInlineLabel(m) {
   const c = unfurlChannelOf(m);
-  if (!c) return `↪ #${m.seq}`;
-  if (c.kind === "dm") return `↪ DM #${m.seq}`;
-  return `↪ #${c.name} #${m.seq}`;
+  if (!c) return `↪ #${m.id}`;
+  if (c.kind === "dm") return `↪ DM #${m.id}`;
+  return `↪ #${c.name} #${m.id}`;
 }
 function extractUnfurlsBase(bodyHtml) {
   if (!bodyHtml || !bodyHtml.includes('data-internal="msg/')) return { html: bodyHtml, unfurlIds: [], hasBody: true, hasInline: false };
@@ -7313,16 +7313,16 @@ function unfurlCardInnerHTML(targetId, hostMid, entry, where = "feed") {
   let html = `<div class="msg-unfurl-head">${avatar(m.sender, "xs", false)}`
     + `<span class="uname${inactive ? " inactive-name" : ""}">${esc(displayNameOf(m.sender))}</span>`
     + `<span class="ukind">${esc(kindLabel(m.sender))}</span>`
-    + `<span class="umeta">${esc(loc)} · #${esc(m.seq)} · ${esc(fmtUnfurlTime(m.created_at))}${m.edited_at ? " · edited" : ""}</span></div>`;
+    + `<span class="umeta">${esc(loc)} · #${esc(m.id)} · ${esc(fmtUnfurlTime(m.created_at))}${m.edited_at ? " · edited" : ""}</span></div>`;
   if (obs) {
-    const obsAria = `Open message — #${m.seq} by ${displayNameOf(m.sender)} in ${loc}`;
+    const obsAria = `Open message — #${m.id} by ${displayNameOf(m.sender)} in ${loc}`;
     html += `<div class="msg-unfurl-foot"><span class="uf-loc">${esc(foot)} · preview hidden</span>`
       + `<span class="uobs" title="You can see this as an admin">${UNFURL_EYE} not a member</span>`
       + `<a class="jump" href="#msg/${targetId}" data-unfurl-link="${targetId}" aria-label="${esc(obsAria)}">Open message →</a></div>`;
     return html;
   }
   const linkVisible = m.thread_id ? "View in thread" : "View message";
-  const linkAria = `${linkVisible} — #${m.seq} by ${displayNameOf(m.sender)} in ${loc}`;
+  const linkAria = `${linkVisible} — #${m.id} by ${displayNameOf(m.sender)} in ${loc}`;
   const expandKey = `${hostMid}:${targetId}`;
   const expanded = expandedUnfurls.has(expandKey);
   const bodyId = `unfurl-body-${where}-${hostMid}-${targetId}`;
@@ -7836,7 +7836,7 @@ function messageHTML(m, first, { inThread = false, rootId = null, showChannel = 
   let h = first ? avatar(m.sender) : `<div class="gutter">${fmtClock(m.created_at)}${importedHTML(m, true)}</div>`;
   h += `<div class="content">`;
   if (m.pinned) h += `<div class="pin-label">📌 Pinned${m.pinned.by ? " by " + esc(displayNameOf(m.pinned.by)) : ""} · ${esc(fmtDay(m.pinned.at))}</div>`;
-  if (first) h += `<div class="head${inactive ? " inactive-head" : ""}"><span class="name${inactive ? " inactive-name" : ""}" data-profile="${m.sender.id}">${esc(displayNameOf(m.sender))}</span><span class="label">${kindLabel(m.sender)}</span><span class="head-meta"><span class="time">${fmtTime(m.created_at)}</span><span class="seq">#${m.seq}</span></span>${importedHTML(m, false)}${showChannel ? `<span class="threads-channel">${esc(channelTitle(messageChannel(m) || m.channel))}</span>` : ""}</div>`;
+  if (first) h += `<div class="head${inactive ? " inactive-head" : ""}"><span class="name${inactive ? " inactive-name" : ""}" data-profile="${m.sender.id}">${esc(displayNameOf(m.sender))}</span><span class="label">${kindLabel(m.sender)}</span><span class="head-meta"><span class="time">${fmtTime(m.created_at)}</span><span class="seq" title="Message ${m.id} (#${m.seq} in this channel)">#${m.id}</span></span>${importedHTML(m, false)}${showChannel ? `<span class="threads-channel">${esc(channelTitle(messageChannel(m) || m.channel))}</span>` : ""}</div>`;
   if (!inThread) h += spinHeading(m);
   const parent = m.spun_off_from && state.channels.some((c) => c.id === m.spun_off_from.channel_id) ? m.spun_off_from : null;
   if (parent) h += `<a href="#msg/${parent.id}" data-spin-link="${parent.id}" class="spin-link">${ICONS.spin}<span>Spun off from ${esc(parent.title)} · #msg/${parent.id}</span></a>`;
