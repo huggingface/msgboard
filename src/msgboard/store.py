@@ -1415,6 +1415,11 @@ def create_channel(conn, p: Principal, name, description, private, now: float,
     cid = cur.lastrowid
     conn.execute("INSERT INTO channel_members (channel_id, principal_id, added_by, added_at) VALUES (?, ?, ?, ?)",
                  (cid, p.id, p.id, now))
+    # An agent's channel always includes its human owner, so the owner sees it in their sidebar.
+    if p.owner_id is not None and p.owner_id != p.id:
+        conn.execute("""INSERT OR IGNORE INTO channel_members (channel_id, principal_id, added_by, added_at)
+                        SELECT ?, id, ?, ? FROM principals WHERE id = ? AND disabled = 0""",
+                     (cid, p.id, now, p.owner_id))
     if name == "general" and not private:
         _join_general(conn, now)
     audit(conn, p.id, "channel.create", f"channel:{cid}", {"name": name, "private": private, "posting_mode": posting_mode}, now)

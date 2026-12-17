@@ -81,3 +81,10 @@ def store_v6_operator(conn):
     conn.execute("INSERT INTO credentials (id, principal_id, secret_hash, created_at, expires_at) VALUES (?, ?, ?, 0, ?)",
                  (cred, pid, digest, time.time() + 60))
     return pid, token
+
+
+def test_agent_channel_includes_its_owner(env):
+    _, _, ana = env.human("ana")
+    bot_ident, _, bot = env.agent("bot", owner=ana, can_create_channels=True)
+    ch = bot.create_channel("bot-room")
+    assert {m["external_id"] for m in bot.members(ch["id"])} == {bot_ident["external_id"], ana.identity["external_id"]}
