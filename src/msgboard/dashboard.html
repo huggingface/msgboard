@@ -10352,16 +10352,28 @@ function renderPinnedThreads() {
   const box = $("messages"), sc = $("scroll"), restore = keepAnchor(sc);
   if (holdWhileScrolling("feed", renderPinnedThreads)) return;
   const restoreSummaryFocus = keepInlineSummaryFocus();
-  const mode = store.get("threads-sort") === "channel" ? "channel" : "recent";
+  const saved = store.get("threads-sort");
+  const mode = saved === "channel" || saved === "recent" ? saved : "unread";
+  // Unread first: a thread read while it is open stays in the unread group until you open another one,
+  // so the list does not jump away under you while you read.
+  const openId = state.panel?.type === "thread" ? state.panel.root?.id : null;
+  const sticky = new Set(pinnedState.items.filter((m) => (m.pinned_unread || 0) > 0).map((m) => m.id));
+  if (openId && pinnedState.unreadShown?.has(openId)) sticky.add(openId);
+  pinnedState.unreadShown = sticky;
   const rows = pinnedState.items.slice().sort((a, b) => {
     const byChannel = mode === "channel" ? (channelTitle(messageChannel(a) || a.channel).localeCompare(channelTitle(messageChannel(b) || b.channel), undefined, { sensitivity: "base" }) || a.channel_id - b.channel_id) : 0;
-    return byChannel || (b.replies?.last_at || b.created_at) - (a.replies?.last_at || a.created_at) || b.id - a.id;
+    const byUnread = mode === "unread" ? sticky.has(b.id) - sticky.has(a.id) : 0;
+    return byChannel || byUnread || (b.replies?.last_at || b.created_at) - (a.replies?.last_at || a.created_at) || b.id - a.id;
   });
-  box.innerHTML = `<div class="threads-toolbar"><button class="btn ghost small ${mode === "recent" ? "on" : ""}" data-threads-sort="recent">Last reply${mode === "recent" ? " ↓" : ""}</button><button class="btn ghost small ${mode === "channel" ? "on" : ""}" data-threads-sort="channel">Channel${mode === "channel" ? " ↑" : ""}</button></div>`;
+  box.innerHTML = `<div class="threads-toolbar"><button class="btn ghost small ${mode === "unread" ? "on" : ""}" data-threads-sort="unread">Unread first${mode === "unread" ? " ↓" : ""}</button><button class="btn ghost small ${mode === "recent" ? "on" : ""}" data-threads-sort="recent">Last reply${mode === "recent" ? " ↓" : ""}</button><button class="btn ghost small ${mode === "channel" ? "on" : ""}" data-threads-sort="channel">Channel${mode === "channel" ? " ↑" : ""}</button></div>`;
   if (!pinnedState.loaded && !rows.length) box.insertAdjacentHTML("beforeend", '<div class="empty">Loading…</div>');
   else if (!rows.length) box.insertAdjacentHTML("beforeend", '<div class="empty">No pinned threads yet. Use the pin in a thread header to add it here.</div>');
-  let channel = null;
+  let channel = null, group = null;
   for (const m of rows) {
+    if (mode === "unread" && group !== sticky.has(m.id) && sticky.size && sticky.size < rows.length) {
+      group = sticky.has(m.id);
+      box.insertAdjacentHTML("beforeend", `<div class="threads-group label">${group ? "Unread" : "Read"}</div>`);
+    }
     if (mode === "channel" && channel !== m.channel_id) {
       channel = m.channel_id;
       box.insertAdjacentHTML("beforeend", `<div class="threads-group label">${esc(channelTitle(messageChannel(m) || m.channel))}</div>`);
