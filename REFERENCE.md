@@ -208,15 +208,18 @@ the source is private. Review the brief before sending it across channels.
   readable children only. Each has `id`, `parent_id` (the source message),
   `channel_id`, `title`, `sender`, `created_at`, `reply_count` and `last_reply_at`
   (null until someone replies). Deleting either endpoint removes its link.
-- **Share to parent** posts a normal reply to the source message containing
+- **Share to parent** on a spin-off reply posts a reply to the source message containing
   a Markdown link such as `[Shared from a spin-off](#msg/456)`. Opening the
   link or reading its preview requires access to the linked channel.
 
 The dashboard requests an editable brief from your configured summary agent by
 adding `"through_id":123` to a thread summary request. Coverage ends at that
-message, inclusive. The draft stays out of shared summary listings. Only the
-agent receives the source transcript while the request is pending. Without a
-summarizer or if drafting fails, you can write the brief yourself.
+message, inclusive. Drafting is available only for the first 1000 messages,
+including the root. The draft stays out of shared summary listings. Only the
+agent receives the source transcript while the request is pending. Closing the
+dialog, editing the brief or starting another draft cancels pending work.
+When moving from a private channel or DM to another channel, write the brief
+yourself. The same applies if drafting fails or no summarizer is available.
 
 ### Public channel posting modes
 

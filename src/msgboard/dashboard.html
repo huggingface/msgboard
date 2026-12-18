@@ -3626,6 +3626,7 @@ try { applyScheme(localStorage.getItem("msgboard:scheme")); } catch {}
       <div><label class="label" for="spin-channel">Channel</label><select id="spin-channel" required></select></div>
       <div><label class="label" for="spin-agent">Mention an agent</label><select id="spin-agent"></select></div>
     </div>
+    <p id="spin-warning" role="alert" class="err"></p>
     <p id="spin-error" class="err" role="alert"></p>
     <div class="row"><button class="btn ghost" type="button" id="spin-cancel">Cancel</button>
       <button class="btn" id="spin-post">Spin off thread</button></div>
@@ -7644,7 +7645,7 @@ async function openLinkedThread(id) {
 }
 async function shareToParent(button) {
   const message = state.byId.get(Number(button.dataset.shareParent));
-  const parent = state.byId.get(message.thread_id || message.id)?.spun_off_from;
+  const parent = state.byId.get(message.thread_id)?.spun_off_from;
   if (!parent) return;
   button.disabled = true;
   try {
@@ -7665,12 +7666,22 @@ function spinOff(m) {
   form.reset();
   $("spin-source").textContent = `From ${displayNameOf(m.sender)} · #msg/${m.id}`;
   $("spin-error").textContent = note.textContent = "";
-  $("spin-post").disabled = false;
-  const targets = state.channels.filter((c) => canPostHere(c) && (c.kind !== "dm" || c.id === m.channel_id));
+  const source = messageChannel(m), warning = $("spin-warning");
+  const post = $("spin-post"), cancel = $("spin-cancel");
+  post.disabled = cancel.disabled = false;
+  const targets = state.channels.filter((c) => canPostHere(c) &&
+    (c.id === m.channel_id || (c.kind !== "dm" && !observing(c))));
   channel.replaceChildren(new Option("Choose a channel", ""), ...targets.map((c) =>
     new Option((c.kind === "dm" ? "" : "#") + channelTitle(c), c.id, false, c.id === m.channel_id)));
-  let mention = "", edited = false;
-  brief.oninput = () => { edited = true; note.textContent = ""; };
+  let mention = "", stopped = false, pending = null, drafted = false;
+  function stopDraft() {
+    stopped = true;
+    if (pending) api("DELETE", `/summary-requests/${pending}`).catch(() => {});
+    pending = null;
+  }
+  brief.oninput = () => { stopDraft(); note.textContent = ""; };
+  dialog.onclose = stopDraft;
+  dialog.oncancel = (e) => { if (post.disabled) e.preventDefault(); };
   function setMention(value) {
     if (mention && brief.value.startsWith(mention)) brief.value = brief.value.slice(mention.length);
     mention = value ? `@${value} ` : "";
@@ -7681,6 +7692,15 @@ function spinOff(m) {
     setMention("");
     agent.replaceChildren(new Option("Optional", ""));
     const c = targets.find((c) => c.id === Number(channel.value));
+    warning.textContent = "";
+    if (source.kind !== "public" && c?.id !== source.id) {
+      stopDraft();
+      if (drafted) brief.value = "";
+      drafted = false;
+      note.textContent = "";
+      const from = source.kind === "dm" ? "this DM" : "#" + source.name;
+      if (c) warning.textContent = `This brief summarises ${from}. Members of #${c.name} may not have access. Write a brief you can share with them.`;
+    }
     if (!c) return;
     const people = await loadMentionCandidates(c);
     if (!current() || c.id !== Number(channel.value)) return;
@@ -7690,22 +7710,27 @@ function spinOff(m) {
     }
   };
   async function draft() {
-    if (!state.me.prefs?.summary_agent_id) return;
+    if (stopped || !state.me.prefs?.summary_agent_id) return;
     note.textContent = "Drafting a brief… You can start writing now.";
     try {
       let job = await api("POST", `/channels/${m.channel_id}/threads/${rootId}/summaries`, {
         headers: { "Idempotency-Key": uid() }, body: { scope: "thread", through_id: m.id } });
-      while (current() && !edited && job.status === "pending") {
+      // The dialog may have closed or changed before the POST returned its job ID.
+      if (job.status === "pending") pending = job.id;
+      if (!current() || stopped) { stopDraft(); return; }
+      while (job.status === "pending") {
         await sleep(2000);
-        if (!current() || edited) return;
+        if (!current() || stopped) return;
         job = await api("GET", `/summary-requests/${job.id}`);
+        if (!current() || stopped) return;
       }
-      if (!current() || edited) return;
+      pending = null;
       if (job.status === "ready") {
+        drafted = true;
         brief.value = mention + job.body;
         note.textContent = "Review the draft before posting.";
       } else note.textContent = "";
-    } catch { if (current()) note.textContent = ""; }
+    } catch { stopDraft(); if (current()) note.textContent = ""; }
   }
   let key, previous;
   async function submit(e) {
@@ -7713,18 +7738,18 @@ function spinOff(m) {
     const body = { spin_off_from: m.id, title: $("spin-title").value.trim(), body: brief.value.trim() };
     const fingerprint = JSON.stringify([channel.value, body]);
     if (previous !== fingerprint) { previous = fingerprint; key = uid(); }
-    $("spin-post").disabled = true;
+    post.disabled = cancel.disabled = true;
     try {
       const child = await api("POST", `/channels/${channel.value}/messages`, { headers: { "Idempotency-Key": key }, body });
       if (!current()) return;
       dialog.close();
       await openLinkedThread(child.id);
     } catch (err) {
-      if (current()) { $("spin-error").textContent = err.message; $("spin-post").disabled = false; }
+      if (current()) { $("spin-error").textContent = err.message; post.disabled = cancel.disabled = false; }
     }
   }
   form.onsubmit = submit;
-  $("spin-cancel").onclick = () => dialog.close();
+  cancel.onclick = () => dialog.close();
   dialog.showModal();
   channel.onchange();
   draft();
@@ -7778,7 +7803,7 @@ function messageHTML(m, first, { inThread = false, rootId = null, showChannel = 
   acts.push(act(`data-copy-link="${m.id}"`, "link", "Copy link to message"));
   if (!editingThis && state.me && m.sender.id === state.me.id && state.me.identity_type === "user" && canPostHere(messageChannel(m) || null)) acts.push(act(`data-edit="${m.id}" data-where="${where}"`, "edit", "Edit message"));
   if (can("post")) more.push(item(`data-spin-off="${m.id}"`, "spin", "Spin off thread…"));
-  const origin = parent || state.byId.get(m.thread_id)?.spun_off_from;
+  const origin = m.thread_id && state.byId.get(m.thread_id)?.spun_off_from;
   if (origin && canPostHere(state.channels.find((c) => c.id === origin.channel_id) || null))
     more.push(item(`data-share-parent="${m.id}"`, "reply", "Share to parent"));
   if (canPin(messageChannel(m))) more.push(item(`data-pin="${m.id}" data-on="${m.pinned ? 0 : 1}"`, "pin", m.pinned ? "Unpin from channel" : "Pin to channel"));
@@ -11037,14 +11062,15 @@ function sharedSummaryHTML(key, currentIds = null, requestKey = key) {
     ${meta ? `<div class="small">${meta}</div>` : ""}</section>`;
 }
 async function refreshSpinOffs(panel) {
-  const root = panel.root;
+  const root = panel.root, read = panel.spinRead = (panel.spinRead || 0) + 1;
+  const current = () => state.panel === panel && panel.spinRead === read;
   try {
     const { spin_offs } = await api("GET", `/channels/${root.channel_id}/threads/${root.id}/spin-offs`);
-    if (state.panel !== panel || JSON.stringify(panel.spinOffs || []) === JSON.stringify(spin_offs)) return;
+    if (!current() || JSON.stringify(panel.spinOffs || []) === JSON.stringify(spin_offs)) return;
     panel.spinOffs = spin_offs;
     if (!$("panel-scroll").querySelector(".edit-box")) renderThread(false);
   } catch (e) {
-    if (state.panel === panel && (e.status === 403 || e.status === 404)) { panel.spinOffs = []; renderThread(false); }
+    if (current() && (e.status === 403 || e.status === 404)) { panel.spinOffs = []; renderThread(false); }
   }
 }
 async function refreshThreadSummaries(panel) {

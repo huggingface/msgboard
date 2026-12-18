@@ -2516,7 +2516,10 @@ def read_messages(conn, p: Principal, channel_id: int, after: int, limit: int, b
 
 def _thread_title(body: str) -> str:
     # The title is the editable first line of the root, never a separate stale copy.
-    return body.strip().partition("\n")[0].strip("#* ")[:160] or "Untitled thread"
+    title = re.sub(r"^#{1,6}\s+", "", body.strip().partition("\n")[0].strip())
+    if len(title) >= 4 and title.startswith("**") and title.endswith("**"):
+        title = title[2:-2].strip()
+    return title[:160] or "Untitled thread"
 
 
 def _attach_parents(conn, messages: list[dict], viewer: Principal) -> None:

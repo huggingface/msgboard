@@ -154,6 +154,12 @@ def _listing(conn, p, cid, tid, now):
     return {"summaries": results}
 
 
+def _cancel_briefs(conn, requester_id):
+    return conn.execute("""UPDATE summary_requests SET status = 'cancelled'
+                           WHERE requester_id = ? AND status = 'pending' AND scope_key LIKE 'brief:%'""",
+                        (requester_id,)).rowcount
+
+
 def request(conn, p, cid, tid, payload, request_key, now):
     p = _principal(conn, p, now)
     if not p.is_human or not p.may_post:
@@ -218,6 +224,9 @@ def request(conn, p, cid, tid, payload, request_key, now):
                         + instructions)
     cache_key = _hash([1, tid, scope_key if through else scope, ids, versions, a.id, instructions])
     conn.execute("UPDATE summary_requests SET status = 'expired' WHERE status = 'pending' AND expires_at <= ?", (now,))
+    # A new dialog supersedes this person's earlier draft, even if they closed the browser.
+    if through is not None:
+        _cancel_briefs(conn, p.id)
     # An invalidated request is no longer actionable, even though its displayed status is
     # computed at read time. Retire it before counting quota; stale receipts remain replayable.
     pending = conn.execute("SELECT * FROM summary_requests WHERE requester_id = ? AND status = 'pending'", (p.id,)).fetchall()
@@ -232,6 +241,9 @@ def request(conn, p, cid, tid, payload, request_key, now):
         job = existing
     else:
         n = conn.execute("SELECT COUNT(*) FROM summary_requests WHERE requester_id = ? AND status = 'pending'", (p.id,)).fetchone()[0]
+        if n >= 3 and through is None:
+            # Give a normal summary priority over a leftover draft at the pending limit.
+            n -= _cancel_briefs(conn, p.id)
         if n >= 3:
             raise ApiError(429, "summary_busy", "wait for or cancel an existing summary request")
         jid = conn.execute("""INSERT INTO summary_requests
