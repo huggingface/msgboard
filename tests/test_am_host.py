@@ -227,3 +227,149 @@ def test_am_host_bridge_and_standalone_unchanged(env):
     finally:
         host_srv.shutdown()
         host_srv.server_close()
+
+
+def test_am_host_agent_invite_consent(env):
+    _, token_owner, owner = env.human("owner")
+    _, token_viewer, _ = env.human("viewer", role="viewer")
+    owner.create_channel("general")
+
+    class HostHandler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            am_origin = f"http://127.0.0.1:{self.server.server_port}"
+            html = f"""<!doctype html><html><body style="margin:0;height:100vh">
+              <iframe id="f" style="width:100%;height:100%;border:0"></iframe>
+              <script>
+                window.__msgs = [];
+                window.addEventListener("message", (e) => {{
+                  if (e.origin === {json.dumps(env.url)}) window.__msgs.push(e.data);
+                }});
+                document.getElementById("f").src = {json.dumps(env.url + "/embed?" + urlencode({"embed": am_origin}))};
+              </script>
+            </body></html>""".encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(html)))
+            self.end_headers()
+            self.wfile.write(html)
+
+        def log_message(self, *args):
+            pass
+
+    host_srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), HostHandler)
+    am_origin = f"http://127.0.0.1:{host_srv.server_port}"
+    threading.Thread(target=host_srv.serve_forever, daemon=True).start()
+
+    try:
+        with pw.sync_playwright() as p:
+            browser = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
+            try:
+                # 1. Member/admin: am:request-agent-invite opens consent dialog; NEVER auto-mints before click.
+                ctx = browser.new_context(viewport={"width": 1200, "height": 720})
+                page = ctx.new_page()
+                page.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
+                # Seed token on board origin first
+                seed = ctx.new_page()
+                seed.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
+                seed.add_init_script(f"localStorage.setItem('msgboard:token', {json.dumps(token_owner)});")
+                seed.goto(env.url + "/#general")
+                pw.expect(seed.locator("#app")).to_be_visible()
+                seed.close()
+
+                invite_posts = []
+                page.on("request", lambda r: invite_posts.append(r.url) if r.method == "POST" and r.url.endswith("/v1/invites") else None)
+                page.goto(am_origin + "/")
+                page.wait_for_function("window.__msgs.some(m => m && m.type === 'msgboard:hello')")
+                frame = page.frame_locator("#f")
+                pw.expect(frame.locator("#app")).to_be_visible()
+
+                page.evaluate(
+                    """(target) => {
+                      document.getElementById("f").contentWindow.postMessage({ type: "am:host", agents: [], label: "Launcher", agentsModal: true }, target);
+                    }""",
+                    env.url,
+                )
+                page.wait_for_function(
+                    "window.__msgs.some(m => m && m.type === 'am:switch-visible' && m.visible === true && m.canAuthorizeInvite === true)"
+                )
+
+                # Request invite -> dialog opens showing exact origin, ZERO POST /v1/invites yet.
+                page.evaluate(
+                    """(target) => {
+                      document.getElementById("f").contentWindow.postMessage({ type: "am:request-agent-invite", nonce: "n-cancel" }, target);
+                    }""",
+                    env.url,
+                )
+                pw.expect(frame.locator("#am-invite-dialog")).to_be_visible()
+                body_text = frame.locator("#am-invite-body").inner_text()
+                assert am_origin in body_text
+                assert "@owner" in body_text
+                assert invite_posts == []
+
+                # Cancel denies with reason=cancelled and still zero invites created.
+                frame.locator("#am-invite-cancel").click()
+                page.wait_for_function(
+                    "window.__msgs.some(m => m && m.type === 'am:agent-invite-denied' && m.reason === 'cancelled' && m.nonce === 'n-cancel')"
+                )
+                assert invite_posts == []
+
+                # Request again and click Allow -> mints reusable member agent invite and returns code + nonce.
+                page.evaluate(
+                    """(target) => {
+                      document.getElementById("f").contentWindow.postMessage({ type: "am:request-agent-invite", nonce: "n-allow" }, target);
+                    }""",
+                    env.url,
+                )
+                pw.expect(frame.locator("#am-invite-dialog")).to_be_visible()
+                frame.locator("#am-invite-allow").click()
+                page.wait_for_function(
+                    "window.__msgs.some(m => m && m.type === 'am:agent-invite' && m.nonce === 'n-allow' && typeof m.code === 'string' && m.code.length > 0)"
+                )
+                assert len(invite_posts) == 1
+                code = page.evaluate("window.__msgs.find(m => m && m.type === 'am:agent-invite' && m.nonce === 'n-allow').code")
+                # Verify invite via lookup endpoint: member-only reusable agent invite.
+                import httpx
+                info = httpx.get(f"{env.url}/v1/join/{code}").json()
+                assert info["kind"] == "agent"
+                assert info["identity_type"] == "agent"
+                assert info["role"] == "member"
+                assert info["status"] == "active"
+                ctx.close()
+
+                # 2. Viewer (cannot invite member agents): canAuthorizeInvite=false and request returns not-allowed.
+                ctx_v = browser.new_context(viewport={"width": 1200, "height": 720})
+                seed_v = ctx_v.new_page()
+                seed_v.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
+                seed_v.add_init_script(f"localStorage.setItem('msgboard:token', {json.dumps(token_viewer)});")
+                seed_v.goto(env.url + "/#general")
+                pw.expect(seed_v.locator("#app")).to_be_visible()
+                seed_v.close()
+
+                page_v = ctx_v.new_page()
+                page_v.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
+                page_v.goto(am_origin + "/")
+                page_v.wait_for_function("window.__msgs.some(m => m && m.type === 'msgboard:hello')")
+                page_v.evaluate(
+                    """(target) => {
+                      document.getElementById("f").contentWindow.postMessage({ type: "am:host", agents: [], label: "Launcher", agentsModal: true }, target);
+                    }""",
+                    env.url,
+                )
+                page_v.wait_for_function(
+                    "window.__msgs.some(m => m && m.type === 'am:switch-visible' && m.visible === true && m.canAuthorizeInvite === false)"
+                )
+                page_v.evaluate(
+                    """(target) => {
+                      document.getElementById("f").contentWindow.postMessage({ type: "am:request-agent-invite", nonce: "n-viewer" }, target);
+                    }""",
+                    env.url,
+                )
+                page_v.wait_for_function(
+                    "window.__msgs.some(m => m && m.type === 'am:agent-invite-denied' && m.reason === 'not-allowed' && m.nonce === 'n-viewer')"
+                )
+                ctx_v.close()
+            finally:
+                browser.close()
+    finally:
+        host_srv.shutdown()
+        host_srv.server_close()

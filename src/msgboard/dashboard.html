@@ -3622,6 +3622,14 @@ try { applyScheme(localStorage.getItem("msgboard:scheme")); } catch {}
   </form>
 </dialog>
 
+<dialog id="am-invite-dialog" aria-labelledby="am-invite-title">
+  <h3 id="am-invite-title">Allow adding agents?</h3>
+  <p id="am-invite-body"></p>
+  <p class="small">It receives a reusable member-only agent invite created under your account. It cannot sign in as you or create admins, and you can revoke it anytime in Settings → Invites.</p>
+  <div class="row"><span class="err hidden" id="am-invite-error"></span><span></span>
+    <span><button class="btn ghost" type="button" id="am-invite-cancel">Cancel</button> <button class="btn" type="button" id="am-invite-allow">Allow</button></span></div>
+</dialog>
+
 <div id="preferences-parking" hidden><section id="personal-preferences">
   <div id="device-signin-preferences" class="device-signin-prefs"></div>
   <div id="ping-trust-preferences" class="trust-prefs"></div>
@@ -4611,6 +4619,7 @@ function showLoginBox(html) {
   clearDmUndo();
   clearUnfurlCache();
   $("app").classList.add("hidden"); $("login").classList.remove("hidden");
+  if ($("am-invite-dialog")?.open) $("am-invite-dialog").close();
   amReportSwitchVisible();
   $("login-box").innerHTML = `<div class="label">message board</div><h1>msgboard</h1>` + html;
 }
@@ -5119,14 +5128,77 @@ function amNotifyProfile(principalId) {
   amLastProfileId = next;
   window.parent.postMessage({ type: "am:profile", principalId: next }, EMBED_PARENT);
 }
+function amCanAuthorizeInvite() {
+  return !!(state.me && state.me.identity_type === "user"
+    && (state.me.role === "member" || state.me.role === "admin")
+    && can("invite_agents"));
+}
 function amReportSwitchVisible(force) {
   if (!EMBED_PARENT || !amHost) return;
   const appEl = $("app");
   const visible = typeof force === "boolean" ? force : !!(appEl && !appEl.classList.contains("hidden"));
-  if (visible === amLastSwitchVisible) return;
-  amLastSwitchVisible = visible;
-  window.parent.postMessage({ type: "am:switch-visible", visible }, EMBED_PARENT);
+  const canAuthorizeInvite = visible && amCanAuthorizeInvite();
+  const key = `${visible}|${canAuthorizeInvite}`;
+  if (key === amLastSwitchVisible) return;
+  amLastSwitchVisible = key;
+  window.parent.postMessage({ type: "am:switch-visible", visible, canAuthorizeInvite }, EMBED_PARENT);
 }
+let amInvitePending = null;
+function amOpenInviteConsent(nonce) {
+  if (!EMBED_PARENT || !amHost) return;
+  if (!state.me) {
+    window.parent.postMessage({ type: "am:agent-invite-denied", reason: "signed-out", nonce }, EMBED_PARENT);
+    return;
+  }
+  if (!amCanAuthorizeInvite()) {
+    window.parent.postMessage({ type: "am:agent-invite-denied", reason: "not-allowed", nonce }, EMBED_PARENT);
+    return;
+  }
+  const dlg = $("am-invite-dialog");
+  const hostName = amHost.label || "this app";
+  amInvitePending = { nonce };
+  $("am-invite-title").textContent = `Allow ${hostName} to add agents?`;
+  $("am-invite-body").innerHTML = `<b>${esc(hostName)}</b> (<code>${esc(EMBED_PARENT)}</code>) wants to add member agents to this board under your account (<b>@${esc(state.me.external_id)}</b>).`;
+  $("am-invite-error").textContent = "";
+  $("am-invite-error").classList.add("hidden");
+  $("am-invite-allow").disabled = false;
+  $("am-invite-cancel").disabled = false;
+  if (!dlg.open) dlg.showModal();
+}
+$("am-invite-cancel").onclick = () => $("am-invite-dialog").close();
+$("am-invite-dialog").addEventListener("close", () => {
+  if (!amInvitePending) return;
+  const pending = amInvitePending;
+  amInvitePending = null;
+  if (EMBED_PARENT) window.parent.postMessage({ type: "am:agent-invite-denied", reason: "cancelled", nonce: pending.nonce }, EMBED_PARENT);
+});
+$("am-invite-allow").onclick = async () => {
+  const pending = amInvitePending;
+  if (!pending || !EMBED_PARENT || !amHost) return;
+  const allowBtn = $("am-invite-allow"), cancelBtn = $("am-invite-cancel"), errEl = $("am-invite-error");
+  allowBtn.disabled = true; cancelBtn.disabled = true;
+  errEl.textContent = ""; errEl.classList.add("hidden");
+  const hostName = amHost.label || "launcher";
+  try {
+    const r = await api("POST", "/invites", {
+      body: {
+        kind: "agent",
+        role: "member",
+        identity_type: "agent",
+        max_uses: null,
+        expires_in_seconds: null,
+        label: `${hostName} (${EMBED_PARENT})`.slice(0, 80),
+      },
+    });
+    amInvitePending = null;
+    $("am-invite-dialog").close();
+    window.parent.postMessage({ type: "am:agent-invite", code: r.code, nonce: pending.nonce }, EMBED_PARENT);
+  } catch (err) {
+    errEl.textContent = err.message || "Could not create invite.";
+    errEl.classList.remove("hidden");
+    allowBtn.disabled = false; cancelBtn.disabled = false;
+  }
+};
 // Read-only navigation: never creates a DM or un-hides a hidden DM from a parent message.
 function amNavigateToAgent(principalId) {
   if (!amHost || !amHost.agents.has(principalId)) return;
@@ -5332,6 +5404,12 @@ window.addEventListener("message", (e) => {
   if (EMBED_PARENT && e.source === window.parent && e.origin === EMBED_PARENT && d.type === "am:open-invites") {
     if (!amHost || !state.me || !can("invite_agents")) return;
     openAgentInvites();
+    return;
+  }
+  if (EMBED_PARENT && e.source === window.parent && e.origin === EMBED_PARENT && d.type === "am:request-agent-invite") {
+    if (!amHost) return;
+    const nonce = typeof d.nonce === "string" && d.nonce.length <= 64 ? d.nonce : null;
+    amOpenInviteConsent(nonce);
     return;
   }
   const f = boardFrames.get(e.origin);
