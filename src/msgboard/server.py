@@ -1041,6 +1041,11 @@ def create_app(board: Board, dashboard: bool = True) -> FastAPI:
         p = await authn(request)
         return await db.read(summaries.agents, p, time.time(), channel_id)
 
+    @app.get("/v1/channels/{channel_id}/threads/{thread_id}/spin-offs")
+    async def spin_offs(channel_id: int, thread_id: int, request: Request):
+        p = await authn(request)
+        return await db.read(store.spin_offs, p, channel_id, thread_id)
+
     @app.get("/v1/channels/{channel_id}/threads/{thread_id}/summaries")
     async def thread_summaries(channel_id: int, thread_id: int, request: Request):
         p = await authn(request)
@@ -1056,7 +1061,7 @@ def create_app(board: Board, dashboard: bool = True) -> FastAPI:
                                     body_dict(await _json_body(request, 32 * 1024)), key, time.time())
         if dm_id is not None:
             board.notifier.notify(dm_id)
-            if item["scope"] == "thread":
+            if item["scope_key"] == "thread":
                 board.notifier.notify(channel_id)
             board.notifier.notify(ANY_CHANNEL)
         return item

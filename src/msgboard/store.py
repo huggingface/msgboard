@@ -2207,7 +2207,7 @@ def _bump_edit_rev(conn, channel_id: int, message_ids: list[int]) -> None:
 def normalize_payload(channel_id: int, payload: Any) -> tuple[dict, str]:
     if not isinstance(payload, dict):
         raise bad_request("request body must be a JSON object")
-    unknown = set(payload) - {"body", "reply_to", "attachments", "progress"}
+    unknown = set(payload) - {"body", "reply_to", "attachments", "progress", "spin_off_from", "title"}
     if unknown:
         raise bad_request(f"unknown fields: {sorted(unknown)}")
     body = payload.get("body")
@@ -2216,6 +2216,14 @@ def normalize_payload(channel_id: int, payload: Any) -> tuple[dict, str]:
     progress_raw = payload.get("progress")
     if not isinstance(body, str):
         raise bad_request("body must be a string")
+    source = payload.get("spin_off_from")
+    if "spin_off_from" in payload or "title" in payload:
+        if type(source) is not int or not 0 < source < 2**63 or reply_to is not None:
+            raise bad_request("spin_off_from must be a message id on a new thread")
+        title = payload.get("title")
+        if not isinstance(title, str) or not title.strip() or len(title) > 160 or title.splitlines() != [title]:
+            raise bad_request("a spin-off needs a one-line title of at most 160 characters")
+        body = f"**{title.strip()}**\n\n{body}"
     if len(body.encode()) > LIMITS.max_body_bytes:
         raise ApiError(413, "too_large", f"body exceeds {LIMITS.max_body_bytes} bytes")
     if reply_to is not None and (not isinstance(reply_to, int) or isinstance(reply_to, bool)):
@@ -2233,6 +2241,8 @@ def normalize_payload(channel_id: int, payload: Any) -> tuple[dict, str]:
         "reply_to": reply_to,
         "attachments": list(dict.fromkeys(attachments)),   # keep the order they were attached in
     }
+    if source is not None:
+        normalized["spin_off_from"] = source
     if progress_norm is not None:
         normalized["progress"] = progress_norm
     # The fingerprint sorts attachments (order does not make a different message) and keeps
@@ -2281,6 +2291,9 @@ def _unhide_dm_for_members(conn, channel_id: int, sender_id: int, thread_id: int
 def post_message(conn, p: Principal, channel_id: int, request_id: str, normalized: dict,
                  payload_hash: str, now: float) -> tuple[dict, bool]:
     channel = channel_for(conn, p, channel_id, "messages:write")
+    source = normalized.get("spin_off_from")
+    if source is not None:
+        _readable_message(conn, p, source)
     prior = conn.execute(
         MESSAGE_SELECT + " WHERE m.sender_id = ? AND m.request_id = ?", (p.id, request_id)
     ).fetchone()
@@ -2291,6 +2304,8 @@ def post_message(conn, p: Principal, channel_id: int, request_id: str, normalize
         _attach_mentions(conn, [out], p)
         _attach_reactions(conn, [out], p.id, p)
         _attach_progress(conn, [out])
+        if source is not None:
+            _attach_parents(conn, [out], p)
         return out, False
     if channel["archived"]:
         raise conflict("channel_archived", "channel is archived")
@@ -2376,6 +2391,9 @@ def post_message(conn, p: Principal, channel_id: int, request_id: str, normalize
     out = _message_json(row)
     _attach_mentions(conn, [out], p)
     _attach_reactions(conn, [out], p.id, p)
+    if source is not None:
+        conn.execute("INSERT INTO spin_offs(child_id, parent_id) VALUES (?, ?)", (out["id"], source))
+        _attach_parents(conn, [out], p)
     out["progress"] = out_progress
     return out, True
 
@@ -2496,16 +2514,58 @@ def read_messages(conn, p: Principal, channel_id: int, after: int, limit: int, b
     return {"messages": messages, "next_cursor": cursor, "has_more": has_more}
 
 
+def _thread_title(body: str) -> str:
+    # The title is the editable first line of the root, never a separate stale copy.
+    return body.strip().partition("\n")[0].strip("#* ")[:160] or "Untitled thread"
+
+
+def _attach_parents(conn, messages: list[dict], viewer: Principal) -> None:
+    roots = {m["id"]: m for m in messages if m["thread_id"] is None}
+    if not roots:
+        return
+    for row in conn.execute(f"""
+            SELECT s.child_id, s.parent_id, root.body, c.id, c.kind
+            FROM spin_offs s JOIN messages m ON m.id = s.parent_id
+            JOIN messages root ON root.id = COALESCE(m.thread_id, m.id)
+            JOIN channels c ON c.id = m.channel_id
+            WHERE s.child_id IN ({",".join("?" * len(roots))})""", tuple(roots)):
+        if can_see(conn, viewer, row):
+            roots[row["child_id"]]["spun_off_from"] = {
+                "id": row["parent_id"], "channel_id": row["id"], "title": _thread_title(row["body"])}
+
+
+def spin_offs(conn, p: Principal, channel_id: int, thread_id: int) -> dict:
+    channel_for(conn, p, channel_id)
+    rows = conn.execute("""
+        SELECT s.parent_id, s.child_id, child.body, child.sender_id, child.created_at, c.id, c.kind
+        FROM spin_offs s JOIN messages child ON child.id = s.child_id
+        JOIN channels c ON c.id = child.channel_id
+        WHERE s.parent_id IN (SELECT id FROM messages WHERE +channel_id = ? AND (id = ? OR thread_id = ?))
+        ORDER BY s.child_id""", (channel_id, thread_id, thread_id))
+    children = []
+    visible = _visible_id_set(conn, p)
+    for row in rows:
+        if not can_see(conn, p, row):
+            continue
+        count, last = conn.execute("SELECT COUNT(*), MAX(created_at) FROM messages WHERE thread_id = ?",
+                                   (row["child_id"],)).fetchone()
+        children.append({"id": row["child_id"], "parent_id": row["parent_id"], "channel_id": row["id"],
+                         "title": _thread_title(row["body"]), "sender": _brief(conn, row["sender_id"], visible),
+                         "reply_count": count, "last_reply_at": last, "created_at": row["created_at"]})
+    return {"spin_offs": children}
+
+
 def _attach_thread_summaries(conn, messages: list[dict], viewer: Principal | None = None) -> None:
     if viewer is not None:
         _attach_thread_subscriptions(conn, messages, viewer)
+        _attach_parents(conn, messages, viewer)
     roots = [m["id"] for m in messages if m["thread_id"] is None]
     if not roots:
         return
     marks = ",".join("?" * len(roots))
     has_summary = {r[0] for r in conn.execute(
         f"""SELECT DISTINCT thread_id FROM summary_requests
-            WHERE thread_id IN ({marks}) AND scope = 'thread' AND status IN ('ready', 'pending')""", roots)}
+            WHERE thread_id IN ({marks}) AND scope_key = 'thread' AND status IN ('ready', 'pending')""", roots)}
     for m in messages:
         if m["id"] in has_summary:
             m["has_thread_summary"] = True
@@ -4295,7 +4355,7 @@ def nameOf(brief: dict | None) -> str:
     return (brief or {}).get("display_name") or (brief or {}).get("external_id") or "someone"
 
 
-def get_message(conn, p: Principal, message_id: int) -> dict:
+def _readable_message(conn, p: Principal, message_id: int):
     """One message by id, with its channel (for links). 404 if it does not exist or you cannot read its channel."""
     if message_id < 1 or message_id > (1 << 63) - 1:
         raise not_found("no such message")
@@ -4308,7 +4368,13 @@ def get_message(conn, p: Principal, message_id: int) -> dict:
         if e.status == 404:
             raise not_found("no such message") from None
         raise
+    return row, channel
+
+
+def get_message(conn, p: Principal, message_id: int) -> dict:
+    row, channel = _readable_message(conn, p, message_id)
     out = _message_json(row)
+    _attach_parents(conn, [out], p)
     _attach_thread_subscriptions(conn, [out], p)
     _attach_mentions(conn, [out], p)
     _attach_reactions(conn, [out], p.id, p)

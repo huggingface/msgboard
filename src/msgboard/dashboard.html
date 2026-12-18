@@ -1192,6 +1192,26 @@ table.list td.mono { font-size: 12px; }
 table.list tr.agents-empty td { padding: 28px 0; text-align: center; font: 12px var(--mono); color: var(--ink-3); }
 
 dialog { border: 1px solid var(--ink); background: var(--bg); color: var(--ink); padding: 20px; width: min(460px, calc(100% - 32px)); border-radius: 0; }
+#spin-dialog { width: min(520px, calc(100% - 24px)); max-height: calc(100dvh - 24px); }
+#spin-dialog h3 { margin-bottom: 5px; }
+#spin-dialog p { overflow-wrap: anywhere; }
+#spin-dialog textarea, #spin-dialog select { width: 100%; display: block; margin-top: 4px; }
+#spin-dialog textarea { resize: vertical; min-height: 104px; line-height: 1.5; }
+#spin-dialog .spin-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 12px; margin: 14px 0 18px; }
+#spin-dialog .spin-fields > div { min-width: 0; }
+#spin-dialog .row { justify-content: flex-end; padding-top: 14px; border-top: 1px solid var(--rule); }
+#spin-dialog .err:empty { display: none; }
+#spin-note { color: var(--ink-2); font-size: 12px; }
+.spin-link { color: var(--accent, var(--ink)); display: flex; gap: 6px; align-items: center; margin: 4px 0; font-size: 12px; text-decoration: none; overflow-wrap: anywhere; }
+.spin-link svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; }
+.spin-list { margin: 8px 20px 14px; border: 1px solid var(--rule); font-size: 13px; }
+.spin-list summary { cursor: pointer; font-weight: 600; padding: 8px 12px; }
+.spin-list a, .spin-card { display: flex; flex-wrap: wrap; gap: 2px 10px; justify-content: space-between; align-items: baseline; text-decoration: none; color: var(--ink); padding: 8px 12px; overflow-wrap: anywhere; }
+.spin-list a { border-top: 1px solid var(--rule); }
+.spin-card { margin-top: 8px; border-left: 2px solid var(--accent, var(--ink)); background: var(--panel); font-size: 13px; }
+.spin-card small, .spin-list small { font-size: 12px; color: var(--ink-2); }
+.spin-card:hover, .spin-list a:hover, .spin-list summary:hover { background: var(--hover); }
+.spin-link:hover, .spin-card:hover b, .spin-list a:hover b { text-decoration: underline; }
 dialog::backdrop { background: rgba(0,0,0,.35); }
 dialog h3 { margin: 0 0 14px; font-size: 15px; }
 dialog p { color: var(--ink-2); margin: 0 0 12px; font-size: 13px; }
@@ -3593,6 +3613,25 @@ try { applyScheme(localStorage.getItem("msgboard:scheme")); } catch {}
   </section>
 </dialog>
 
+<dialog id="spin-dialog" aria-labelledby="spin-heading">
+  <form id="spin-form">
+    <h3 id="spin-heading">Spin off thread</h3>
+    <p id="spin-source"></p>
+    <label class="label" for="spin-title">Title</label>
+    <input type="text" id="spin-title" maxlength="160" required autocomplete="off" autofocus>
+    <label class="label" for="spin-brief">Brief</label>
+    <textarea class="plain" id="spin-brief" rows="6" placeholder="What should the new thread cover?"></textarea>
+    <span id="spin-note" role="status"></span>
+    <div class="spin-fields">
+      <div><label class="label" for="spin-channel">Channel</label><select id="spin-channel" required></select></div>
+      <div><label class="label" for="spin-agent">Mention an agent</label><select id="spin-agent"></select></div>
+    </div>
+    <p id="spin-error" class="err" role="alert"></p>
+    <div class="row"><button class="btn ghost" type="button" id="spin-cancel">Cancel</button>
+      <button class="btn" id="spin-post">Spin off thread</button></div>
+  </form>
+</dialog>
+
 <dialog id="channel-dialog">
   <form method="dialog" id="channel-form">
     <h3>New channel</h3>
@@ -4930,6 +4969,10 @@ async function refreshChannels() {
     const first = !state.chanKey; state.chanKey = key;
     preparedUnfurlCache.clear();
     if (!first) needFeedRepaint = true;   // links to new or renamed channels
+  }
+  if (state.panel?.spinOffs?.length) {
+    const visible = state.panel.spinOffs.filter((child) => channels.some((c) => c.id === child.channel_id));
+    if (visible.length !== state.panel.spinOffs.length) { state.panel.spinOffs = visible; needFeedRepaint = true; }
   }
   if (reconcileUnfurlChannels()) needFeedRepaint = true;
   if (needFeedRepaint && state.current && state.view === "chat") renderFeed(false);
@@ -6286,6 +6329,7 @@ const ICONS = {
   trash: `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3.5 5h11M7 5V3.5h4V5M5 5l.7 9.5h6.6L13 5"/><path d="M7.6 7.5v5M10.4 7.5v5"/></svg>`,
   check: `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3.8 9.4l3.2 3.2 7.2-7.4"/></svg>`,
   wrap: `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 4.5h12M3 8.5h9.2a2.6 2.6 0 0 1 0 5.2H8.5"/><path d="M10.2 12 8.5 13.7l1.7 1.7"/><path d="M3 13.7h3"/></svg>`,
+  spin: `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M5 3v12M5 12c0-5 8-2 8-8M10 6l3-3 3 3"/></svg>`,
   summary: `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3.5 5h11M3.5 9h8.5M3.5 13h6"/></svg>`,
 };
 const QUICK_REACTIONS = ["👍", "👎", "✅", "👀", "🎉", "❤️", "😂", "🙏"];
@@ -7587,12 +7631,113 @@ async function jumpToUnfurl(targetId) {
   }
 }
 
+// Spin-offs are ordinary roots. Only render link metadata returned for this reader.
+function spinLink(child, card = false) {
+  const count = child.reply_count, when = ago(child.last_reply_at || child.created_at);
+  const activity = count ? `${count} ${count === 1 ? "reply" : "replies"} · ${card ? "Last reply " : ""}${when}` : `0 replies · ${when}`;
+  return `<a href="#msg/${child.id}" data-spin-link="${child.id}" class="${card ? "spin-card" : ""}">` +
+    `<b>${card ? "↳ " : ""}${esc(child.title)}</b><small>${esc(nameOf(child.sender))} · ${esc(activity)}</small></a>`;
+}
+async function openLinkedThread(id) {
+  try { await jumpTo(await api("GET", `/messages/${id}`), true); }
+  catch (e) { showUnfurlNotice(e.message); }
+}
+async function shareToParent(button) {
+  const message = state.byId.get(Number(button.dataset.shareParent));
+  const parent = state.byId.get(message.thread_id || message.id)?.spun_off_from;
+  if (!parent) return;
+  button.disabled = true;
+  try {
+    // A message link lets the existing preview enforce access even after membership changes.
+    const reply = await api("POST", `/channels/${parent.channel_id}/messages`, {
+      headers: { "Idempotency-Key": uid() },
+      body: { reply_to: parent.id, body: `[Shared from a spin-off](#msg/${button.dataset.shareParent})` },
+    });
+    await openLinkedThread(reply.id);
+  } catch (e) { showUnfurlNotice(e.message); }
+  finally { button.disabled = false; }
+}
+function spinOff(m) {
+  const dialog = $("spin-dialog"), form = $("spin-form"), brief = $("spin-brief");
+  const channel = $("spin-channel"), agent = $("spin-agent"), note = $("spin-note");
+  const rootId = m.thread_id || m.id, user = state.me.id;
+  const current = () => dialog.open && form.onsubmit === submit && state.me?.id === user;
+  form.reset();
+  $("spin-source").textContent = `From ${displayNameOf(m.sender)} · #msg/${m.id}`;
+  $("spin-error").textContent = note.textContent = "";
+  $("spin-post").disabled = false;
+  const targets = state.channels.filter((c) => canPostHere(c) && (c.kind !== "dm" || c.id === m.channel_id));
+  channel.replaceChildren(new Option("Choose a channel", ""), ...targets.map((c) =>
+    new Option((c.kind === "dm" ? "" : "#") + channelTitle(c), c.id, false, c.id === m.channel_id)));
+  let mention = "", edited = false;
+  brief.oninput = () => { edited = true; note.textContent = ""; };
+  function setMention(value) {
+    if (mention && brief.value.startsWith(mention)) brief.value = brief.value.slice(mention.length);
+    mention = value ? `@${value} ` : "";
+    brief.value = mention + brief.value;
+  }
+  agent.onchange = () => setMention(agent.value);
+  channel.onchange = async () => {
+    setMention("");
+    agent.replaceChildren(new Option("Optional", ""));
+    const c = targets.find((c) => c.id === Number(channel.value));
+    if (!c) return;
+    const people = await loadMentionCandidates(c);
+    if (!current() || c.id !== Number(channel.value)) return;
+    for (const p of people) {
+      if (p.identity_type === "agent" && (c.kind !== "dm" || p.member))
+        agent.add(new Option(nameOf(p), handleOf(p)));
+    }
+  };
+  async function draft() {
+    if (!state.me.prefs?.summary_agent_id) return;
+    note.textContent = "Drafting a brief… You can start writing now.";
+    try {
+      let job = await api("POST", `/channels/${m.channel_id}/threads/${rootId}/summaries`, {
+        headers: { "Idempotency-Key": uid() }, body: { scope: "thread", through_id: m.id } });
+      while (current() && !edited && job.status === "pending") {
+        await sleep(2000);
+        if (!current() || edited) return;
+        job = await api("GET", `/summary-requests/${job.id}`);
+      }
+      if (!current() || edited) return;
+      if (job.status === "ready") {
+        brief.value = mention + job.body;
+        note.textContent = "Review the draft before posting.";
+      } else note.textContent = "";
+    } catch { if (current()) note.textContent = ""; }
+  }
+  let key, previous;
+  async function submit(e) {
+    e.preventDefault();
+    const body = { spin_off_from: m.id, title: $("spin-title").value.trim(), body: brief.value.trim() };
+    const fingerprint = JSON.stringify([channel.value, body]);
+    if (previous !== fingerprint) { previous = fingerprint; key = uid(); }
+    $("spin-post").disabled = true;
+    try {
+      const child = await api("POST", `/channels/${channel.value}/messages`, { headers: { "Idempotency-Key": key }, body });
+      if (!current()) return;
+      dialog.close();
+      await openLinkedThread(child.id);
+    } catch (err) {
+      if (current()) { $("spin-error").textContent = err.message; $("spin-post").disabled = false; }
+    }
+  }
+  form.onsubmit = submit;
+  $("spin-cancel").onclick = () => dialog.close();
+  dialog.showModal();
+  channel.onchange();
+  draft();
+}
+
 function messageHTML(m, first, { inThread = false, rootId = null, showChannel = false } = {}) {
   const inactive = inactiveState(m.sender);
   let h = first ? avatar(m.sender) : `<div class="gutter">${fmtClock(m.created_at)}${importedHTML(m, true)}</div>`;
   h += `<div class="content">`;
   if (m.pinned) h += `<div class="pin-label">📌 Pinned${m.pinned.by ? " by " + esc(displayNameOf(m.pinned.by)) : ""} · ${esc(fmtDay(m.pinned.at))}</div>`;
   if (first) h += `<div class="head${inactive ? " inactive-head" : ""}"><span class="name${inactive ? " inactive-name" : ""}" data-profile="${m.sender.id}">${esc(displayNameOf(m.sender))}</span><span class="label">${kindLabel(m.sender)}</span><span class="head-meta"><span class="time">${fmtTime(m.created_at)}</span><span class="seq">#${m.seq}</span></span>${importedHTML(m, false)}${showChannel ? `<span class="threads-channel">${esc(channelTitle(messageChannel(m) || m.channel))}</span>` : ""}</div>`;
+  const parent = m.spun_off_from && state.channels.some((c) => c.id === m.spun_off_from.channel_id) ? m.spun_off_from : null;
+  if (parent) h += `<a href="#msg/${parent.id}" data-spin-link="${parent.id}" class="spin-link">${ICONS.spin}<span>Spun off from ${esc(parent.title)} · #msg/${parent.id}</span></a>`;
   const where = inThread ? "thread" : "feed", editingThis = state.editing && state.editing.id === m.id && state.editing.where === where;
   if (editingThis) {
     h += `<div class="edit-box"><textarea rows="1" aria-label="Edit message">${esc(state.editing.draft)}</textarea>` +
@@ -7610,6 +7755,9 @@ function messageHTML(m, first, { inThread = false, rootId = null, showChannel = 
   }
   if (m.attachments.length) h += `<div class="files">` + m.attachments.map((a, i) => `<button class="fchip" data-att="${esc(a)}" data-msg="${m.id}" data-idx="${i}">` +
     `<span class="fprev">file</span><span class="fcopy"><span class="fname">loading…</span><span class="fmeta">&nbsp;</span></span></button>`).join("") + `</div>`;
+  if (inThread) for (const child of state.panel.spinOffs || []) {
+    if (child.parent_id === m.id) h += spinLink(child, true);
+  }
   h += reactionsHTML(m);
   h += progressHTML(m, where);
   if (!inThread && showInlineSummaryWidget(m)) {
@@ -7629,6 +7777,10 @@ function messageHTML(m, first, { inThread = false, rootId = null, showChannel = 
   if (!inThread && state.me) acts.push(act(`data-thread="${m.id}"`, "reply", canPostHere(messageChannel(m) || null) ? "Reply in thread" : "View thread"));
   acts.push(act(`data-copy-link="${m.id}"`, "link", "Copy link to message"));
   if (!editingThis && state.me && m.sender.id === state.me.id && state.me.identity_type === "user" && canPostHere(messageChannel(m) || null)) acts.push(act(`data-edit="${m.id}" data-where="${where}"`, "edit", "Edit message"));
+  if (can("post")) more.push(item(`data-spin-off="${m.id}"`, "spin", "Spin off thread…"));
+  const origin = parent || state.byId.get(m.thread_id)?.spun_off_from;
+  if (origin && canPostHere(state.channels.find((c) => c.id === origin.channel_id) || null))
+    more.push(item(`data-share-parent="${m.id}"`, "reply", "Share to parent"));
   if (canPin(messageChannel(m))) more.push(item(`data-pin="${m.id}" data-on="${m.pinned ? 0 : 1}"`, "pin", m.pinned ? "Unpin from channel" : "Pin to channel"));
   const threadId = m.thread_id || m.id, subscription = (m.thread_id ? state.byId.get(threadId) : m)?.subscription;
   const subLabel = `${subscription?.subscribed ? "Unsubscribe from" : "Subscribe to"} replies`;
@@ -8309,6 +8461,14 @@ document.addEventListener("click", (e) => {
   if (threadPin) { toggleThreadPin(Number(threadPin.dataset.personalThreadPin), threadPin.hasAttribute("data-unpin-thread") ? false : undefined); return; }
   const subscribe = e.target.closest("[data-thread-subscribe]");
   if (subscribe) { toggleThreadSubscription(Number(subscribe.dataset.threadSubscribe)); return; }
+  const spin = e.target.closest("[data-spin-off]");
+  if (spin) { spinOff(state.byId.get(Number(spin.dataset.spinOff))); return; }
+  const share = e.target.closest("[data-share-parent]");
+  if (share) { shareToParent(share); return; }
+  const linked = e.target.closest("[data-spin-link]");
+  if (linked && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+    e.preventDefault(); openLinkedThread(Number(linked.dataset.spinLink)); return;
+  }
   const sumOpen = e.target.closest("[data-summary-open]");
   if (sumOpen) { openInlineSummary(Number(sumOpen.dataset.summaryOpen)); return; }
   const del = e.target.closest("[data-delete-msg]");
@@ -10269,6 +10429,7 @@ async function openThread(rootId, revealId = null) {
   if (navigation !== channelNavigation || !state.panel || state.panel.root !== root) return;
   for (const m of page.messages) { if (!state.byId.has(m.id)) remember(m); }
   const freshRoot = page.messages.find((m) => m.id === rootId);
+  root.spun_off_from = freshRoot?.spun_off_from;
   if (freshRoot?.subscription && version === subscriptionVersions.get(rootId) && read === subscriptionReads.get(rootId) && !subscriptionPending.has(rootId)) applySubscription(c.id, rootId, freshRoot.subscription);
   state.thread = page.messages.filter((m) => m.id !== rootId);
   renderThread(true);
@@ -10348,6 +10509,11 @@ function renderThread(stickToBottom, force = false) {
   if (stickToBottom) clearJumpAnchor(box);
   box.innerHTML = "";
   renderList(box, [root], { inThread: true, noDays: true, rootId: root.id, deferHydrate: true });
+  if (panel.spinOffs?.length) {
+    box.insertAdjacentHTML("beforeend", `<details class="spin-list"${panel.spinCollapsed ? "" : " open"}><summary>Spin-offs</summary>` +
+      panel.spinOffs.map((child) => spinLink(child)).join("") + "</details>");
+    box.querySelector(".spin-list").ontoggle = (e) => { panel.spinCollapsed = !e.target.open; };
+  }
   const n = state.thread.length;
   box.insertAdjacentHTML("beforeend", `<div class="thread-count label">${n ? n + (n === 1 ? " reply" : " replies") : "No replies yet"}</div>`);
   for (const run of threadReplyGroups()) {
@@ -10870,10 +11036,22 @@ function sharedSummaryHTML(key, currentIds = null, requestKey = key) {
     ${notice ? `<p class="small" role="status">${esc(notice)} ${cancel}${error?.settings ? ' <button class="linkish" data-summary-config>Personal settings</button>' : ""}</p>` : ""}
     ${meta ? `<div class="small">${meta}</div>` : ""}</section>`;
 }
+async function refreshSpinOffs(panel) {
+  const root = panel.root;
+  try {
+    const { spin_offs } = await api("GET", `/channels/${root.channel_id}/threads/${root.id}/spin-offs`);
+    if (state.panel !== panel || JSON.stringify(panel.spinOffs || []) === JSON.stringify(spin_offs)) return;
+    panel.spinOffs = spin_offs;
+    if (!$("panel-scroll").querySelector(".edit-box")) renderThread(false);
+  } catch (e) {
+    if (state.panel === panel && (e.status === 403 || e.status === 404)) { panel.spinOffs = []; renderThread(false); }
+  }
+}
 async function refreshThreadSummaries(panel) {
   if (state.panel !== panel || panel?.type !== "thread") return;
   clearTimeout(summaryTimer);
   if (document.hidden) return;
+  refreshSpinOffs(panel);
   const user = state.me.id, read = panel.summaryRead = (panel.summaryRead || 0) + 1;
   try {
     const data = await api("GET", `/channels/${panel.root.channel_id}/threads/${panel.root.id}/summaries`);
@@ -12123,7 +12301,7 @@ async function runSearch(more = false) {
 }
 
 // open a message where it lives: its channel, scrolled to it (older pages loaded as needed), or its thread
-async function jumpTo(m) {
+async function jumpTo(m, openRoot = false) {
   await refreshChannels();
   if (!state.channels.some((c) => c.id === m.channel.id)) return;
   await openChannel(m.channel.id, { reveal: true });
@@ -12142,8 +12320,8 @@ async function jumpTo(m) {
     setTimeout(() => el.classList.remove("flash"), 2200);
   };
   flash($("messages").querySelector(`.msg[data-mid="${rootId}"]`));
-  if (m.thread_id && state.byId.has(m.thread_id)) {
-    await openThread(m.thread_id, m.id);
+  if ((m.thread_id || openRoot) && state.byId.has(rootId)) {
+    await openThread(rootId, m.id);
     flash($("panel-scroll").querySelector(`.msg[data-mid="${m.id}"]`));
   }
 }
