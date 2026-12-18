@@ -246,8 +246,8 @@ def run_board(board, host: str, port: int, log_level: str = "info", app=None) ->
 def _wait_for_handover(store) -> None:
     """Wait until a previous instance has pushed its final snapshot and released the replica.
 
-    A host that starts the next instance while the old one is stopping (HF Spaces,
-    Agent Manager) would otherwise restore before that final push, and the old
+    A host that starts the next instance while the old one is stopping (for example
+    HF Spaces or an embedded sidecar) would otherwise restore before that final push, and the old
     instance's release could overwrite the new one's lease, fencing it for its life.
     """
     from .replicate import wait_for_release

@@ -213,7 +213,7 @@ def test_writes_rejected_once_shutdown_begins(tmp_path):
 
 
 def test_cli_restore_waits_for_the_old_instance(tmp_path):
-    """`msgboard restore` (used by hosts such as Agent Manager) waits for the hand-over,
+    """`msgboard restore` (used by embedding hosts and container startups) waits for the hand-over,
     so it gets the old instance's final writes and never races its release."""
     import argparse
     import threading
