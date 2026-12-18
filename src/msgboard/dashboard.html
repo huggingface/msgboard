@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <title>msgboard</title>
 <link rel="icon" type="image/png" sizes="32x32" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAACKElEQVR42t1WPc6qQBT9ZoZfMUMEV2DjOkzchq2dMdGKxMbawoLEDbgMLdyGhTUVKhhQA5n7ismbIMIHz5/mTcfkcs7ce869M6jVav18c+GfL6+vE0jZD4TQR0ABoJggSZLPnFqSCggQQrZtv58EAIRhKJKQOHSSJLZt73Y70zQB4DUa/mMURb1ez/M8RVEAIJ9Bs9l8MwNN07Lny2sAAPwg/5qE+DEnZN5FAjcIAsZYTRqEEKUU/V2lBCI6CIJ+v+/7vizLWc8VBqdpSindbre2bVf0gViMsf1+f7lcatZH1/U0TasbLSuU4zhxHGNc3OqEEFEKxpimaWXukArl0nXdcZzXbFpNgBC63W6r1SqOY0JITgMAUFV1OBw2Go2y7q0u0fV6nc/nYRiWVXwwGFBK67RkMQHGuNPpPLtIeIYQ8so0FUWglG42mzKDIoQsy6o5faXnbuSJt9vt+jM5u5Pbl3JCZVsxG8oYy5Xl+fh8J6e2lBuzCCGOq6qqoihZ9CiKfu9qMU0fZBOXvrgPCCG+789ms9FoxPtTkiTXdReLhWEYjLHK0h2PRxH2kIHneRzufD7zOZGmqaZpruuOx2PDME6nUx3nyLJcrAGvCVeCEMJnAEfntvm9RNV3srABADDGMMbL5XI6nVqWxTc/+WwxTXO9Xk8mk3fQH0TOui1Jkm63ezgcAABj/DJ6MQHnuN/viqII1374ZcdHZn1VX9Hgfej/5fH7BwrjOa5vwgegAAAAAElFTkSuQmCC">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' fill='%23111'/><path d='M8 12h48v30H28l-11 11V42H8z' fill='%23fff'/><path d='M16 20h32v5H16zM16 29h20v5H16z' fill='%23111'/></svg>">
@@ -32,8 +32,8 @@ try { const t = localStorage.getItem("msgboard:theme"), c = localStorage.getItem
 }
 * { box-sizing: border-box; }
 html { height: 100%; }
-body { height: 100%; height: var(--vvh, 100dvh); margin: 0; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
-html[style*="--vvh"] body { padding-bottom: 0; }
+body { height: 100%; height: var(--vvh, 100dvh); margin: 0; padding: env(safe-area-inset-top) env(safe-area-inset-right) min(env(safe-area-inset-bottom), 8px) env(safe-area-inset-left); }
+html[data-kbd="1"] body { position: fixed; top: var(--vvt, 0px); left: 0; right: 0; padding-bottom: 0; }
 body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
 button, input, textarea, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
@@ -1267,7 +1267,7 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   .topbar .close { font-size: 24px; padding: 10px 14px; margin: -10px -14px -10px auto; color: var(--ink); }
 }
 /* iOS zooms into any focused field under 16px */
-@media (pointer: coarse) {
+@media (pointer: coarse), (any-pointer: coarse) {
   input, textarea, select { font-size: 16px !important; }
   .agents-mine, .agents-bar .sf select, .agents-search { min-height: 36px; height: auto; }
 }
@@ -3361,6 +3361,23 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   #app, #app.with-panel,
   [data-theme="cards"] #app, [data-theme="cards"] #app.with-panel { grid-template-columns: 200px minmax(0, 1fr); }
 }
+/* Compact chrome while the touch keyboard is open to maximize visible messages */
+html[data-kbd="1"] .topbar,
+html[data-kbd="1"][data-look="a2"] .topbar,
+html[data-kbd="1"][data-theme="cards"] .topbar { height: 36px; min-height: 36px; padding: 0 12px; }
+html[data-kbd="1"][data-look="a2"] .topbar > h2,
+html[data-kbd="1"][data-look="a2"] .topbar > .desc,
+html[data-kbd="1"][data-look="a2"] .topbar > .meta,
+html[data-kbd="1"][data-look="a2"] .topbar > .linkish { line-height: 35px; }
+html[data-kbd="1"] .composer,
+html[data-kbd="1"] #panel .composer,
+html[data-kbd="1"][data-theme="cards"] #panel .composer,
+html[data-kbd="1"][data-theme="cards"] main > #chat-view > .composer { padding: 4px 8px; margin-top: 0; }
+html[data-kbd="1"] .cbox textarea,
+html[data-kbd="1"][data-theme="cards"] .cbox textarea { padding: 6px 10px 4px; min-height: 30px; max-height: 96px; }
+html[data-kbd="1"] .cbox .bar { padding: 0 6px 4px; }
+html[data-kbd="1"] .cbox .bar .btn { height: 28px; padding: 2px 12px; }
+html[data-kbd="1"] .cbox .bar .tool { width: 28px; height: 28px; }
 
 .reply-summary-widget{position:relative;margin-top:10px;width:100%;max-width:100%;border:1px solid var(--rule-2);border-radius:5px;font-size:13px;background:var(--bg)}
 .reply-summary-header{display:flex;align-items:center;gap:8px;padding:0 10px;min-height:38px;border-color:inherit}
@@ -13721,7 +13738,7 @@ $("app").addEventListener("click", (e) => {
   e.preventDefault(); e.stopPropagation(); $("app").classList.remove("nav");
 }, true);
 if (window.visualViewport) {
-  const vv = window.visualViewport, root = document.documentElement, touch = matchMedia("(pointer: coarse)");
+  const vv = window.visualViewport, root = document.documentElement, touch = matchMedia("(pointer: coarse), (any-pointer: coarse)");
   // The visible height with no keyboard, per screen width (so per orientation and fold). Taken only while
   // nothing is being edited: iOS 27 shrinks innerHeight along with the keyboard, so comparing innerHeight to
   // the visual viewport no longer reveals it, and a height taken mid-typing would already be the short one.
@@ -13730,21 +13747,33 @@ if (window.visualViewport) {
   const fit = () => {
     const w = Math.round(vv.width), h = vv.height;
     if (!editing()) base[w] = h;
-    // Only while typing: Safari can keep a short visual viewport for a while after the keyboard closes.
+    // Only while typing: Safari/Chrome iOS can keep a short visual viewport for a while after the keyboard closes.
     const open = editing() && (base[w] - h > 100 || innerHeight - h > 100);
     if (touch.matches && vv.scale <= 1.02 && open) {
+      root.dataset.kbd = "1";
       root.style.setProperty("--vvh", Math.round(h) + "px");
-      // Safari leaves the page scrolled by the keyboard's height, which puts the now-short body off screen.
+      // iOS WebKit can shift visualViewport.offsetTop while scrolling/typing; snap back and pin to vv.offsetTop.
+      if (scrollY || vv.offsetTop) scrollTo(0, 0);
+      root.style.setProperty("--vvt", Math.max(0, Math.round(vv.offsetTop)) + "px");
+    } else if (touch.matches && vv.scale <= 1.02) {
+      delete root.dataset.kbd;
+      root.style.removeProperty("--vvt");
+      // Chrome iOS can leave 100dvh stuck short after closing the keyboard in landscape; size to the live viewport.
+      root.style.setProperty("--vvh", Math.round(Math.max(h, innerHeight)) + "px");
       if (scrollY || vv.offsetTop) scrollTo(0, 0);
     } else {
+      delete root.dataset.kbd;
       root.style.removeProperty("--vvh");
+      root.style.removeProperty("--vvt");
     }
   };
   vv.addEventListener("resize", fit);
+  vv.addEventListener("scroll", fit);
   addEventListener("resize", fit);
-  addEventListener("focusin", () => setTimeout(fit, 50));
-  addEventListener("focusout", () => setTimeout(fit, 50));
-  addEventListener("orientationchange", () => setTimeout(fit, 100));
+  addEventListener("scroll", fit, { passive: true });
+  addEventListener("focusin", () => { setTimeout(fit, 50); setTimeout(fit, 200); setTimeout(fit, 350); });
+  addEventListener("focusout", () => { setTimeout(fit, 50); setTimeout(fit, 200); setTimeout(fit, 400); });
+  addEventListener("orientationchange", () => { setTimeout(fit, 100); setTimeout(fit, 300); });
   fit();
 }
 // members to add right after the channel is made; ticked ones survive filtering
