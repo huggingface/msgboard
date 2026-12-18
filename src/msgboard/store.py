@@ -3485,7 +3485,7 @@ def _pin_owner(conn, p: Principal, ref: Any):
     denied = forbidden("you are not allowed to pin threads for this person")
     if p.is_human:
         raise forbidden("people pin their own threads; only agents pin for someone else")
-    if type(ref) is int or (isinstance(ref, str) and ref.isdigit()):
+    if type(ref) is int or (isinstance(ref, str) and ref.isascii() and ref.isdigit()):
         row = conn.execute("SELECT * FROM principals WHERE id = ?", (int(ref),)).fetchone() if 0 < int(ref) < 2**63 else None
     elif isinstance(ref, str) and ref.strip():
         rows = conn.execute("SELECT * FROM principals WHERE external_id = ? AND identity_type = 'user'",

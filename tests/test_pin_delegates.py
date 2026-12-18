@@ -28,6 +28,7 @@ def test_allowed_agent_pins_for_a_person(env):
     assert _status(lambda: helper.pin_thread(public["id"], root["id"], for_user="ana")) == 403
     assert _status(lambda: helper.pin_thread(public["id"], 2**62, for_user=ana_id["id"])) == 403
     assert _status(lambda: helper.pin_thread(public["id"], root["id"], for_user="nobody-here")) == 403
+    assert _status(lambda: helper.pin_thread(public["id"], root["id"], for_user="\u00b2")) == 403  # not an ASCII id
 
     # Only people manage their own list, and only agents can be on it.
     assert _status(lambda: helper.set_pin_delegate(helper_id["id"])) == 403
