@@ -78,6 +78,8 @@ def test_am_chrome_bridge(env):
             page.evaluate("press('settings')")
             pw.expect(frame.locator("#settings")).to_be_visible()
             page.wait_for_function("window.__msgs.some(m => m && m.type === 'am:chrome' && m.view === 'settings')")
+            pw.expect(frame.locator("#scheme-picks")).to_be_hidden()   # its own picker would not show while hosted
+            pw.expect(frame.locator("#scheme-hosted")).to_be_visible()
             page.evaluate("press('nonsense')")   # unknown targets do nothing
             page.evaluate("press('welcome')")
             pw.expect(frame.locator("#welcome-dialog")).to_be_visible()
