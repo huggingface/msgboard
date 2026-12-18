@@ -1396,6 +1396,19 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 .sidebar-menu button { overflow-wrap:anywhere; }
 #group-name { width:100%; }
 @media (hover:none) { .navlist .channel-options { opacity:1; width:30px; } .group-head button { min-height:28px; } }
+/* Personal DM order and groups: the same menu button, drag marks and group headings as channels. */
+.navlist li.dm-row button.dm-options { width:24px; flex:none; padding:5px 2px; justify-content:center; opacity:0; }
+.navlist li.dm-row:hover button.dm-options, .navlist li.dm-row:focus-within button.dm-options { opacity:1; }
+.navlist li.dm-row:has(.dm-options) button.dm-hide { right:28px; }
+#dms li[draggable="true"], #dm-groups li[draggable="true"] { cursor:grab; }
+#dms .dragging, #dm-groups .dragging { opacity:.4; }
+#dms .drop-before, #dm-groups .drop-before { box-shadow:inset 0 2px 0 var(--ink); }
+#dms .drop-after, #dm-groups .drop-after { box-shadow:inset 0 -2px 0 var(--ink); }
+#dm-groups .group-drop, #dms.group-drop { outline:1px dashed var(--ink); outline-offset:-1px; }
+@media (hover:none) {
+  .navlist li.dm-row button.dm-options { opacity:1; width:30px; }
+  .navlist li.dm-row:has(.dm-options) button.dm-hide { right:34px; }
+}
 
 /* Direct message hover/focus hide button, undo bar, and picker hidden badge. */
 .navlist li.dm-row { position: relative; display: flex; align-items: center; }
@@ -2635,7 +2648,7 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 [data-theme="ruled"] .channel-row { position: relative; }
 [data-theme="ruled"] .navlist .channel-options { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); width: 22px; height: 22px; min-height: 22px; padding: 0; background: transparent; color: var(--ink-3); }
 [data-theme="ruled"] .navlist .channel-options:hover { color: var(--ink); }
-[data-theme="ruled"] .navlist li button:not(.channel-options):not(.dm-hide) { position: relative; min-height: 31px; padding: 0 22px; gap: 10px; font-size: 14px; color: var(--ink-2); }
+[data-theme="ruled"] .navlist li button:not(.channel-options):not(.dm-hide):not(.dm-options) { position: relative; min-height: 31px; padding: 0 22px; gap: 10px; font-size: 14px; color: var(--ink-2); }
 @media (hover: hover) {
   [data-theme="ruled"] .navlist li.channel-row:hover button.channel-link,
   [data-theme="ruled"] .navlist li.channel-row:focus-within button.channel-link { padding-right: 36px; }
@@ -2648,7 +2661,7 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   [data-theme="ruled"] .navlist .channel-options { right: 8px; width: 26px; }
   [data-theme="ruled"] .navlist li.channel-row button.channel-link { padding-right: 44px; }
 }
-[data-theme="ruled"] .navlist li button:not(.channel-options):not(.dm-hide):hover,
+[data-theme="ruled"] .navlist li button:not(.channel-options):not(.dm-hide):not(.dm-options):hover,
 [data-theme="ruled"] .navlist li.dm-row:hover button.dm-link { background: var(--hover); color: var(--ink); }
 [data-theme="ruled"] .navlist .glyph { width: 12px; font: 400 12px/1 var(--mono); color: var(--ink-3); }
 [data-theme="ruled"] .navlist button.unread { color: var(--ink); font-weight: 600; }
@@ -3500,8 +3513,9 @@ try { applyScheme(localStorage.getItem("msgboard:scheme")); } catch {}
       <div class="side-head"><span class="label">Channels</span><button id="new-channel" data-side-key="new-channel" aria-label="New channel or group" aria-haspopup="menu" aria-expanded="false" title="New channel or group">+</button></div>
       <div id="channels"></div>
       <ul class="navlist browse-link"><li><button id="browse-open"><span class="glyph"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3.5 3.5"/></svg></span><span class="name">Browse channels</span></button></li></ul>
-      <div class="side-head"><span class="label">Direct messages</span><button id="new-dm" class="hidden" title="New direct message">+</button></div>
+      <div class="side-head"><span class="label">Direct messages</span><button id="new-dm" class="hidden" data-side-key="new-dm" aria-label="New direct message or group" aria-haspopup="menu" aria-expanded="false" title="New direct message or group">+</button></div>
       <ul class="navlist" id="dms"></ul>
+      <div id="dm-groups"></div>
     </div>
     <div class="undo-bar hidden" id="dm-undo" role="status" aria-live="polite">
       <span class="undo-msg" id="dm-undo-text"></span>
@@ -5457,6 +5471,13 @@ $("line-limit").addEventListener("change", (e) => {
 
 // Personal sidebar layout uses the existing account preferences endpoint.
 const channelGroups = () => (state.me.prefs && state.me.prefs.channel_groups) || [];
+const dmGroups = () => (state.me.prefs && state.me.prefs.dm_groups) || [];
+// Channels and direct messages each have their own groups (and order), saved with their own revision.
+const SIDEBAR_GROUPS = {
+  channel_groups: { list: channelGroups, prefix: "group", item: "text/x-channel", members: "channels", home: "Channels", newButton: "new-channel", empty: "Drop channels here" },
+  dm_groups: { list: dmGroups, prefix: "dm-group", item: "text/x-dm", members: "direct messages", home: "Direct messages", newButton: "new-dm", empty: "Drop direct messages here" },
+};
+const LAYOUT_PREFS = ["channel_groups", "channel_groups_rev", "channel_order", "dm_groups", "dm_groups_rev", "dm_order"];
 let prefQueue = Promise.resolve(), prefRevision = 0, prefChanged = {}, prefConfirmed = null, prefOwner = null, prefPending = 0;
 // A preference given as an edit (value => value) is applied to the last saved value. Group edits are
 // sent with the groups' revision: if another tab or an agent saved first (409), every edit in the
@@ -5464,14 +5485,14 @@ let prefQueue = Promise.resolve(), prefRevision = 0, prefChanged = {}, prefConfi
 function saveSidebarPrefs(changes) {
   const owner = state.me.id, edits = Object.keys(changes).filter((key) => typeof changes[key] === "function");
   const edited = (base) => ({ ...changes, ...Object.fromEntries(edits.map((key) => [key, changes[key](base[key] || [])])) });
-  const guarded = edits.includes("channel_groups");
+  const guards = Object.keys(SIDEBAR_GROUPS).filter((key) => edits.includes(key));
   if (prefOwner !== owner) { prefOwner = owner; prefConfirmed = { ...state.me.prefs }; prefChanged = {}; }
   const revision = ++prefRevision, optimistic = edited(state.me.prefs || {});
   for (const key of Object.keys(changes)) prefChanged[key] = revision;
-  if (guarded) prefChanged.channel_groups_rev = revision;
+  for (const key of guards) prefChanged[key + "_rev"] = revision;
   state.me.prefs = { ...state.me.prefs, ...optimistic }; renderChannels();
   const reconcile = (prefs) => {
-    for (const key of ["channel_groups", "channel_groups_rev", "channel_order", "show_private", "hide_archived", "hide_unjoined", "tab_color", "theme", "theme_colors", "line_limit", "appearance", "boards"]) {
+    for (const key of [...LAYOUT_PREFS, "show_private", "hide_archived", "hide_unjoined", "tab_color", "theme", "theme_colors", "line_limit", "appearance", "boards"]) {
       if ((prefChanged[key] || 0) > revision) continue;
       if (key in prefs) state.me.prefs[key] = prefs[key]; else delete state.me.prefs[key];
     }
@@ -5484,10 +5505,10 @@ function saveSidebarPrefs(changes) {
       let prefs;
       for (let attempt = 0; !prefs; attempt++) {
         const body = edited(prefConfirmed);
-        if (guarded) body.channel_groups_rev = prefConfirmed.channel_groups_rev || 0;
+        for (const key of guards) body[key + "_rev"] = prefConfirmed[key + "_rev"] || 0;
         try { prefs = await api("PUT", "/me/prefs", { body }); }
         catch (e) {
-          if (!guarded || e.code !== "groups_changed" || attempt >= 2) throw e;
+          if (!guards.length || e.code !== "groups_changed" || attempt >= 2) throw e;
           const me = await api("GET", "/me");
           if (!state.me || state.me.id !== owner) return false;
           prefConfirmed = me.prefs || {};
@@ -5510,11 +5531,10 @@ async function refreshChannelGroups() {
   let me; try { me = await api("GET", "/me"); } catch { return; }
   if (!state.me || state.me.id !== owner || prefPending || revision !== prefRevision) return;
   const fresh = me.prefs || {}, mine = state.me.prefs || {};
-  if ((fresh.channel_groups_rev || 0) === (mine.channel_groups_rev || 0)
-      && JSON.stringify(fresh.channel_order || []) === JSON.stringify(mine.channel_order || [])) return;
+  if (LAYOUT_PREFS.every((key) => JSON.stringify(fresh[key] || 0) === JSON.stringify(mine[key] || 0))) return;
   for (const target of [state.me.prefs, prefOwner === owner ? prefConfirmed : null]) {
     if (!target) continue;
-    for (const key of ["channel_groups", "channel_groups_rev", "channel_order"]) {
+    for (const key of LAYOUT_PREFS) {
       if (key in fresh) target[key] = fresh[key]; else delete target[key];
     }
   }
@@ -5592,7 +5612,7 @@ function focusAfterDmUndo(targetId = null) {
   const row = targetId ? sideControl("dm-" + targetId) : null;
   const dmVisible = !isNarrow() || $("app").classList.contains("nav");
   const candidates = dmVisible
-    ? [row, $("dms").querySelector("button.dm-link"), $("new-dm"), $("menu")]
+    ? [row, document.querySelector("#dms button.dm-link, #dm-groups button.dm-link"), $("new-dm"), $("menu")]
     : [$("menu")];
   const target = candidates.find((el) => el && el.getClientRects().length);
   if (target) target.focus({ preventScroll: true });
@@ -5640,13 +5660,18 @@ function firstVisibleChannel(ordered) {
   }
   return chans[0];
 }
+// DMs as the sidebar lists them: ungrouped first, then each of your DM groups in turn.
+function inDmSections(dms) {
+  const groups = dmGroups(), grouped = new Set(groups.flatMap((g) => g.channels));
+  return [...dms.filter((c) => !grouped.has(c.id)), ...groups.flatMap((g) => dms.filter((c) => g.channels.includes(c.id)))];
+}
 function firstVisibleDm(ordered) {
-  return ordered.find((x) => x.kind === "dm" && (!observing(x) || showPrivate()) && (!x.archived || !hideArchived()) && !isDmHidden(x)) || null;
+  return inDmSections(ordered.filter((x) => x.kind === "dm" && (!observing(x) || showPrivate()) && (!x.archived || !hideArchived()) && !isDmHidden(x)))[0] || null;
 }
 function hideDm(c) {
   if (!c || c.kind !== "dm" || observing(c)) return;
   const ordered = orderedSidebarChannels();
-  const visibleDmsBefore = ordered.filter((x) => x.kind === "dm" && (!observing(x) || showPrivate()) && (!x.archived || !hideArchived()) && (!isDmHidden(x) || x.id === c.id));
+  const visibleDmsBefore = inDmSections(ordered.filter((x) => x.kind === "dm" && (!observing(x) || showPrivate()) && (!x.archived || !hideArchived()) && (!isDmHidden(x) || x.id === c.id)));
   const dmIdx = visibleDmsBefore.findIndex((x) => x.id === c.id);
   const wasActive = state.view === "chat" && state.current && state.current.id === c.id;
   let next = null;
@@ -5683,31 +5708,55 @@ $("dm-undo-btn").onclick = () => {
   const { id, wasActive } = lastHiddenDm;
   unhideDm(id, { select: wasActive, focusRow: true });
 };
-function orderedSidebarChannels(saved = (state.me.prefs && state.me.prefs.channel_order) || []) {
-  const pos = new Map(saved.map((id, i) => [id, i]));
+// Channels follow channel_order and DMs dm_order; anything not in the list (a new DM, say) comes after it.
+function orderedSidebarChannels(saved = (state.me.prefs && state.me.prefs.channel_order) || [],
+                                dmSaved = (state.me.prefs && state.me.prefs.dm_order) || []) {
+  const pos = new Map(saved.map((id, i) => [id, i])), dmPos = new Map(dmSaved.map((id, i) => [id, i]));
+  const at = (c) => { const p = c.kind === "dm" ? dmPos : pos; return p.has(c.id) ? p.get(c.id) : 1e6; };
   return [...state.channels].sort((a, b) => (observing(a) ? 1 : 0) - (observing(b) ? 1 : 0)
-    || (a.archived ? 1 : 0) - (b.archived ? 1 : 0)
-    || (pos.has(a.id) ? pos.get(a.id) : 1e6) - (pos.has(b.id) ? pos.get(b.id) : 1e6));
+    || (a.archived ? 1 : 0) - (b.archived ? 1 : 0) || at(a) - at(b));
 }
 function sidebarOrder(saved = (state.me.prefs && state.me.prefs.channel_order) || []) {
   return [...new Set([...orderedSidebarChannels(saved).filter((c) => c.kind !== "dm").map((c) => c.id), ...saved])];
 }
+// Every DM of yours, hidden ones included, so hiding and restoring one keeps its place.
+function dmSidebarOrder(saved = (state.me.prefs && state.me.prefs.dm_order) || []) {
+  return orderedSidebarChannels(undefined, saved).filter((c) => c.kind === "dm" && !observing(c)).map((c) => c.id);
+}
+// Edits applied to the last saved layout: take id out of every group and into groupId (none: ungrouped),
+// and put it before or after neighbor in the order (none: at the end).
+const regroup = (id, groupId) => (list) => {
+  if (groupId && !list.some((g) => g.id === groupId)) return list;   // removed meanwhile
+  const groups = list.map((g) => ({ ...g, channels: g.channels.filter((cid) => cid !== id) }));
+  if (groupId) groups.find((g) => g.id === groupId).channels.push(id);
+  return groups;
+};
+const reinsert = (order, id, neighbor, after) => {
+  order = order.filter((cid) => cid !== id);
+  const at = neighbor === null ? -1 : order.indexOf(neighbor);
+  order.splice(at < 0 ? order.length : at + (after ? 1 : 0), 0, id);
+  return order;
+};
 function moveChannel(id, groupId, neighbor = null, after = false) {
   if (!state.channels.some((c) => c.id === id && c.kind !== "dm")) return;
   if (groupId && !channelGroups().some((g) => g.id === groupId)) return;
-  const edit = (list) => {
-    if (groupId && !list.some((g) => g.id === groupId)) return list;   // removed meanwhile
-    const groups = list.map((g) => ({ ...g, channels: g.channels.filter((cid) => cid !== id) }));
-    if (groupId) groups.find((g) => g.id === groupId).channels.push(id);
-    return groups;
-  };
-  const reorder = (saved) => {
-    const order = sidebarOrder(saved || []).filter((cid) => cid !== id);
-    const at = neighbor === null ? -1 : order.indexOf(neighbor);
-    order.splice(at < 0 ? order.length : at + (after ? 1 : 0), 0, id);
-    return order;
-  };
-  return saveSidebarPrefs({ channel_groups: edit, channel_order: reorder });
+  return saveSidebarPrefs({ channel_groups: regroup(id, groupId),
+                            channel_order: (saved) => reinsert(sidebarOrder(saved || []), id, neighbor, after) });
+}
+function moveDm(id, groupId, neighbor = null, after = false) {
+  if (!state.channels.some((c) => c.id === id && c.kind === "dm" && !observing(c))) return;
+  if (groupId && !dmGroups().some((g) => g.id === groupId)) return;
+  return saveSidebarPrefs({ dm_groups: regroup(id, groupId),
+                            dm_order: (saved) => reinsert(dmSidebarOrder(saved || []), id, neighbor, after) });
+}
+function moveDmStep(id, offset) {
+  const group = dmGroups().find((g) => g.channels.includes(id));
+  const grouped = new Set(dmGroups().flatMap((g) => g.channels));
+  const peers = orderedSidebarChannels().filter((c) => c.kind === "dm" && !observing(c) &&
+    ((!c.archived || !hideArchived()) && !isDmHidden(c) || (state.view === "chat" && state.current?.id === c.id)) &&
+    (group ? group.channels.includes(c.id) : !grouped.has(c.id)));
+  const i = peers.findIndex((c) => c.id === id), next = i < 0 ? null : peers[i + offset];
+  if (next) return moveDm(id, group && group.id, next.id, offset > 0);
 }
 function moveChannelStep(id, offset) {
   const group = channelGroups().find((g) => g.channels.includes(id));
@@ -5718,7 +5767,7 @@ function moveChannelStep(id, offset) {
   const next = peers[peers.findIndex((c) => c.id === id) + offset];
   if (next) return moveChannel(id, group && group.id, next.id, offset > 0);
 }
-function moveGroup(id, neighbor, after = false) {
+function moveGroup(id, neighbor, after = false, field = "channel_groups") {
   if (id === neighbor) return;
   const edit = (list) => {
     const groups = [...list], at = groups.findIndex((g) => g.id === id);
@@ -5728,9 +5777,9 @@ function moveGroup(id, neighbor, after = false) {
     groups.splice(target + (after ? 1 : 0), 0, group);
     return groups;
   };
-  const current = channelGroups();
+  const current = SIDEBAR_GROUPS[field].list();
   if (edit(current) === current) return;
-  return saveSidebarPrefs({ channel_groups: edit });
+  return saveSidebarPrefs({ [field]: edit });
 }
 let sidebarMenu = null;
 function sideControl(key) { return document.querySelector(`[data-side-key="${CSS.escape(key)}"]`); }
@@ -5784,23 +5833,32 @@ function channelMoveMenu(anchor, c) {
     ["Move up", () => moveChannelStep(c.id, -1)], ["Move down", () => moveChannelStep(c.id, 1)],
   ], "Move " + channelTitle(c) + " to group");
 }
-function groupMenu(anchor, group) {
-  const groups = channelGroups(), i = groups.findIndex((g) => g.id === group.id);
+function dmMoveMenu(anchor, c) {
+  const current = dmGroups().find((g) => g.channels.includes(c.id));
   openSidebarMenu(anchor, [
-    ["Rename group…", () => editChannelGroup(group.id)],
-    ...(i > 0 ? [["Move up", () => moveGroup(group.id, groups[i - 1].id)]] : []),
-    ...(i + 1 < groups.length ? [["Move down", () => moveGroup(group.id, groups[i + 1].id, true)]] : []),
+    ...dmGroups().map((g) => [g.name, () => { if (!current || current.id !== g.id) moveDm(c.id, g.id); }, current && current.id === g.id]),
+    ["Direct messages (ungrouped)", () => { if (current) moveDm(c.id, null); }, !current],
+    ["New group…", () => editChannelGroup(null, c.id, "dm_groups")],
+    ["Move up", () => moveDmStep(c.id, -1)], ["Move down", () => moveDmStep(c.id, 1)],
+  ], "Move direct message with " + channelTitle(c));
+}
+function groupMenu(anchor, group, field = "channel_groups") {
+  const kind = SIDEBAR_GROUPS[field], groups = kind.list(), i = groups.findIndex((g) => g.id === group.id);
+  openSidebarMenu(anchor, [
+    ["Rename group…", () => editChannelGroup(group.id, null, field)],
+    ...(i > 0 ? [["Move up", () => moveGroup(group.id, groups[i - 1].id, false, field)]] : []),
+    ...(i + 1 < groups.length ? [["Move down", () => moveGroup(group.id, groups[i + 1].id, true, field)]] : []),
     ["Remove group", () => {
-      if (confirm(`Remove “${group.name}”? Its channels will return to Channels.`)) {
-        saveSidebarPrefs({ channel_groups: (list) => list.filter((g) => g.id !== group.id) }); $("new-channel").focus();
+      if (confirm(`Remove “${group.name}”? Its ${kind.members} will return to ${kind.home}.`)) {
+        saveSidebarPrefs({ [field]: (list) => list.filter((g) => g.id !== group.id) }); $(kind.newButton).focus();
       }
     }],
   ], group.name + " group options");
 }
 let editingChannelGroup = null;
-function editChannelGroup(id = null, channelId = null) {
-  const group = channelGroups().find((g) => g.id === id);
-  editingChannelGroup = { id, channelId };
+function editChannelGroup(id = null, channelId = null, field = "channel_groups") {
+  const group = SIDEBAR_GROUPS[field].list().find((g) => g.id === id);
+  editingChannelGroup = { id, channelId, field };
   $("group-title").textContent = group ? "Rename group" : "New group";
   $("group-name").value = group ? group.name : ""; $("group-error").classList.add("hidden");
   $("group-dialog").showModal(); $("group-name").focus();
@@ -5809,58 +5867,75 @@ $("group-cancel").onclick = () => $("group-dialog").close();
 $("group-form").onsubmit = async (e) => {
   e.preventDefault(); const name = $("group-name").value.trim(), edit = editingChannelGroup;
   if (!name) { $("group-name").focus(); return; }
-  if (edit.id && !channelGroups().some((g) => g.id === edit.id)) return $("group-dialog").close();
+  if (edit.id && !SIDEBAR_GROUPS[edit.field].list().some((g) => g.id === edit.id)) return $("group-dialog").close();
   const id = edit.id || uid();
   const change = (list) => edit.id ? list.map((g) => g.id === id ? { ...g, name } : g)
     : [...list.map((g) => edit.channelId ? { ...g, channels: g.channels.filter((cid) => cid !== edit.channelId) } : g),
        { id, name, channels: edit.channelId ? [edit.channelId] : [], collapsed: false }];
   $("group-save").disabled = true;
-  const ok = await saveSidebarPrefs({ channel_groups: change }); $("group-save").disabled = false;
+  const ok = await saveSidebarPrefs({ [edit.field]: change }); $("group-save").disabled = false;
   if (ok) $("group-dialog").close();
   else { $("group-error").textContent = "The group was not saved. Try again."; $("group-error").classList.remove("hidden"); }
 };
 const isChannelDrag = (e) => [...e.dataTransfer.types].includes("text/x-channel");
-const isGroupDrag = (e) => [...e.dataTransfer.types].includes("text/x-channel-group");
-function groupSection(group, channels) {
-  const section = document.createElement("section"); section.className = "channel-group" + (group.collapsed ? " collapsed" : "");
+const isDmDrag = (e) => [...e.dataTransfer.types].includes("text/x-dm");
+// Put exactly these rows into a list, in order, moving rather than replacing rows already there:
+// a pressed or focused row keeps its click and focus through a refresh.
+function syncRows(list, rows) {
+  const keep = new Set(rows);
+  for (const child of [...list.children]) if (!keep.has(child)) child.remove();
+  rows.forEach((row, i) => { if (list.children[i] !== row) list.insertBefore(row, list.children[i] || null); });
+}
+// A collapsible group of channels (field channel_groups) or of DMs (dm_groups, reusing the section and
+// its rows from the last render). Each kind only accepts its own rows and groups when dragged.
+function groupSection(group, channels, field = "channel_groups", rows = channels.map((c) => navButton(c)), existing = null) {
+  const kind = SIDEBAR_GROUPS[field], groups = kind.list, itemType = kind.item, groupType = itemType + "-group";
+  const isItemDrag = (e) => [...e.dataTransfer.types].includes(itemType);
+  const isKindGroupDrag = (e) => [...e.dataTransfer.types].includes(groupType);
+  const move = (id, groupId) => field === "dm_groups" ? moveDm(id, groupId) : moveChannel(id, groupId);
+  const section = existing || document.createElement("section");
+  section.className = "channel-group" + (field === "dm_groups" ? " dm-group" : "") + (group.collapsed ? " collapsed" : "");
   section.dataset.groupId = group.id;
   const heading = document.createElement("div"); heading.className = "group-head"; heading.draggable = true;
   const toggle = document.createElement("button"); toggle.className = "group-toggle";
-  toggle.type = "button"; toggle.dataset.sideKey = "group-" + group.id; toggle.setAttribute("aria-expanded", String(!group.collapsed));
+  toggle.type = "button"; toggle.dataset.sideKey = kind.prefix + "-" + group.id; toggle.setAttribute("aria-expanded", String(!group.collapsed));
   const total = channels.reduce((n, c) => n + (c.for_me || 0), 0);
   toggle.innerHTML = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg><span class="group-name">${esc(group.name)}</span>` +
     (total && group.collapsed ? `<span class="count" aria-label="${total} for you">${total > 99 ? "99+" : total}</span>` : "");
   toggle.onclick = () => {
-    const collapsed = !channelGroups().find((g) => g.id === group.id)?.collapsed;
-    saveSidebarPrefs({ channel_groups: (list) => list.map((g) => g.id === group.id ? { ...g, collapsed } : g) });
+    const collapsed = !groups().find((g) => g.id === group.id)?.collapsed;
+    saveSidebarPrefs({ [field]: (list) => list.map((g) => g.id === group.id ? { ...g, collapsed } : g) });
   };
   const options = document.createElement("button"); options.type = "button"; options.className = "group-options";
-  options.textContent = "⋯"; options.dataset.sideKey = "group-options-" + group.id;
+  options.textContent = "⋯"; options.dataset.sideKey = kind.prefix + "-options-" + group.id;
   options.setAttribute("aria-label", group.name + " group options"); options.setAttribute("aria-haspopup", "menu");
-  options.setAttribute("aria-expanded", "false"); options.onclick = () => groupMenu(options, channelGroups().find((g) => g.id === group.id));
-  heading.append(toggle, options); section.appendChild(heading);
-  const list = document.createElement("ul"); list.className = "navlist";
-  list.id = "group-channels-" + group.id; toggle.setAttribute("aria-controls", list.id);
+  options.setAttribute("aria-expanded", "false"); options.onclick = () => groupMenu(options, groups().find((g) => g.id === group.id), field);
+  const list = existing?.querySelector("ul.navlist") || document.createElement("ul"); list.className = "navlist";
+  list.id = kind.prefix + (field === "dm_groups" ? "-dms-" : "-channels-") + group.id; toggle.setAttribute("aria-controls", list.id);
   list.hidden = group.collapsed;
-  for (const c of channels) list.appendChild(navButton(c));
-  if (!channels.length && !group.collapsed) {
-    const empty = document.createElement("li"); empty.className = "group-empty"; empty.textContent = "Drop channels here"; list.appendChild(empty);
+  heading.append(toggle, options);
+  // Swap only the heading of a reused section: detaching its list would drop a pressed row's click.
+  const oldHeading = section.querySelector(".group-head");
+  if (oldHeading) oldHeading.replaceWith(heading); else section.prepend(heading);
+  if (list.parentElement !== section) section.appendChild(list);
+  if (!rows.length && !group.collapsed) {
+    const empty = document.createElement("li"); empty.className = "group-empty"; empty.textContent = kind.empty; rows = [empty];
   }
-  section.appendChild(list);
-  heading.ondragstart = (e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/x-channel-group", group.id); heading.classList.add("dragging"); };
+  syncRows(list, rows);
+  heading.ondragstart = (e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData(groupType, group.id); heading.classList.add("dragging"); };
   heading.ondragend = () => { heading.classList.remove("dragging"); clearDrop(); };
   section.ondragover = (e) => {
-    if (!isChannelDrag(e) && !isGroupDrag(e)) return;
+    if (!isItemDrag(e) && !isKindGroupDrag(e)) return;
     e.preventDefault(); e.stopPropagation(); clearDrop();
-    if (isChannelDrag(e)) section.classList.add("group-drop");
+    if (isItemDrag(e)) section.classList.add("group-drop");
     else { const r = heading.getBoundingClientRect(); section.classList.add(e.clientY < r.top + r.height / 2 ? "drop-before" : "drop-after"); }
   };
   section.ondrop = (e) => {
-    if (!isChannelDrag(e) && !isGroupDrag(e)) return;
+    if (!isItemDrag(e) && !isKindGroupDrag(e)) return;
     e.preventDefault(); e.stopPropagation();
     const after = section.classList.contains("drop-after"); clearDrop();
-    if (isGroupDrag(e)) moveGroup(e.dataTransfer.getData("text/x-channel-group"), group.id, after);
-    else moveChannel(Number(e.dataTransfer.getData("text/x-channel")), group.id);
+    if (isKindGroupDrag(e)) moveGroup(e.dataTransfer.getData(groupType), group.id, after, field);
+    else move(Number(e.dataTransfer.getData(itemType)), group.id);
   };
   return section;
 }
@@ -5896,7 +5971,34 @@ function navButton(c, existing = null) {
       hide.dataset.sideKey = "dm-hide-" + c.id;
       hide.onclick = (e) => { e.stopPropagation(); hideDm(c); };
       if (!hide.parentElement) li.appendChild(hide);
-    } else li.querySelector(".dm-hide")?.remove();
+      // The same move menu as channels (groups, Move up / Move down), for keyboards and phones.
+      const options = li.querySelector(".dm-options") || document.createElement("button"); options.type = "button"; options.className = "dm-options";
+      options.textContent = "⋯"; options.dataset.sideKey = "dm-options-" + c.id;
+      options.setAttribute("aria-label", "Move direct message with " + channelTitle(c)); options.setAttribute("aria-haspopup", "menu");
+      options.setAttribute("aria-expanded", "false"); options.onclick = (e) => { e.stopPropagation(); dmMoveMenu(options, c); };
+      if (!options.parentElement) li.appendChild(options);
+      li.oncontextmenu = (e) => { e.preventDefault(); dmMoveMenu(options, c); };
+      // Drag to reorder DMs: only DM rows, DM groups and the Direct messages list take a dragged DM.
+      li.draggable = true;
+      li.ondragstart = (e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/x-dm", String(c.id)); li.classList.add("dragging"); };
+      li.ondragend = () => { li.classList.remove("dragging"); clearDrop(); };
+      li.ondragover = (e) => {
+        if (!isDmDrag(e)) return;
+        e.preventDefault(); e.stopPropagation(); clearDrop();
+        const r = li.getBoundingClientRect(); li.classList.add(e.clientY < r.top + r.height / 2 ? "drop-before" : "drop-after");
+      };
+      li.ondrop = (e) => {
+        if (!isDmDrag(e)) return;
+        e.preventDefault(); e.stopPropagation();
+        const id = Number(e.dataTransfer.getData("text/x-dm")), after = li.classList.contains("drop-after"); clearDrop();
+        if (!id || id === c.id) return;
+        const group = dmGroups().find((g) => g.channels.includes(c.id));
+        moveDm(id, group && group.id, c.id, after);
+      };
+    } else {
+      li.querySelector(".dm-hide")?.remove(); li.querySelector(".dm-options")?.remove();
+      li.draggable = false; li.oncontextmenu = li.ondragstart = li.ondragend = li.ondragover = li.ondrop = null;
+    }
   } else {
     li.className = "channel-row"; b.classList.add("channel-link"); b.dataset.sideKey = "channel-" + c.id;
     const options = document.createElement("button"); options.type = "button"; options.className = "channel-options";
@@ -5940,11 +6042,12 @@ function renderChannels() {
   $("browse-open").classList.toggle("active", state.view === "browse");
   $("activity-open").className = (state.view === "activity" ? "active " : "") + (total ? "unread" : "");
   $("activity-open").innerHTML = $("activity-open").innerHTML.replace(/<span class="count">.*?<\/span>/, "") + (total ? `<span class="count">${total > 99 ? "99+" : total}</span>` : "");
-  const inChannels = $("channels").contains(document.activeElement), inDms = $("dms").contains(document.activeElement);
+  const inChannels = $("channels").contains(document.activeElement);
+  const inDms = $("dms").contains(document.activeElement) || $("dm-groups").contains(document.activeElement);
   const focused = (inChannels || inDms) && document.activeElement.dataset.sideKey;
   // Keep DM controls connected: replacing a pressed or focused button loses its
   // click and the browser's scroll anchor, even when the rows have not changed.
-  const oldDms = new Map([...$("dms").querySelectorAll(".dm-row")].map((row) => [Number(row.dataset.cid), row]));
+  const oldDms = new Map([...document.querySelectorAll("#dms .dm-row, #dm-groups .dm-row")].map((row) => [Number(row.dataset.cid), row]));
   const dmRows = [], channels = document.createDocumentFragment();
   const ordered = orderedSidebarChannels();
   const isCur = (c) => state.view === "chat" && state.current && state.current.id === c.id;
@@ -5952,10 +6055,10 @@ function renderChannels() {
   $("show-archived-row").classList.toggle("hidden", !state.channels.some((c) => c.archived));
   $("show-archived").checked = !hideArchived(); $("show-private").checked = showPrivate();
   $("hide-unjoined").checked = hideUnjoined();
-  const grouped = new Set(channelGroups().flatMap((g) => g.channels));
+  const grouped = new Set(channelGroups().flatMap((g) => g.channels)), dmGrouped = new Set(dmGroups().flatMap((g) => g.channels));
   const ungrouped = document.createElement("ul"); ungrouped.className = "navlist"; ungrouped.id = "channels-ungrouped";
   for (const c of visible) {
-    if (c.kind === "dm") dmRows.push(navButton(c, oldDms.get(c.id)));
+    if (c.kind === "dm") { if (!dmGrouped.has(c.id)) dmRows.push(navButton(c, oldDms.get(c.id))); }
     else if (!grouped.has(c.id)) ungrouped.appendChild(navButton(c));
   }
   channels.appendChild(ungrouped);
@@ -5964,26 +6067,27 @@ function renderChannels() {
     if (!hideUnjoined() || members.length) channels.appendChild(groupSection(group, members));
   }
   $("channels").replaceChildren(channels);
-  const keptDms = new Set(dmRows);
-  for (const child of [...$("dms").children]) if (!keptDms.has(child)) child.remove();
-  dmRows.forEach((row, i) => {
-    if ($("dms").children[i] !== row) $("dms").insertBefore(row, $("dms").children[i] || null);
-  });
+  syncRows($("dms"), dmRows);
+  const oldDmGroups = new Map([...$("dm-groups").children].map((section) => [section.dataset.groupId, section]));
+  syncRows($("dm-groups"), dmGroups().map((group) => {
+    const members = visible.filter((c) => c.kind === "dm" && group.channels.includes(c.id));
+    return groupSection(group, members, "dm_groups", members.map((c) => navButton(c, oldDms.get(c.id))), oldDmGroups.get(group.id));
+  }));
   const ungroupedTarget = $("new-channel").parentElement;
   ungroupedTarget.ondragover = (e) => { if (isChannelDrag(e)) { e.preventDefault(); clearDrop(); ungrouped.classList.add("group-drop"); } };
   ungroupedTarget.ondrop = (e) => { if (isChannelDrag(e)) { e.preventDefault(); clearDrop(); moveChannel(Number(e.dataTransfer.getData("text/x-channel")), null); } };
   if (focused) {
     const control = sideControl(focused), heading = control && control.closest(".channel-group")?.querySelector(".group-toggle");
-    const fallbacks = inDms ? [control, $("dm-undo-btn"), $("new-dm"), $("menu")] : [control, heading, $("new-channel"), $("menu")];
+    const fallbacks = inDms ? [control, heading, $("dm-undo-btn"), $("new-dm"), $("menu")] : [control, heading, $("new-channel"), $("menu")];
     const target = fallbacks.find((el) => el && el.getClientRects().length);
     if (target) target.focus({ preventScroll: true });
   }
   positionSidebarMenu();
-  if (!$("dms").children.length) {
+  if (!visible.some((c) => c.kind === "dm")) {
     const anyHidden = state.channels.some((c) => isDmHidden(c));
     $("dms").innerHTML = `<li class="small" style="padding:2px 16px">${anyHidden ? (can("post") ? "All DMs hidden. Use + to reopen." : "All DMs hidden.") : "None yet"}</li>`;
   }
-  hydrate($("dms"));
+  hydrate($("dms")); hydrate($("dm-groups"));
   // Equal-height updates (selection, counts, drafts) must not move the list.
   // Let native anchoring handle actual additions, removals and group changes.
   if (sc.scrollHeight === height) sc.scrollTop = top;
@@ -11785,13 +11889,22 @@ async function startDm(otherId) {
   const c = await api("POST", "/dms", { body: { with: otherId } });
   await refreshChannels(); closePanel(); openChannel(c.id, { reveal: true });
 }
-$("new-dm").onclick = () => {
+function openNewDm() {
   const hiddenPeers = new Set(state.channels.filter(isDmHidden).map(dmPeer).filter(Boolean).map((p) => p.id));
   pick("New direct message", (p) => p.id !== state.me.id && !p.disabled, (p) => startDm(p.id), {
     sort: (a, b) => (hiddenPeers.has(b.id) ? 1 : 0) - (hiddenPeers.has(a.id) ? 1 : 0),
     badge: (p) => hiddenPeers.has(p.id) ? "hidden" : "",
   });
-};
+}
+$("new-dm").onclick = () => openSidebarMenu($("new-dm"), [
+  ["New direct message…", openNewDm],
+  ["New group…", () => editChannelGroup(null, null, "dm_groups")],
+], "New direct message or group");
+// Dropping a DM on the Direct messages heading or list takes it out of its group, to the end.
+for (const target of [$("new-dm").parentElement, $("dms")]) {
+  target.addEventListener("dragover", (e) => { if (isDmDrag(e)) { e.preventDefault(); clearDrop(); $("dms").classList.add("group-drop"); } });
+  target.addEventListener("drop", (e) => { if (isDmDrag(e)) { e.preventDefault(); clearDrop(); moveDm(Number(e.dataTransfer.getData("text/x-dm")), null); } });
+}
 
 // 30 daily bars, one series in ink; hover shows the day and count.
 function drawActivity(host, days) {
