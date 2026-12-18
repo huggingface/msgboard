@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>MSGBOARD PR #137 - DM order and groups</title>
+<style>
+  /* ---------- fonts (files in ./fonts, copied from the skill's assets/fonts) ---------- */
+  /* Leroy-template lettering for every drawing label. */
+  @font-face { font-family: "Routed Gothic"; src: url("fonts/routed-gothic.ttf"); unicode-range: U+0000-0030, U+0032-FFFF; }
+  @font-face { font-family: "Routed Gothic Narrow"; src: url("fonts/routed-gothic-narrow.ttf"); unicode-range: U+0000-0030, U+0032-FFFF; }
+  /* Leroy's plain "1" reads as "I" (API V1, T1). Borrow a flagged one. Delete these two
+     rules for a strictly period look on pages without versions or subscripts. */
+  @font-face { font-family: "Routed Gothic"; src: local("Helvetica Neue"), local("HelveticaNeue"), local("Arial"); unicode-range: U+0031; }
+  @font-face { font-family: "Routed Gothic Narrow"; src: local("Helvetica Neue"), local("HelveticaNeue"), local("Arial"); unicode-range: U+0031; }
+  /* IBM Selectric Letter Gothic: crew checklists only. */
+  @font-face { font-family: "Letter Gothic"; src: url("fonts/LetterGothicCode-R.ttf"); font-weight: 400; }
+  @font-face { font-family: "Letter Gothic"; src: url("fonts/LetterGothicCode-B.ttf"); font-weight: 700; }
+
+  @page { size: A4; margin: 0; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #8a8a86; }
+  body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  @media print { html, body { background: none; } }
+
+  :root {
+    --ink: #000000;
+    --paper: #fbfaf5;   /* screen only; print is pure white (below) */
+    --type: "Iowan Old Style", "Iowan", Georgia, serif;
+    --leroy: "Routed Gothic Narrow", "Routed Gothic", sans-serif;
+    --selectric: "Letter Gothic", "Courier", monospace;
+  }
+  /* Must come after :root. A printed off-white tint is halftoned into dots. */
+  @media print { :root { --paper: #ffffff; } }
+
+  .page {
+    position: relative;
+    width: 210mm;
+    height: 297mm;
+    margin: 0 auto;
+    padding: 9mm 15mm 0 16mm;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--type);
+    font-size: 8pt;
+    line-height: 1.33;
+    letter-spacing: 0.055em;   /* the Selectric typewriter spacing */
+    overflow: hidden;
+  }
+
+  /* ---------- running head / foot ---------- */
+  .head { text-align: center; line-height: 1.25; }
+  .head .doc { font-weight: 700; font-size: 8.6pt; letter-spacing: 0.06em; }
+  .head .title { font-weight: 700; font-size: 8.6pt; letter-spacing: 0.08em; }
+  .head .part { margin-top: 2.2mm; font-size: 8.2pt; letter-spacing: 0.1em; }
+  .rule { height: 0; border-top: 1.5pt solid var(--ink); margin: 1.4mm -2mm 0; }
+
+  .foot { position: absolute; left: 16mm; right: 15mm; bottom: 8mm; }
+  .foot .rule { margin: 0 -2mm 1.6mm; }
+  .foot .sub { text-align: center; letter-spacing: 0.1em; font-size: 8.2pt; }
+  .foot .line { display: flex; align-items: baseline; justify-content: space-between; margin-top: 2.2mm; font-size: 8.2pt; }
+  .foot .fill { display: inline-block; border-bottom: 0.6pt solid var(--ink); text-align: center; padding: 0 1mm; font-size: 8.8pt; letter-spacing: 0.03em; }
+
+  /* ---------- section opener ---------- */
+  .opener { text-align: center; letter-spacing: 0.12em; margin: 3.4mm 0 2mm; line-height: 1.6; }
+
+  /* ---------- numbered paragraphs ---------- */
+  .para { display: grid; grid-template-columns: 19mm 1fr; position: relative; }
+  .para .num { letter-spacing: 0.08em; }
+  .para h2, .para h3 { margin: 0 0 0.8mm; font: inherit; font-weight: 400; letter-spacing: 0.08em; }
+  .para h3 { text-decoration: underline; text-underline-offset: 1.6pt; text-decoration-thickness: 0.5pt; letter-spacing: 0.06em; }
+  .para p { margin: 0 0 1mm; text-indent: 9mm; text-align: left; }
+  .para p.flush { text-indent: 0; }
+  .changebar { position: absolute; left: -9mm; width: 1.3mm; background: var(--ink); }
+  .nowrap { white-space: nowrap; }
+
+  /* ---------- figures ---------- */
+  figure { margin: 1.6mm 0 0; }
+  figure svg { display: block; width: 100%; height: auto; }
+  figcaption { text-align: center; margin-top: 0.6mm; letter-spacing: 0.07em; }
+  figcaption .n { margin-right: 3mm; }
+
+  /* SVG units are millimetres on paper: a figure 180 units wide fills the 179 mm column. */
+  svg text { font-family: var(--leroy); fill: var(--ink); letter-spacing: 0.04px; }
+  svg .o    { fill: none; stroke: var(--ink); stroke-width: 0.42; stroke-linejoin: round; stroke-linecap: round; } /* object line */
+  svg .of   { fill: var(--paper); stroke: var(--ink); stroke-width: 0.42; stroke-linejoin: round; }               /* object, opaque */
+  svg .t    { fill: none; stroke: var(--ink); stroke-width: 0.17; stroke-linecap: round; }                        /* thin detail */
+  svg .hid  { fill: none; stroke: var(--ink); stroke-width: 0.22; stroke-dasharray: 1.3 0.7; }                     /* hidden */
+  svg .cl   { fill: none; stroke: var(--ink); stroke-width: 0.16; stroke-dasharray: 5 0.8 0.9 0.8; }               /* centerline */
+  svg .cut  { fill: none; stroke: var(--ink); stroke-width: 0.5; stroke-dasharray: 5 1 1 1; }                      /* section cut */
+  svg .ld   { fill: none; stroke: var(--ink); stroke-width: 0.16; marker-end: url(#nh-leader); }                   /* leader */
+  svg .dim  { fill: none; stroke: var(--ink); stroke-width: 0.16; marker-start: url(#nh-dim); }                    /* dimension half */
+  svg .w    { fill: none; stroke: var(--ink); stroke-width: 0.3; stroke-linejoin: round; }                         /* wire */
+  svg .wa   { fill: none; stroke: var(--ink); stroke-width: 0.3; stroke-linejoin: round; marker-end: url(#nh-arrow); } /* wire with arrow */
+  svg .box  { fill: var(--paper); stroke: var(--ink); stroke-width: 0.45; }
+  svg .panel{ fill: none; stroke: var(--ink); stroke-width: 0.3; stroke-dasharray: 2 1; }
+  svg .ev   { fill: none; stroke: var(--ink); stroke-width: 0.18; stroke-dasharray: 1 0.7; }                       /* timeline event */
+  svg .vid  { fill: url(#nh-hatch); stroke: var(--ink); stroke-width: 0.35; }                                      /* hatched bar */
+  svg .aud  { fill: var(--paper); stroke: var(--ink); stroke-width: 0.35; }                                        /* plain bar */
+  svg .gap  { fill: var(--paper); stroke: var(--ink); stroke-width: 0.35; stroke-dasharray: 0.6 0.5; }             /* dotted bar */
+  svg .grain{ fill: url(#nh-dots); stroke: var(--ink); stroke-width: 0.35; }                                       /* granular, powder, fill */
+  svg .dot  { fill: var(--ink); }
+  svg .lbl   { font-size: 2.35px; }                                         /* callouts, box titles */
+  svg .lbl-s { font-size: 2.05px; }                                         /* secondary lines, wire names */
+  svg .lbl-b { font-size: 2.5px; font-family: "Routed Gothic", sans-serif; } /* view titles, big letters */
+  svg .code  { font-size: 2.4px; font-family: "Routed Gothic", sans-serif; } /* figure code, bottom right */
+
+  /* ---------- lower band: data table + notice + checklist ---------- */
+  .lower { display: grid; grid-template-columns: 1fr 64mm; column-gap: 6mm; margin-top: 2.8mm; }
+  .tcap { text-align: center; letter-spacing: 0.07em; margin: 0 0 0.8mm; }
+  table { width: 100%; border-collapse: collapse; font-size: 7.3pt; line-height: 1.2; }
+  th, td { border: 0.6pt solid var(--ink); padding: 0.35mm 1.6mm; text-align: left; vertical-align: top; font-weight: 400; }
+  thead th { text-align: center; letter-spacing: 0.1em; padding: 0.5mm 1.6mm; }
+  td.v { white-space: nowrap; }
+
+  .notice { text-align: left; margin-bottom: 1.8mm; }
+  .notice .tag { display: block; text-align: center; letter-spacing: 0.18em; font-weight: 700; text-decoration: underline; text-underline-offset: 1.6pt; text-decoration-thickness: 0.6pt; margin-bottom: 0.8mm; }
+  .notice p { margin: 0; font-size: 7.4pt; line-height: 1.28; }
+
+  .card { border: 0.8pt solid var(--ink); font-family: var(--selectric); font-size: 7.1pt; line-height: 1.3; letter-spacing: 0; }
+  .card .bar { background: var(--ink); color: var(--paper); font-weight: 700; padding: 0.5mm 1.8mm; display: flex; justify-content: space-between; }
+  .card ol { list-style: none; margin: 0; padding: 0.8mm 1.8mm 1mm; }
+  .card li { display: grid; grid-template-columns: 3.2mm 1fr; white-space: pre; }
+
+  /* black thumb tab, bleeds off the trim edge */
+  .tab { position: absolute; right: 0; top: 112mm; width: 8.5mm; height: 17mm; background: var(--ink); color: var(--paper);
+    font-family: "Routed Gothic", sans-serif; font-size: 8pt; letter-spacing: 0.08em; display: flex; align-items: center; justify-content: center; }
+</style>
+<style>
+  :root { --paper: #ffffff; }
+  .head .tagged { display: inline-block; background: #000; color: #fff; padding: 0 1.6mm; margin-left: 1mm; }
+  .foot .line { justify-content: center; }
+  .tagbox { fill: #000; }
+  svg .tagt { font-size: 1.9px; fill: #fff; font-family: "Routed Gothic", sans-serif; }
+  svg .hv { fill: var(--paper); stroke: var(--ink); stroke-width: 0.5; }
+  svg .wh { fill: none; stroke: var(--ink); stroke-width: 0.5; stroke-linejoin: round; marker-end: url(#nh-arrow); }
+  svg .evh { fill: none; stroke: var(--ink); stroke-width: 0.3; stroke-dasharray: 1.2 0.8; marker-end: url(#nh-arrow); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <marker id="nh-leader" viewBox="0 0 6 4" refX="5.6" refY="2" markerWidth="2.1" markerHeight="1.05" markerUnits="userSpaceOnUse" orient="auto" preserveAspectRatio="none"><path d="M0,0 L6,2 L0,4 Z" fill="#000"/></marker>
+    <marker id="nh-arrow" viewBox="0 0 6 4" refX="5.6" refY="2" markerWidth="2.4" markerHeight="1.3" markerUnits="userSpaceOnUse" orient="auto" preserveAspectRatio="none"><path d="M0,0 L6,2 L0,4 Z" fill="#000"/></marker>
+    <marker id="nh-dim" viewBox="0 0 6 4" refX="0" refY="2" markerWidth="2.2" markerHeight="0.95" markerUnits="userSpaceOnUse" orient="auto" preserveAspectRatio="none"><path d="M6,0 L0,2 L6,4 Z" fill="#000"/></marker>
+    <pattern id="nh-hatch" width="1.1" height="1.1" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="1.1" stroke="#000" stroke-width="0.2"/></pattern>
+    <pattern id="nh-bp" width="1.4" height="1.4" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><rect width="0.7" height="1.4" fill="#000"/></pattern>
+    <pattern id="nh-dots" width="1.3" height="1.3" patternUnits="userSpaceOnUse"><circle cx="0.32" cy="0.32" r="0.15" fill="#000"/><circle cx="0.97" cy="0.97" r="0.15" fill="#000"/></pattern>
+  </defs>
+</svg>
+<div class="page">
+  <header class="head">
+    <div class="doc">MSGBOARD - PR #137 - <span class="tagged">NEW FEATURE</span></div>
+    <div class="title">DIRECT MESSAGES: PERSONAL ORDER AND GROUPS</div>
+    <div class="rule"></div>
+  </header>
+  <div class="tab">DMS</div>
+
+  <section class="para" style="margin-top:3.4mm">
+    <div class="num">1</div>
+    <div>
+      <h2>INTRODUCTION.</h2>
+      <p>Direct messages get the personal order and groups that channels already have. A person drags a DM, or uses its ⋯ menu,
+      to move it up or down or to file it into a private DM group. The layout is stored per user in three new preferences
+      and follows the account to every device (figure 1). The Direct messages + button now opens a menu: "New direct message…" or "New group…".
+      Channel order, channel groups, membership and notifications are untouched.</p>
+    </div>
+  </section>
+
+  <figure>
+    <svg viewBox="0 0 180 79" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Parts and flows for DM order and groups">
+            <rect class="panel" x="1.5" y="2.5" width="111" height="66.5"/>
+      <text class="lbl-s" x="3.4" y="5.6">BROWSER - DASHBOARD.HTML (ONE TAB OF MANY)</text>
+      <rect class="panel" x="117" y="2.5" width="61.5" height="36.5"/>
+      <text class="lbl-s" x="119" y="5.6">SERVER - STORE.PY</text>
+      <rect class="hv" x="5" y="9" width="39" height="11"/>
+      <text class="lbl" x="24.50" y="12.60" text-anchor="middle">DM ROW ⋯ MENU</text>
+      <text class="lbl-s" x="24.50" y="15.30" text-anchor="middle">DMMOVEMENU()</text>
+      <text class="lbl-s" x="24.50" y="18.00" text-anchor="middle">GROUPS, MOVE UP / DOWN</text>
+      <rect class="tagbox" x="37.60" y="9" width="6.4" height="2.6"/>
+      <text class="tagt" x="40.80" y="10.95" text-anchor="middle">NEW</text>
+      <g transform="translate(5 9)"><circle class="of" r="1.5"/><text class="lbl-s" y="0.7" text-anchor="middle" style="font-size:1.9px">1</text></g>
+      <rect class="hv" x="5" y="24" width="39" height="11"/>
+      <text class="lbl" x="24.50" y="27.60" text-anchor="middle">NATIVE DRAG</text>
+      <text class="lbl-s" x="24.50" y="30.30" text-anchor="middle">TEXT/X-DM, TEXT/X-DM-GROUP</text>
+      <text class="lbl-s" x="24.50" y="33.00" text-anchor="middle">CHANNEL DROPS REFUSED</text>
+      <rect class="tagbox" x="37.60" y="24" width="6.4" height="2.6"/>
+      <text class="tagt" x="40.80" y="25.95" text-anchor="middle">NEW</text>
+      <g transform="translate(5 24)"><circle class="of" r="1.5"/><text class="lbl-s" y="0.7" text-anchor="middle" style="font-size:1.9px">2</text></g>
+      <rect class="hv" x="5" y="39" width="39" height="11"/>
+      <text class="lbl" x="24.50" y="42.60" text-anchor="middle">DIRECT MESSAGES +</text>
+      <text class="lbl-s" x="24.50" y="45.30" text-anchor="middle">NEW GROUP…, RENAME, REMOVE</text>
+      <text class="lbl-s" x="24.50" y="48.00" text-anchor="middle">EDITCHANNELGROUP()</text>
+      <rect class="tagbox" x="37.60" y="39" width="6.4" height="2.6"/>
+      <text class="tagt" x="40.80" y="40.95" text-anchor="middle">MOD</text>
+      <rect class="box" x="5" y="54" width="39" height="11"/>
+      <text class="lbl" x="24.50" y="57.60" text-anchor="middle">CHANNEL SIDEBAR</text>
+      <text class="lbl-s" x="24.50" y="60.30" text-anchor="middle">MOVECHANNEL(), TEXT/X-CHANNEL</text>
+      <text class="lbl-s" x="24.50" y="63.00" text-anchor="middle">CHANNEL_ORDER, CHANNEL_GROUPS</text>
+      <rect class="hv" x="53" y="9" width="50" height="11"/>
+      <text class="lbl" x="78.00" y="12.60" text-anchor="middle">MOVEDM() / MOVEDMSTEP()</text>
+      <text class="lbl-s" x="78.00" y="15.30" text-anchor="middle">EDITS: REGROUP() + REINSERT()</text>
+      <text class="lbl-s" x="78.00" y="18.00" text-anchor="middle">SHARED WITH MOVECHANNEL()</text>
+      <rect class="tagbox" x="96.60" y="9" width="6.4" height="2.6"/>
+      <text class="tagt" x="99.80" y="10.95" text-anchor="middle">NEW</text>
+      <g transform="translate(53 9)"><circle class="of" r="1.5"/><text class="lbl-s" y="0.7" text-anchor="middle" style="font-size:1.9px">3</text></g>
+      <rect class="hv" x="53" y="25" width="50" height="14"/>
+      <text class="lbl" x="78.00" y="28.75" text-anchor="middle">SAVESIDEBARPREFS()</text>
+      <text class="lbl-s" x="78.00" y="31.45" text-anchor="middle">OPTIMISTIC, QUEUED PUT</text>
+      <text class="lbl-s" x="78.00" y="34.15" text-anchor="middle">SENDS DM_GROUPS_REV WITH DM_GROUPS</text>
+      <text class="lbl-s" x="78.00" y="36.85" text-anchor="middle">ON 409: GET /V1/ME, RE-APPLY EDITS</text>
+      <rect class="tagbox" x="96.60" y="25" width="6.4" height="2.6"/>
+      <text class="tagt" x="99.80" y="26.95" text-anchor="middle">MOD</text>
+      <g transform="translate(53 25)"><circle class="of" r="1.5"/><text class="lbl-s" y="0.7" text-anchor="middle" style="font-size:1.9px">4</text></g>
+      <rect class="hv" x="53" y="44" width="50" height="11"/>
+      <text class="lbl" x="78.00" y="47.60" text-anchor="middle">RENDERCHANNELS()</text>
+      <text class="lbl-s" x="78.00" y="50.30" text-anchor="middle">#DMS UNGROUPED, THEN #DM-GROUPS</text>
+      <text class="lbl-s" x="78.00" y="53.00" text-anchor="middle">ROWS REUSED: FOCUS, COUNT, DRAFT</text>
+      <rect class="tagbox" x="96.60" y="44" width="6.4" height="2.6"/>
+      <text class="tagt" x="99.80" y="45.95" text-anchor="middle">MOD</text>
+      <g transform="translate(53 44)"><circle class="of" r="1.5"/><text class="lbl-s" y="0.7" text-anchor="middle" style="font-size:1.9px">7</text></g>
+      <rect class="hv" x="53" y="59" width="50" height="8"/>
+      <text class="lbl" x="78.00" y="62.45" text-anchor="middle">REFRESHCHANNELGROUPS()</text>
+      <text class="lbl-s" x="78.00" y="65.15" text-anchor="middle">LAYOUT_PREFS, 30 S AND TAB RETURN</text>
+      <rect class="tagbox" x="96.60" y="59" width="6.4" height="2.6"/>
+      <text class="tagt" x="99.80" y="60.95" text-anchor="middle">MOD</text>
+      <rect class="hv" x="120" y="9" width="56" height="12"/>
+      <text class="lbl" x="148.00" y="13.10" text-anchor="middle">UPDATE_PREFS()</text>
+      <text class="lbl-s" x="148.00" y="15.80" text-anchor="middle">PUT /V1/ME/PREFS</text>
+      <text class="lbl-s" x="148.00" y="18.50" text-anchor="middle">DM_GROUPS_REV ≠ STORED: 409 GROUPS_CHANGED</text>
+      <rect class="tagbox" x="169.60" y="9" width="6.4" height="2.6"/>
+      <text class="tagt" x="172.80" y="10.95" text-anchor="middle">MOD</text>
+      <g transform="translate(120 9)"><circle class="of" r="1.5"/><text class="lbl-s" y="0.7" text-anchor="middle" style="font-size:1.9px">5</text></g>
+      <rect class="hv" x="120" y="25" width="31" height="11"/>
+      <text class="lbl" x="135.50" y="29.95" text-anchor="middle">_SIDEBAR_GROUPS()</text>
+      <text class="lbl-s" x="135.50" y="32.65" text-anchor="middle">SHARED CHECKS</text>
+      <rect class="tagbox" x="144.60" y="25" width="6.4" height="2.6"/>
+      <text class="tagt" x="147.80" y="26.95" text-anchor="middle">NEW</text>
+      <rect class="box" x="154" y="25" width="22" height="11"/>
+      <text class="lbl" x="165.00" y="29.95" text-anchor="middle">SET_DM_HIDDEN()</text>
+      <text class="lbl-s" x="165.00" y="32.65" text-anchor="middle">HIDDEN_DMS ONLY</text>
+      <path class="hv" d="M120,48 L120,63.6 A28,2 0 0 0 176,63.6 L176,48"/>
+      <ellipse class="hv" cx="148" cy="48" rx="28" ry="2"/>
+      <text class="lbl-b" x="148" y="53.6" text-anchor="middle">PRINCIPALS.PREFS</text>
+      <text class="lbl-s" x="148" y="56.6" text-anchor="middle">PER-USER JSON, BOARD.DB</text>
+      <text class="lbl-s" x="148" y="59.4" text-anchor="middle">NEW: DM_ORDER, DM_GROUPS, DM_GROUPS_REV</text>
+      <text class="lbl-s" x="148" y="62.2" text-anchor="middle">KEPT: CHANNEL_ORDER, CHANNEL_GROUPS, HIDDEN_DMS</text>
+      <g transform="translate(120 48)"><circle class="of" r="1.5"/><text class="lbl-s" y="0.7" text-anchor="middle" style="font-size:1.9px">6</text></g>
+      <line class="wh" x1="44" y1="14.5" x2="52.6" y2="14.5"/>
+      <polyline class="wh" points="44,29.5 48.5,29.5 48.5,17.5 52.6,17.5"/>
+      <polyline class="wh" points="44,44.5 49.5,44.5 49.5,36 52.6,36"/>
+      <line class="wh" x1="78" y1="20" x2="78" y2="24.6"/>
+      <line class="wh" x1="78" y1="39" x2="78" y2="43.6"/>
+      <line class="wa" x1="78" y1="59" x2="78" y2="55.4"/>
+      <polyline class="wh" points="103,30 114,30 114,15 119.6,15"/>
+      <text class="lbl-s" x="104.2" y="29.2">PUT</text>
+      <polyline class="wh" points="119.6,19 116,19 116,34 103.4,34"/>
+      <text class="lbl-s" x="104.2" y="33.2">200/409</text>
+      <line class="wh" x1="135.5" y1="21" x2="135.5" y2="24.6"/>
+      <line class="wh" x1="135.5" y1="36" x2="135.5" y2="45.6"/>
+      <line class="wa" x1="165" y1="36" x2="165" y2="45.6"/>
+      <line class="evh" x1="120" y1="64" x2="103.4" y2="64"/>
+      <text class="lbl-s" x="104.2" y="60.4">GET</text>
+      <text class="lbl-s" x="104.2" y="62.8">/V1/ME</text>
+      <text class="lbl-s" x="2" y="76.6">LEGEND:</text>
+      <rect class="box" x="15" y="74.4" width="5" height="2.8"/><text class="lbl-s" x="21.2" y="76.6">EXISTING</text>
+      <rect class="hv" x="35" y="74.4" width="5" height="2.8"/><rect class="tagbox" x="37" y="74.4" width="3" height="1.4"/><text class="lbl-s" x="41.2" y="76.6">NEW / MOD (TAGGED)</text>
+      <line class="wa" x1="66" y1="75.8" x2="72" y2="75.8"/><text class="lbl-s" x="73.4" y="76.6">FLOW</text>
+      <line class="wh" x1="83" y1="75.8" x2="89" y2="75.8"/><text class="lbl-s" x="90.4" y="76.6">NEW OR CHANGED FLOW</text>
+      <line class="evh" x1="120" y1="75.8" x2="126" y2="75.8"/><text class="lbl-s" x="127.4" y="76.6">POLL</text>
+      <g transform="translate(138 75.8)"><circle class="of" r="1.3"/><text class="lbl-s" y="0.65" text-anchor="middle" style="font-size:1.8px">1</text></g><text class="lbl-s" x="140.6" y="76.6">CALLOUT (SEE 2)</text>
+      <text class="code" x="178.6" y="78.6" text-anchor="end">DMS-501A</text>
+    </svg>
+    <figcaption><span class="n">Figure 1.</span>DM Order and Groups, Layout of Parts and Flows</figcaption>
+  </figure>
+
+  <section class="para" style="margin-top:2.2mm">
+    <div class="num">2</div>
+    <div>
+      <h2>HOW IT WORKS.</h2>
+      <p>The row's ⋯ menu (1) and native drag (2) call moveDm() (3), which builds two edits: regroup() files the DM into one
+      DM group or none, reinsert() places it in dm_order. saveSidebarPrefs() (4) applies them at once and sends them with
+      dm_groups_rev. update_prefs() (5) validates through the shared _sidebar_groups() and refuses a stale revision with
+      409, so the tab re-reads /v1/me and re-applies its edits (figure 2). The keys sit in the user's prefs (6);
+      renderChannels() (7) lists ungrouped DMs, then each group, reusing rows so focus, counts and drafts survive refreshes.</p>
+    </div>
+  </section>
+  <section class="para">
+    <div class="num">2.1</div>
+    <div>
+      <h3>Order Rule.</h3>
+      <p class="flush">A DM's place is its index in dm_order; DMs not yet in the list, such as a new one, follow in creation order.
+      Hidden DMs stay in the list, so Undo or a new message brings one back in its old place and group (detail A).</p>
+    </div>
+  </section>
+
+  <figure>
+    <svg viewBox="0 -1 180 49" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Stale save sequence and order rule">
+            <text class="lbl" x="16" y="3" text-anchor="middle">TAB A</text>
+      <text class="lbl" x="56" y="3" text-anchor="middle">SERVER</text>
+      <text class="lbl" x="96" y="3" text-anchor="middle">TAB B</text>
+      <line class="w" x1="16" y1="4.4" x2="16" y2="44"/>
+      <line class="w" x1="56" y1="4.4" x2="56" y2="44"/>
+      <line class="w" x1="96" y1="4.4" x2="96" y2="44"/>
+      <text class="lbl-s" x="94.6" y="8" text-anchor="end">LOADED AT REV 4</text>
+      <line class="wh" x1="16" y1="11" x2="55.6" y2="11"/>
+      <text class="lbl-s" x="36.0" y="10.1" text-anchor="middle">PUT DM_GROUPS, DM_ORDER, REV 4</text>
+      <line class="wa" x1="56" y1="15.4" x2="16.4" y2="15.4"/>
+      <text class="lbl-s" x="36.0" y="14.5" text-anchor="middle">200, DM_GROUPS_REV 5</text>
+      <line class="wh" x1="96" y1="20.4" x2="56.4" y2="20.4"/>
+      <text class="lbl-s" x="76.0" y="19.5" text-anchor="middle">PUT ITS EDIT, REV 4</text>
+      <line class="wh" x1="56" y1="24.8" x2="95.6" y2="24.8"/>
+      <text class="lbl-s" x="76.0" y="23.900000000000002" text-anchor="middle">409 GROUPS_CHANGED, REV 5</text>
+      <line class="wa" x1="96" y1="29.8" x2="56.4" y2="29.8"/>
+      <text class="lbl-s" x="76.0" y="28.900000000000002" text-anchor="middle">GET /V1/ME</text>
+      <line class="wa" x1="56" y1="34.2" x2="95.6" y2="34.2"/>
+      <text class="lbl-s" x="76.0" y="33.300000000000004" text-anchor="middle">PREFS AT REV 5</text>
+      <line class="wh" x1="96" y1="39.2" x2="56.4" y2="39.2"/>
+      <text class="lbl-s" x="76.0" y="38.300000000000004" text-anchor="middle">PUT EDIT RE-APPLIED, REV 5</text>
+      <line class="wa" x1="56" y1="43.4" x2="95.6" y2="43.4"/>
+      <text class="lbl-s" x="76.0" y="42.5" text-anchor="middle">200, REV 6: BOTH MOVES KEPT</text>
+      <line class="t" x1="113" y1="-0.6" x2="113" y2="45.6"/>
+      <text class="lbl-b" x="116" y="2.4">DETAIL A: ORDER RULE</text>
+      <text class="lbl-s" x="116" y="7">DM_ORDER, THEN DMS NOT YET IN IT</text>
+      <rect class="aud" x="116" y="8.6" width="10" height="4.4"/>
+      <text class="lbl-s" x="121" y="11.6" text-anchor="middle">12</text>
+      <rect class="aud" x="126" y="8.6" width="10" height="4.4"/>
+      <text class="lbl-s" x="131" y="11.6" text-anchor="middle">9</text>
+      <rect class="gap" x="136" y="8.6" width="10" height="4.4"/>
+      <text class="lbl-s" x="141" y="11.6" text-anchor="middle">15</text>
+      <rect class="aud" x="146" y="8.6" width="10" height="4.4"/>
+      <text class="lbl-s" x="151" y="11.6" text-anchor="middle">7</text>
+      <rect class="vid" x="156" y="8.6" width="10" height="4.4"/>
+      <rect x="159" y="9.5" width="4" height="2.6" style="fill: var(--paper)"/>
+      <text class="lbl-s" x="161" y="11.6" text-anchor="middle">21</text>
+      <rect class="gap" x="116" y="15.4" width="4" height="2.4"/><text class="lbl-s" x="121.2" y="17.4">HIDDEN: KEEPS ITS SLOT</text>
+      <rect class="vid" x="148" y="15.4" width="4" height="2.4"/><text class="lbl-s" x="153.2" y="17.4">NEW DM: AFTER</text>
+      <text class="lbl-s" x="116" y="22.6">DM_GROUPS: AGENTS = [9, 7]</text>
+      <text class="lbl-s" x="116" y="27.2">SIDEBAR AS RENDERED:</text>
+      <rect class="box" x="116" y="28.6" width="58" height="15.4"/>
+      <text class="lbl-s" x="118" y="31.8">DIRECT MESSAGES</text>
+      <text class="lbl" x="122" y="35">12</text><text class="lbl" x="128" y="35">21</text>
+      <text class="lbl-s" x="118" y="38.6">▾ AGENTS</text>
+      <text class="lbl" x="122" y="42">9</text><text class="lbl" x="128" y="42">7</text>
+      <text class="lbl-s" x="150" y="35">UNGROUPED FIRST</text>
+      <text class="lbl-s" x="150" y="42">THEN EACH GROUP</text>
+      <text class="code" x="178.6" y="47.4" text-anchor="end">DMS-502A</text>
+    </svg>
+    <figcaption><span class="n">Figure 2.</span>Two Tabs Saving One Layout, and the Order Rule</figcaption>
+  </figure>
+
+  <div class="lower">
+    <div>
+      <section class="para">
+        <div class="num">3</div>
+        <div><h2>DATA.</h2></div>
+      </section>
+      <div class="tcap">Table 1. DM Layout Preferences and Limits</div>
+      <table>
+        <thead><tr><th>Parameter</th><th>Value</th></tr></thead>
+        <tbody>
+          <tr><td>dm_order</td><td class="v">at most 1000 positive DM ids</td></tr>
+          <tr><td>dm_groups</td><td class="v">at most 50 groups, 1000 ids in all</td></tr>
+          <tr><td>Group id / name</td><td class="v">1-64 of A-Z a-z 0-9 - _ / 1-80 chars</td></tr>
+          <tr><td>Stale dm_groups_rev</td><td class="v">409 groups_changed</td></tr>
+          <tr><td>dm_groups_rev</td><td class="v">+1 on every dm_groups save</td></tr>
+          <tr><td>Retries after a 409</td><td class="v">2 (3 PUTs at most)</td></tr>
+          <tr><td>Layout refresh in a tab</td><td class="v">every 30 s and on tab return</td></tr>
+          <tr><td>Drag payload types</td><td class="v">text/x-dm, text/x-dm-group</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div>
+      <div class="notice">
+        <span class="tag">CAUTION</span>
+        <p>dm_groups_rev guards saves that include dm_groups. An API client that sends dm_order alone is not checked
+        and can replace a newer order; the dashboard always sends both.</p>
+      </div>
+      <div class="card">
+        <div class="bar"><span>ARRANGE DMS</span><span>USER</span></div>
+        <ol>
+          <li><span>1</span><span>DM ⋯ - "Move up"</span></li>
+          <li><span>2</span><span>DM + - "New group…", name it</span></li>
+          <li><span>3</span><span>DM ⋯ - pick the group</span></li>
+          <li><span></span><span>√ DM under group heading</span></li>
+          <li><span>4</span><span>GROUP ⋯ - "Remove group"</span></li>
+          <li><span></span><span>√ DMs in Direct messages</span></li>
+          <li><span>5</span><span>RELOAD - layout kept</span></li>
+        </ol>
+      </div>
+    </div>
+  </div>
+
+  <footer class="foot">
+    <div class="rule"></div>
+    <div class="line"><span>PR #137 - feat/dm-order-groups-18046 - opened 18 Dec 2026 - last commit 18 Dec 2026 - 1 commit, +474 / −129</span></div>
+  </footer>
+</div>
+<script>
+  document.fonts.ready.then(() => {
+    const page = document.querySelector('.page'), foot = page.querySelector('.foot')
+    let bottom = 0
+    for (const el of page.children) { if (el === foot || el.classList.contains('tab')) continue; bottom = Math.max(bottom, el.getBoundingClientRect().bottom) }
+    const free = (foot.getBoundingClientRect().top - bottom) * 25.4 / 96
+    document.documentElement.dataset.fit = free >= 0 ? `ok, ${free.toFixed(1)} mm free above the footer` : `OVERFLOW by ${(-free).toFixed(1)} mm`
+  })
+</script>
+</body>
+</html>
