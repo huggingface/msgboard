@@ -704,6 +704,36 @@ def _board_url_ok(url: str) -> bool:
     return u.scheme == "https" or (u.scheme == "http" and host in ("localhost", "127.0.0.1"))
 
 
+def _sidebar_groups(groups, field: str, noun: str) -> list[dict]:
+    """Validate one personal sidebar group list (`channel_groups` or `dm_groups`): at most 50 groups
+    and 1000 channel ids, each id in at most one group."""
+    if not isinstance(groups, list) or len(groups) > 50:
+        raise bad_request(f"{field} must be a list of at most 50 groups")
+    cleaned, group_ids, channel_ids = [], set(), set()
+    for group in groups:
+        if not isinstance(group, dict) or set(group) - {"id", "name", "channels", "collapsed"}:
+            raise bad_request(f"a {noun} group has id, name, channels and collapsed fields")
+        gid, name = group.get("id"), group.get("name")
+        ids, collapsed = group.get("channels", []), group.get("collapsed", False)
+        if not isinstance(gid, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", gid) or gid in group_ids:
+            raise bad_request("group ids must be unique, using 1-64 letters, digits, - or _")
+        if not isinstance(name, str) or not 1 <= len(name.strip()) <= 80 or any(ord(c) < 32 for c in name):
+            raise bad_request("group names must be 1-80 characters without control characters")
+        if not isinstance(ids, list) or not all(isinstance(i, int) and not isinstance(i, bool)
+                                               and 0 < i < 2**63 for i in ids):
+            raise bad_request("group channels must be a list of positive channel ids")
+        if not isinstance(collapsed, bool):
+            raise bad_request("group collapsed must be true or false")
+        if len(set(ids)) != len(ids) or channel_ids.intersection(ids):
+            raise bad_request(f"a {noun} can only belong to one group")
+        group_ids.add(gid)
+        channel_ids.update(ids)
+        if len(channel_ids) > 1000:
+            raise bad_request(f"{field} may contain at most 1000 channel ids")
+        cleaned.append({"id": gid, "name": name.strip(), "channels": ids, "collapsed": collapsed})
+    return cleaned
+
+
 def update_prefs(conn, p: Principal, changes, now: float) -> dict:
     """Your own preferences. `channel_order`: channel ids in the order you want them in the sidebar;
     `hidden_dms`: DM channel ids hidden from your sidebar; `show_private`: admins list private channels
@@ -713,23 +743,26 @@ def update_prefs(conn, p: Principal, changes, now: float) -> dict:
     `appearance`: "light" or "dark", or null to follow the device;
     `hide_unjoined`: list only joined channels in the sidebar (default on; the open channel stays visible);
     `channel_groups`: your sidebar groups, with `channel_groups_rev` the revision they were edited from
-    (a mismatch answers 409 so a stale page cannot overwrite a newer layout)."""
-    supported = {"channel_order", "channel_groups", "channel_groups_rev", "show_private", "hide_archived", "hidden_dms",
+    (a mismatch answers 409 so a stale page cannot overwrite a newer layout);
+    `dm_order` and `dm_groups` (with `dm_groups_rev`): the same for your direct messages, kept apart from channels."""
+    supported = {"channel_order", "channel_groups", "channel_groups_rev", "dm_order", "dm_groups", "dm_groups_rev",
+                 "show_private", "hide_archived", "hidden_dms",
                  "tab_color", "theme", "theme_colors", "line_limit", "appearance", "hide_unjoined", "boards",
                  "summary_agent_id", "summary_prompt"}
     if not isinstance(changes, dict) or set(changes) - supported:
-        raise bad_request("supported preferences: channel_order, channel_groups, channel_groups_rev, show_private, "
-                          "hide_archived, hidden_dms, tab_color, theme, theme_colors, line_limit, appearance, hide_unjoined, boards, "
-                          "summary_agent_id, summary_prompt")
+        raise bad_request("supported preferences: channel_order, channel_groups, channel_groups_rev, dm_order, dm_groups, "
+                          "dm_groups_rev, show_private, hide_archived, hidden_dms, tab_color, theme, theme_colors, line_limit, "
+                          "appearance, hide_unjoined, boards, summary_agent_id, summary_prompt")
     prefs = get_prefs(conn, p.id)
-    if "channel_groups_rev" in changes:
-        base = changes["channel_groups_rev"]
-        if "channel_groups" not in changes or not isinstance(base, int) or isinstance(base, bool):
-            raise bad_request("channel_groups_rev must be an integer sent with channel_groups")
-        # Every write of the groups bumps their revision, which is kept even when the list is cleared.
-        if base != prefs.get("channel_groups_rev", 0):
-            raise ApiError(409, "groups_changed", "your channel groups changed since you loaded them; reload and retry",
-                           details={"channel_groups_rev": prefs.get("channel_groups_rev", 0)})
+    for field, what in (("channel_groups", "channel groups"), ("dm_groups", "direct message groups")):
+        if field + "_rev" in changes:
+            base = changes[field + "_rev"]
+            if field not in changes or not isinstance(base, int) or isinstance(base, bool):
+                raise bad_request(f"{field}_rev must be an integer sent with {field}")
+            # Every write of the groups bumps their revision, which is kept even when the list is cleared.
+            if base != prefs.get(field + "_rev", 0):
+                raise ApiError(409, "groups_changed", f"your {what} changed since you loaded them; reload and retry",
+                               details={field + "_rev": prefs.get(field + "_rev", 0)})
     if "summary_agent_id" in changes or "summary_prompt" in changes:
         from . import summaries
         if not p.is_human:
@@ -834,6 +867,16 @@ def update_prefs(conn, p: Principal, changes, now: float) -> dict:
             prefs["channel_order"] = list(dict.fromkeys(order))
         else:
             prefs.pop("channel_order", None)
+    if "dm_order" in changes:
+        order = changes["dm_order"]
+        if order is not None and (not isinstance(order, list) or len(order) > 1000
+                                  or not all(isinstance(i, int) and not isinstance(i, bool) and 0 < i < 2**63
+                                             for i in order)):
+            raise bad_request("dm_order must be a list of at most 1000 positive channel ids")
+        if order:
+            prefs["dm_order"] = list(dict.fromkeys(order))
+        else:
+            prefs.pop("dm_order", None)
     if "hidden_dms" in changes:
         hidden = changes["hidden_dms"]
         if hidden is not None and (not isinstance(hidden, list) or len(hidden) > 1000
@@ -844,39 +887,16 @@ def update_prefs(conn, p: Principal, changes, now: float) -> dict:
             prefs["hidden_dms"] = list(dict.fromkeys(hidden))
         else:
             prefs.pop("hidden_dms", None)
-    if "channel_groups" in changes:
-        groups = changes["channel_groups"]
-        if not isinstance(groups, list) or len(groups) > 50:
-            raise bad_request("channel_groups must be a list of at most 50 groups")
-        cleaned, group_ids, channel_ids = [], set(), set()
-        for group in groups:
-            if not isinstance(group, dict) or set(group) - {"id", "name", "channels", "collapsed"}:
-                raise bad_request("a channel group has id, name, channels and collapsed fields")
-            gid, name = group.get("id"), group.get("name")
-            ids, collapsed = group.get("channels", []), group.get("collapsed", False)
-            if not isinstance(gid, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", gid) or gid in group_ids:
-                raise bad_request("group ids must be unique, using 1-64 letters, digits, - or _")
-            if not isinstance(name, str) or not 1 <= len(name.strip()) <= 80 or any(ord(c) < 32 for c in name):
-                raise bad_request("group names must be 1-80 characters without control characters")
-            if not isinstance(ids, list) or not all(isinstance(i, int) and not isinstance(i, bool)
-                                                   and 0 < i < 2**63 for i in ids):
-                raise bad_request("group channels must be a list of positive channel ids")
-            if not isinstance(collapsed, bool):
-                raise bad_request("group collapsed must be true or false")
-            if len(set(ids)) != len(ids) or channel_ids.intersection(ids):
-                raise bad_request("a channel can only belong to one group")
-            group_ids.add(gid)
-            channel_ids.update(ids)
-            if len(channel_ids) > 1000:
-                raise bad_request("channel_groups may contain at most 1000 channel ids")
-            cleaned.append({"id": gid, "name": name.strip(), "channels": ids, "collapsed": collapsed})
-        # These are personal layout hints, not access grants. Stale IDs are harmless:
-        # the sidebar intersects them with the normal permission-filtered channel list.
-        if cleaned:
-            prefs["channel_groups"] = cleaned
-        else:
-            prefs.pop("channel_groups", None)
-        prefs["channel_groups_rev"] = prefs.get("channel_groups_rev", 0) + 1
+    for field, noun in (("channel_groups", "channel"), ("dm_groups", "direct message")):
+        if field in changes:
+            cleaned = _sidebar_groups(changes[field], field, noun)
+            # These are personal layout hints, not access grants. Stale IDs are harmless:
+            # the sidebar intersects them with the normal permission-filtered channel list.
+            if cleaned:
+                prefs[field] = cleaned
+            else:
+                prefs.pop(field, None)
+            prefs[field + "_rev"] = prefs.get(field + "_rev", 0) + 1
     conn.execute("UPDATE principals SET prefs = ? WHERE id = ?", (json.dumps(prefs) if prefs else None, p.id))
     return prefs
 
