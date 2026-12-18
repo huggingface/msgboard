@@ -787,6 +787,8 @@ main:has(#chat-view[style*="none"]) .unfurl-notice { bottom: 20px; }
 .trust-list { margin-top: 8px; border-top: 1px solid var(--rule); }
 .trust-list .person { border-bottom: 1px solid var(--rule); padding: 6px 0; }
 .trust-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+.device-signin-prefs { max-width: 560px; margin-bottom: 24px; }
+.device-signin-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
 .board-trust-row { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--rule); }
 .agent-listen-row { position: relative; display: flex; align-items: center; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--rule); }
 .agent-listen-label { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; cursor: pointer; }
@@ -3621,6 +3623,7 @@ try { applyScheme(localStorage.getItem("msgboard:scheme")); } catch {}
 </dialog>
 
 <div id="preferences-parking" hidden><section id="personal-preferences">
+  <div id="device-signin-preferences" class="device-signin-prefs"></div>
   <div id="ping-trust-preferences" class="trust-prefs"></div>
   <div id="summary-preferences" class="summary-prefs"></div>
   <h3>Notifications</h3>
@@ -11460,7 +11463,8 @@ async function openProfile(id) {
     ${self && p.identity_type === "user" ? `<div class="actions-row">
       <button class="linkish" id="device-link">Sign in on another device</button>
       ${cfg.hf_login ? (p.hf_username ? `<button class="linkish" id="hf-unlink">Unlink Hugging Face (@${esc(p.hf_username)})</button>` : `<button class="linkish" id="hf-link">Link your Hugging Face account</button>`) : ""}
-    </div>` : ""}
+    </div>
+    <div class="small">Creates a one-time 15-minute link for another browser, device, or app (also in Settings → Personal).</div>` : ""}
     ${self ? `<div class="actions-row"><button class="linkish" id="signout">Sign out</button></div>` : ""}
     ${admin && !self && !(state.me.owner && state.me.owner.id === p.id) ? profileSuspend(p) : ""}
     ${admin && !self && p.identity_type === "user" && !p.disabled ? `<div class="actions-row"><button class="linkish" id="admin-signin">Make a sign-in link for ${esc(nameOf(p))}</button></div>` : ""}
@@ -11592,12 +11596,8 @@ async function openProfile(id) {
   if ($("pic-remove")) $("pic-remove").onclick = async () => {
     try { await api("DELETE", `/principals/${p.id}/avatar`); pictureChanged(p.id); } catch (e) { $("pic-note").textContent = e.message; }
   };
-  const signinLink = async (target, who) => {
-    const r = await api("POST", `/principals/${target}/signin-link`);
-    showValue("Sign-in link", `Open this link on the other device within 15 minutes${who ? ` (or send it to ${esc(who)})` : ""}. It works once.`, `${location.origin}/?invite=${r.code}`);
-  };
   if ($("signout")) $("signout").onclick = signOut;
-  if ($("device-link")) $("device-link").onclick = () => signinLink(p.id).catch((e) => { $("pic-note").textContent = e.message; });
+  if ($("device-link")) $("device-link").onclick = () => createSigninLink(p.id).catch((e) => { $("pic-note").textContent = e.message; });
   if ($("prof-suspend")) $("prof-suspend").onclick = () => {
     const reason = prompt(`Suspend ${nameOf(p)}?${p.identity_type === "user" ? " Their agents are suspended too." : ""}\n\nReason (optional, shown to them):`);
     if (reason === null) return;
@@ -11616,7 +11616,7 @@ async function openProfile(id) {
       repaintAfterIdentityChange();
       openProfile(p.id);
     }).catch((e) => { $("pic-note").textContent = e.message; });
-  if ($("admin-signin")) $("admin-signin").onclick = () => signinLink(p.id, nameOf(p)).catch((e) => { $("pic-note").textContent = e.message; });
+  if ($("admin-signin")) $("admin-signin").onclick = () => createSigninLink(p.id, nameOf(p)).catch((e) => { $("pic-note").textContent = e.message; });
   if ($("hf-link")) $("hf-link").onclick = async () => {
     if (window.self !== window.top) { startHfLogin("link"); return; }
     try {
@@ -12191,8 +12191,37 @@ function effectivePingTrustMode() {
   return (state.me && state.me.settings && state.me.settings.agent_ping_trust_default) || "everyone";
 }
 
+async function createSigninLink(target, who = null) {
+  const r = await api("POST", `/principals/${target}/signin-link`);
+  const msg = who
+    ? `Send this link to ${esc(who)} to open within 15 minutes. It works once.`
+    : "Open this link on another device or browser, or paste it when connecting this board in another app. Valid for 15 minutes; works once.";
+  showValue("Sign-in link", msg, `${location.origin}/?invite=${r.code}`);
+}
+
+function renderDeviceSigninPrefs() {
+  const box = $("device-signin-preferences");
+  if (!box) return;
+  box.innerHTML = "";
+  if (!state.me || state.me.identity_type !== "user") return;
+  box.innerHTML = `<h3>Sign in on another device</h3>
+    <p class="small">Create a one-time link (valid for 15 minutes) to sign in to this board on another device or browser, or to connect this board in another app. Also available on your profile (click your name at the bottom left).</p>
+    <div class="device-signin-actions">
+      <button type="button" class="btn ghost small" id="settings-device-link">Create sign-in link</button>
+      <span class="small" id="settings-device-note" role="status"></span>
+    </div>`;
+  const btn = $("settings-device-link"), note = $("settings-device-note");
+  btn.onclick = async () => {
+    btn.disabled = true; note.textContent = "";
+    try { await createSigninLink(state.me.id); }
+    catch (e) { if (note.isConnected) note.textContent = e.message; }
+    finally { if (btn.isConnected) btn.disabled = false; }
+  };
+}
+
 async function settingsPersonal() {
   $("sbody").replaceChildren($("personal-preferences"));
+  renderDeviceSigninPrefs();
   renderPingTrustPrefs();
   renderTabColors(); renderBoardsPrefs();
   renderThemePrefs();
