@@ -3480,6 +3480,90 @@ def set_thread_pin(conn, p: Principal, channel_id: int, thread_id: int, on: bool
     return thread_subscription(conn, p, channel_id, thread_id)
 
 
+def _pin_owner(conn, p: Principal, ref: Any):
+    """The person `ref` (id or username) who allowed agent `p` to pin threads for them; one 403 for everything else."""
+    denied = forbidden("you are not allowed to pin threads for this person")
+    if p.is_human:
+        raise forbidden("people pin their own threads; only agents pin for someone else")
+    if type(ref) is int or (isinstance(ref, str) and ref.isdigit()):
+        row = conn.execute("SELECT * FROM principals WHERE id = ?", (int(ref),)).fetchone() if 0 < int(ref) < 2**63 else None
+    elif isinstance(ref, str) and ref.strip():
+        rows = conn.execute("SELECT * FROM principals WHERE external_id = ? AND identity_type = 'user'",
+                            (ref.strip().lstrip("@"),)).fetchall()
+        row = rows[0] if len(rows) == 1 else None
+    else:
+        raise bad_request("for must be a person's id or username")
+    # Check the grant before anything about the person or the thread, so a refused agent learns nothing.
+    if row is None or row["disabled"] or row["identity_type"] != "user" or not conn.execute(
+            "SELECT 1 FROM thread_pin_delegates WHERE owner_id = ? AND agent_id = ?", (row["id"], p.id)).fetchone():
+        raise denied
+    return _principal_obj(row)
+
+
+def set_thread_pin_for(conn, p: Principal, ref: Any, channel_id: int, thread_id: int, on: bool, now: float) -> dict:
+    """An allowed agent pins or unpins a thread in a person's Threads page. Answers only about that pin."""
+    if any(type(i) is not int or not 0 < i < 2**63 for i in (channel_id, thread_id)):
+        raise bad_request("channel and thread ids must be positive message-board ids")
+    owner = _pin_owner(conn, p, ref)
+    thread_subscription(conn, p, channel_id, thread_id)      # the agent can read the root
+    try:
+        thread_subscription(conn, owner, channel_id, thread_id)  # and so can the person
+    except ApiError as e:
+        raise not_found("no such thread in this channel") from e
+    if on:
+        cur = conn.execute("INSERT OR IGNORE INTO personal_thread_pins (principal_id, thread_id, pinned_at, pinned_by) "
+                           "VALUES (?, ?, ?, ?)", (owner.id, thread_id, now, p.id))
+    else:
+        cur = conn.execute("DELETE FROM personal_thread_pins WHERE principal_id = ? AND thread_id = ?", (owner.id, thread_id))
+    if cur.rowcount:
+        audit(conn, p.id, "thread_pin.pin_for" if on else "thread_pin.unpin_for", f"principal:{owner.id}",
+              {"channel_id": channel_id, "thread_id": thread_id}, now)
+    row = conn.execute("SELECT pinned_by FROM personal_thread_pins WHERE principal_id = ? AND thread_id = ?",
+                       (owner.id, thread_id)).fetchone()
+    return {"channel_id": channel_id, "thread_id": thread_id, "for_id": owner.id, "pinned": row is not None,
+            "pinned_by": row["pinned_by"] if row else None}
+
+
+def get_pin_delegates(conn, p: Principal) -> dict:
+    """The agents the caller allows to pin and unpin threads in their Threads page."""
+    if not p.is_human:
+        raise forbidden("pin delegates belong to people")
+    vis = _visible_id_set(conn, p)
+    agents = []
+    for r in conn.execute("""SELECT d.agent_id FROM thread_pin_delegates d JOIN principals a ON a.id = d.agent_id
+                             WHERE d.owner_id = ? ORDER BY lower(coalesce(a.display_name, a.external_id)), a.id""", (p.id,)):
+        brief = _brief(conn, r["agent_id"], vis)
+        if brief is not None:
+            agents.append(brief)
+    return {"agents": agents}
+
+
+def set_pin_delegate(conn, p: Principal, agent_id: int, allowed: bool, now: float) -> dict:
+    """Idempotently allow (True) or stop allowing (False) one agent to pin threads for you."""
+    if not p.is_human:
+        raise forbidden("pin delegates belong to people")
+    if type(agent_id) is not int or not 0 < agent_id < 2**63:
+        raise bad_request("agent id must be a positive integer")
+    if allowed:
+        row = _principal_row(conn, agent_id)
+        _check_visible(conn, p, agent_id)
+        if row["identity_type"] != "agent":
+            raise bad_request("only agents can pin threads for you")
+        if row["joined_via"] in ("import", "bootstrap retired"):
+            raise bad_request("cannot allow an imported or retired agent")
+        if row["disabled"]:
+            raise conflict("identity_disabled", "this identity is disabled")
+        cur = conn.execute("INSERT OR IGNORE INTO thread_pin_delegates (owner_id, agent_id, created_at) VALUES (?, ?, ?)",
+                           (p.id, agent_id, now))
+    else:
+        # Removing works even for an agent you can no longer see, and never reveals whether it exists.
+        cur = conn.execute("DELETE FROM thread_pin_delegates WHERE owner_id = ? AND agent_id = ?", (p.id, agent_id))
+    if cur.rowcount:
+        audit(conn, p.id, "thread_pin.delegate" if allowed else "thread_pin.undelegate", f"principal:{p.id}",
+              {"agent_id": agent_id}, now)
+    return {"agent_id": agent_id, "allowed": allowed} | get_pin_delegates(conn, p)
+
+
 def pinned_threads(conn, p: Principal, limit: int, before: int | None = None, summary: bool = False) -> dict:
     # Roots, access, badges and channel labels must describe one read snapshot, including during deletion.
     conn.execute("BEGIN")
@@ -3538,8 +3622,12 @@ def _pinned_threads(conn, p: Principal, limit: int, before: int | None, summary:
         channels = {r["id"]: dict(r) for r in conn.execute(
             f"SELECT id, name, kind FROM channels WHERE id IN ({','.join('?' * len(messages))})",
             [m["channel_id"] for m in messages])}
+        pinned_by = dict(conn.execute(f"""SELECT thread_id, pinned_by FROM personal_thread_pins
+            WHERE principal_id = ? AND thread_id IN ({marks}) AND pinned_by IS NOT NULL""", (p.id, *ids)))
+        vis = _visible_id_set(conn, p) if pinned_by else None
         for m in messages:
             m["channel"] = channels[m["channel_id"]]
+            m["pinned_by"] = _brief(conn, pinned_by[m["id"]], vis) if m["id"] in pinned_by else None
             m["pinned_unread"] = unread.get(m["id"], 0)
             m["pinned_reply_cursor"] = reply_cursors.get(m["id"], m["seq"])
     return {"messages": messages, "next_cursor": messages[-1]["id"] if messages else None,
