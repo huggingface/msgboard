@@ -7,7 +7,7 @@ import pytest
 
 from msgboard import db
 from msgboard.auth import new_token
-from msgboard.cli import cmd_init, cmd_rotate_operator
+from msgboard.cli import cmd_init, cmd_rotate_operator, main as cli_main
 from msgboard.client import BoardError, Client
 from msgboard.local import ThreadedServer
 from msgboard.space.accounts import import_shared_invite
@@ -129,3 +129,11 @@ def test_legacy_board_adopts_first_admin_and_space_restarts_cannot_restore_boots
                 with pytest.raises(BoardError) as error:
                     old.me()
                 assert error.value.status == 401
+
+    assert cli_main(["rotate-operator-token", "--data-dir", str(tmp_path), "--allow-admin"]) == 0
+    fallback_token = (tmp_path / "operator.token").read_text().strip()
+    with ThreadedServer(tmp_path) as server:
+        with Client(server.url, fallback_token) as admin_via_fallback, Client(server.url, first_token) as admin_orig:
+            assert admin_via_fallback.me()["id"] == first_id
+            assert admin_via_fallback.me()["external_id"] == "first"
+            assert admin_orig.me()["id"] == first_id

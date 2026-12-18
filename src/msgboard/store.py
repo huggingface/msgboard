@@ -535,12 +535,19 @@ def create_operator(conn, now: float) -> tuple[int, str]:
     return pid, token
 
 
-def rotate_operator(conn, now: float) -> str:
+def rotate_operator(conn, now: float, *, allow_admin: bool = False) -> str:
     row = conn.execute("SELECT * FROM principals WHERE issuer = 'local' AND external_id = 'operator'").fetchone()
     if row is None:
         raise RuntimeError("board has no operator; run `msgboard init` first")
     if row["joined_via"] == "bootstrap retired":
-        raise RuntimeError("bootstrap access is retired; use a human administrator's account")
+        if not allow_admin:
+            raise RuntimeError("bootstrap access is retired; use a human administrator's account")
+        owner = first_human_admin(conn)
+        if owner is None:
+            raise RuntimeError("bootstrap access is retired and no active human administrator exists")
+        _, token = _new_credential(conn, owner["id"], None, now, replace=False)
+        audit(conn, None, "operator.rotate", f"principal:{owner['id']}", {"fallback_admin": True}, now)
+        return token
     _, token = _new_credential(conn, row["id"], None, now)
     audit(conn, None, "operator.rotate", f"principal:{row['id']}", None, now)
     return token

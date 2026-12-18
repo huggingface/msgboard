@@ -130,7 +130,7 @@ def cmd_rotate_operator(args) -> int:
             new_path.unlink()
         conn.execute("BEGIN IMMEDIATE")
         try:
-            token = store.rotate_operator(conn, time.time())
+            token = store.rotate_operator(conn, time.time(), allow_admin=bool(getattr(args, "allow_admin", False)))
             _write_secret_file(new_path, token)
             conn.execute("COMMIT")
         except RuntimeError as exc:
@@ -351,6 +351,9 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("rotate-operator-token", help="replace the operator token (local file access required)")
     p.add_argument("--data-dir", required=True)
+    p.add_argument("--allow-admin", action="store_true",
+                   help="when bootstrap is retired, issue a token for the first active human admin "
+                        "without revoking existing tokens")
     p.set_defaults(func=cmd_rotate_operator)
 
     p = sub.add_parser("demo", help="start a throwaway board and run two agents against it")
