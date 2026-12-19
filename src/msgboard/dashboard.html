@@ -10304,7 +10304,10 @@ async function refreshPinnedThreads(force = false) {
       before = res.next_cursor;
     }
     // An unchanged poll must not rebuild actions, keyboard focus, or a live editor.
-    const changed = !pinnedState.loaded || JSON.stringify(pinnedState.items) !== JSON.stringify(rows);
+    // Live updates can mutate the listed roots in place (unread counts, last reply), so the JSON comparison
+    // alone can miss a change of order: also compare which threads have unread replies with the last render.
+    const unreadKey = rows.map((m) => m.id + ":" + ((m.pinned_unread || 0) > 0 ? 1 : 0) + ":" + (m.replies?.last_at || "")).join(",");
+    const changed = !pinnedState.loaded || JSON.stringify(pinnedState.items) !== JSON.stringify(rows) || unreadKey !== pinnedState.renderedKey;
     pinnedState.items = rows.map((m) => {
       const known = state.byId.get(m.id);
       if (known && state.view === "threads") { Object.assign(known, m); return known; }
@@ -10361,6 +10364,7 @@ function renderPinnedThreads() {
   const sticky = new Set(pinnedState.items.filter((m) => (m.pinned_unread || 0) > 0).map((m) => m.id));
   if (openId && pinnedState.unreadShown?.has(openId)) sticky.add(openId);
   pinnedState.unreadShown = sticky;
+  pinnedState.renderedKey = pinnedState.items.map((m) => m.id + ":" + ((m.pinned_unread || 0) > 0 ? 1 : 0) + ":" + (m.replies?.last_at || "")).join(",");
   const rows = pinnedState.items.slice().sort((a, b) => {
     const byChannel = mode === "channel" ? (channelTitle(messageChannel(a) || a.channel).localeCompare(channelTitle(messageChannel(b) || b.channel), undefined, { sensitivity: "base" }) || a.channel_id - b.channel_id) : 0;
     const byUnread = mode === "unread" ? sticky.has(b.id) - sticky.has(a.id) : 0;
