@@ -166,7 +166,7 @@ def request_spin_off(conn, p, child_id, now):
     if not link:
         return None
     parent, origin = store._readable_message(conn, p, link["parent_id"])
-    if origin["kind"] != "public" and origin["id"] != link["channel_id"]:
+    if not store.can_copy_spin_off(conn, origin, link["channel_id"]):
         return None
     job, dm_id = request(conn, p, origin["id"], parent["thread_id"] or parent["id"],
                          {"through_id": parent["id"]}, f"#spin-off:{child_id}", now, spin_off=child_id)
@@ -261,8 +261,11 @@ def request(conn, p, cid, tid, payload, request_key, now, *, spin_off=None):
     else:
         n = conn.execute("SELECT COUNT(*) FROM summary_requests WHERE requester_id = ? AND status = 'pending'", (p.id,)).fetchone()[0]
         if n >= 3 and through is None:
-            # Give a normal summary priority over a leftover draft at the pending limit.
-            n -= _cancel_briefs(conn, p.id)
+            # Free one slot for a visible summary, preferring the oldest hidden draft.
+            n -= conn.execute("""UPDATE summary_requests SET status = 'cancelled' WHERE id = (
+                                    SELECT id FROM summary_requests WHERE requester_id = ? AND status = 'pending'
+                                    AND (scope_key LIKE 'brief:%' OR scope_key LIKE 'spin-off:%')
+                                    ORDER BY id LIMIT 1)""", (p.id,)).rowcount
         if n >= 3:
             raise ApiError(429, "summary_busy", "wait for or cancel an existing summary request")
         jid = conn.execute("""INSERT INTO summary_requests
@@ -328,14 +331,16 @@ def _finish_spin_off(conn, p, job, body, now):
     if not link:
         return None
     cid = link["channel_id"]
-    store.channel_for(conn, p, cid, "messages:write")
-    if cid != job["channel_id"] and store.channel_for(conn, p, job["channel_id"])["kind"] != "public":
+    origin = store.channel_for(conn, p, job["channel_id"])
+    if not store.can_copy_spin_off(conn, origin, cid):
         return None
     title, _, brief = body.strip().partition("\n")
     if not link["title_locked"]:
         conn.execute("UPDATE spin_offs SET title = ? WHERE child_id = ?", (store._thread_title(title), child_id))
         store._bump_edit_rev(conn, cid, [child_id])
-    if link["post_brief"] and brief.strip():
+    # The agent can suggest a title even if it cannot join or reply in the destination.
+    channel = conn.execute("SELECT * FROM channels WHERE id = ?", (cid,)).fetchone()
+    if link["post_brief"] and brief.strip() and store.can_post(conn, p, channel):
         data, digest = store.normalize_payload(cid, {"reply_to": child_id, "body": brief.strip()})
         store.post_message(conn, p, cid, f"#spin-brief:{job['id']}", data, digest, now)
     return cid

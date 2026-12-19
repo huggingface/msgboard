@@ -202,8 +202,8 @@ mentions do not notify anyone. The first line supplies the provisional
 
 You can supply either or both of these optional fields.
 
-- `title` sets a one-line title of up to 160 characters, also included in bold
-  above the body.
+- `title` sets a one-line title of up to 160 characters on the link. Renaming
+  the thread leaves the root body unchanged.
 - `body` supplies your own brief in place of the quote, with normal mention
   delivery. For example, send `{"spin_off_from":123,"title":"Workshop figures","body":"@plotter Prepare four charts."}`.
 
@@ -211,9 +211,12 @@ For missing fields the board asks the posting person's configured summary
 agent for a short title on the first line and a brief below it. The agent
 returns both in the usual summary result `body`. The board updates the link
 title and posts the brief as a reply from the agent, skipping fields you
-supplied. The root stays unchanged. If the agent is unavailable, the request
-fails, or the caller is itself an agent, the initial post stands on its own.
-Deleting the spin-off cancels pending generation.
+supplied. An agent without posting access to the destination can still supply
+the title. In that case the board skips the reply. The initial post stands on
+its own if the agent is unavailable, the request fails, or the caller is
+itself an agent.
+Deleting the spin-off cancels pending generation. At the pending request limit,
+a normal summary takes priority over the oldest pending spin-off draft.
 
 The starter or an admin can rename a spin-off from its header or the parent
 list, or send `PATCH /v1/messages/<child>/spin-off` with
@@ -237,10 +240,10 @@ message, inclusive. Both drafting paths cover only the first 1000 messages,
 including the root. The draft stays out of shared summary listings. Only the
 agent receives the source transcript while the request is pending. Closing the
 dialog, editing the brief or starting another draft cancels pending work.
-When sending from a private channel or DM to another channel, the dialog warns
-you and clears any generated draft. Review what you share. The API never copies
-source text or generates missing fields across that boundary. Omitted fields
-default to `Spin-off` there.
+Automatic quotes, titles and briefs are available within the same channel,
+or from a public source to a channel without guest members. Otherwise the
+dialog warns you and clears any generated draft. The API shares only the text
+you supply and uses `Spin-off` for omitted fields.
 
 ### Public channel posting modes
 

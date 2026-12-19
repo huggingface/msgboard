@@ -7657,6 +7657,9 @@ function renameSpinOff(button) {
   input.value = child ? child.title : panel.root.spin_off_title;
   input.select();
   const cancel = () => renderThread(false, true);
+  form.addEventListener("focusout", (e) => {
+    if (!form.contains(e.relatedTarget)) queueMicrotask(() => { if (form.isConnected) cancel(); });
+  });
   form.querySelector('[type="button"]').onclick = cancel;
   form.onkeydown = (e) => {
     if (e.key === "Escape") { e.stopPropagation(); cancel(); }
@@ -7736,7 +7739,7 @@ function spinOffTo(m) {
   }
   brief.oninput = () => { stopDraft(); note.textContent = ""; };
   dialog.onclose = stopDraft;
-  dialog.oncancel = (e) => { if (post.disabled) e.preventDefault(); };
+  dialog.oncancel = (e) => { if (cancel.disabled) e.preventDefault(); };
   function setMention(value) {
     if (mention && brief.value.startsWith(mention)) brief.value = brief.value.slice(mention.length);
     mention = value ? `@${value} ` : "";
@@ -7748,18 +7751,21 @@ function spinOffTo(m) {
     agent.replaceChildren(new Option("Optional", ""));
     const c = targets.find((c) => c.id === Number(channel.value));
     warning.textContent = "";
-    if (source.kind !== "public" && c?.id !== source.id) {
+    if (!c || cancel.disabled) return;
+    // Check current membership before carrying a generated draft into another channel.
+    post.disabled = c.id !== source.id;
+    const people = await api("GET", `/channels/${c.id}/mention-candidates`).then((r) => r.candidates, () => null);
+    if (!current() || c.id !== Number(channel.value) || cancel.disabled) return;
+    post.disabled = false;
+    if (c.id !== source.id && (source.kind !== "public" || !people || people.some((p) => p.member && p.role === "guest"))) {
       stopDraft();
       if (drafted) brief.value = "";
       drafted = false;
       note.textContent = "";
       const from = source.kind === "dm" ? "this DM" : "#" + source.name;
-      if (c) warning.textContent = `This brief summarises ${from}. Members of #${c.name} may not have access. Write a brief you can share with them.`;
+      warning.textContent = `This brief summarises ${from}. Members of #${c.name} may not have access. Write a brief you can share with them.`;
     }
-    if (!c) return;
-    const people = await loadMentionCandidates(c);
-    if (!current() || c.id !== Number(channel.value)) return;
-    for (const p of people) {
+    for (const p of people || []) {
       if (p.identity_type === "agent" && (c.kind !== "dm" || p.member))
         agent.add(new Option(nameOf(p), handleOf(p)));
     }
@@ -7824,9 +7830,7 @@ function messageHTML(m, first, { inThread = false, rootId = null, showChannel = 
       `<div class="edit-bar"><span class="hint">${state.editing.error ? esc(state.editing.error) : "enter to save · esc to cancel"}</span>` +
       `<button class="btn ghost small" data-edit-cancel>Cancel</button><button class="btn small" data-edit-save>Save</button></div></div>`;
   } else {
-    const prefix = inThread && m.spin_off_title && `**${m.spin_off_title}**\n\n`;
-    const text = prefix && m.body.startsWith(prefix) ? m.body.slice(prefix.length) : m.body;
-    const { html: extracted, unfurlIds, hasBody } = extractUnfurls(renderBody(text, m.mentions || []));
+    const { html: extracted, unfurlIds, hasBody } = extractUnfurls(renderBody(m.body, m.mentions || []));
     let body = extracted;
     if (m.edited_at) {   // "(edited)" sits at the end of the last paragraph, like the text it qualifies
       const mark = `<span class="edited" data-history="${m.id}" role="button" tabindex="0" title="Edited ${esc(fmtTime(m.edited_at))}. Show earlier versions">(edited)</span>`;

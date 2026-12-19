@@ -17,6 +17,9 @@ def test_spin_off_and_share_to_parent(env):
     aid, _, agent = env.agent("plotter", owner=sam)
     cid = sam.create_channel("talks")["id"]
     target = sam.create_channel("figures")["id"]
+    guest, _, _ = env.human("visitor", role="guest")
+    shared = sam.create_channel("shared", private=True)["id"]
+    sam.add_member(shared, guest["id"])
     root = sam.post(cid, "Workshop slides")["id"]
     reply = sam.post(cid, "Prepare two charts.", reply_to=root)["id"]
     sam.post(cid, "Later topic", reply_to=root)
@@ -47,6 +50,11 @@ def test_spin_off_and_share_to_parent(env):
         agent.complete_summary(job["id"], "Prepare two charts.")
         brief = page.locator("#spin-brief")
         pw.expect(brief).to_have_value("@plotter Prepare two charts.", timeout=10000)
+        page.locator("#spin-channel").select_option(str(shared))
+        pw.expect(page.locator("#spin-warning")).to_contain_text("Members of #shared may not have access")
+        pw.expect(brief).to_have_value("")
+        page.locator("#spin-channel").select_option(str(target))
+        pw.expect(page.locator("#spin-warning")).to_be_empty()
         brief.fill("@plotter Prepare two charts by Friday.")
         # Hold the actual post so a slow response cannot make Cancel look successful.
         held = []
@@ -61,6 +69,7 @@ def test_spin_off_and_share_to_parent(env):
         pw.expect(panel).to_contain_text("by Friday.")
         child = agent.read(target)["messages"][0]
         assert child["mentions"][0]["id"] == aid["id"]
+        assert child["body"] == "@plotter Prepare two charts by Friday."
         pw.expect(panel.locator("[data-share-parent]")).to_have_count(0)
         result = agent.post(target, "Charts are ready.", reply_to=child["id"])
         menu(result["id"]).get_by_text("Share to parent").click()
@@ -170,6 +179,10 @@ def test_one_click_title_and_inline_rename(env):
         heading = panel.locator(".spin-heading")
         pw.expect(heading).to_have_text("Prepare charts.")
         pw.expect(panel.locator("blockquote")).to_contain_text("Use the new data.")
+        heading.locator("button").click()
+        panel.get_by_role("textbox", name="Spin-off title").fill("Abandoned edit")
+        panel.locator("blockquote").click()
+        pw.expect(panel.locator(".spin-editor")).to_have_count(0)
         agent.complete_summary(spin_job(agent, reply), "Workshop charts\n\nCompare both runs.")
         pw.expect(heading).to_have_text("Workshop charts")
         pw.expect(panel).to_contain_text("Compare both runs.")
@@ -181,7 +194,7 @@ def test_one_click_title_and_inline_rename(env):
             panel.get_by_role("button", name="Rename spin-off").click()
             field = panel.get_by_role("textbox", name="Spin-off title")
             field.fill(title)
-            field.press("Enter")
+            panel.get_by_role("button", name="Save", exact=True).click()
 
         rename("Two charts")
         pw.expect(panel.locator(".spin-card")).to_contain_text("Two charts")

@@ -20,7 +20,8 @@ def test_spin_off_from_reply_persists_and_follows_channel_access(env):
         created = h.post(post, headers=key, json=data)
         assert created.status_code == 201
         child = created.json()
-        assert child["thread_id"] is None and child["body"] == "**#123 plots in C#**\n\n@sam Check the units."
+        assert child["thread_id"] is None and child["body"] == data["body"]
+        assert child["spin_off_title"] == data["title"]
         assert child["spun_off_from"] == {"id": reply["id"], "channel_id": source, "title": "#123 in C#"}
         replay = h.post(post, headers=key, json=data)
         assert replay.status_code == 200 and replay.headers["Idempotent-Replayed"] == "true"
@@ -43,6 +44,10 @@ def test_spin_off_from_reply_persists_and_follows_channel_access(env):
                       json=dict(data, spin_off_from=last["id"])).status_code == 404
     env.op.delete_message(source, reply["id"])
     assert "spun_off_from" not in env.op.read(target)["messages"][0]
+    with env.http(bot_token) as h:
+        replay = h.post(post, headers=key, json=data)
+        assert replay.status_code == 200 and replay.json()["id"] == child["id"]
+        assert "spun_off_from" not in replay.json()
 
 
 def test_spin_off_from_read_only_source_hides_private_parent(env):
@@ -96,16 +101,20 @@ def test_brief_stops_at_selected_message_and_stays_out_of_shared_summaries(env):
 
 def test_pending_brief_yields_to_normal_summary_at_capacity(env):
     _, token, sam = env.human("sam")
-    aid, _, _ = env.agent("summarizer", owner=sam)
+    aid, _, agent = env.agent("summarizer", owner=sam)
     configure(env, token, aid["id"])
     cid = sam.create_channel("slides")["id"]
     roots = [sam.post(cid, title)["id"] for title in ("Plots", "Outline", "Demo")]
     with env.http(token) as h:
         url = f"/channels/{cid}/threads/{roots[0]}/summaries"
         job = h.post(url, headers={"Idempotency-Key": "brief"}, json={"through_id": roots[0]}).json()
+        child = h.post(f"/channels/{cid}/messages", headers={"Idempotency-Key": "spin"},
+                       json={"spin_off_from": roots[0]}).json()
+    automatic = spin_job(agent, child["id"])
     for root in roots:
         assert sam.request_summary(cid, root)["status"] == "pending"
     assert sam.summary_request(job["id"])["status"] == "cancelled"
+    assert sam.summary_request(automatic)["status"] == "cancelled"
 
 
 def spin_job(agent, after):
@@ -181,3 +190,47 @@ def test_spin_off_rename_failure_and_deletion_while_pending(env):
         child, job = start("delete", title="My title")
         env.op.delete_message(cid, child)
         assert agent.summary_request(job)["status"] == "cancelled"
+
+
+def test_spin_off_title_without_summarizer_post_access(env):
+    _, token, sam = env.human("sam")
+    aid, _, agent = env.agent("summarizer", owner=sam)
+    configure(env, token, aid["id"])
+    cid = env.op.create_channel("talks", posting_mode="human_only")["id"]
+    private = sam.create_channel("slides", private=True)["id"]
+    source = sam.post(cid, "Which charts should we use?")["id"]
+    with env.http(token) as h:
+        for dest in (cid, private):
+            child = h.post(f"/channels/{dest}/messages", headers={"Idempotency-Key": f"charts-{dest}"},
+                           json={"spin_off_from": source}).json()
+            job = spin_job(agent, child["id"])
+            result = agent.complete_summary(job, "Workshop charts\n\nCompare the latest runs.")
+            assert result["status"] == "ready"
+            last = sam.read(dest)["messages"][-1]
+            assert last["id"] == child["id"] and last["spin_off_title"] == "Workshop charts"
+
+
+def test_spin_off_does_not_copy_public_source_to_guests(env):
+    _, token, sam = env.human("sam")
+    guest, guest_token, visitor = env.human("visitor", role="guest")
+    aid, _, agent = env.agent("summarizer", owner=sam)
+    configure(env, token, aid["id"])
+    source = sam.create_channel("internal")["id"]
+    target = sam.create_channel("workshop", private=True)["id"]
+    sam.add_member(target, guest["id"])
+    sam.add_member(target, aid["id"])
+    root = sam.post(source, "Unpublished figures")["id"]
+    with env.http(token) as h:
+        child = h.post(f"/channels/{target}/messages", headers={"Idempotency-Key": "guest"},
+                       json={"spin_off_from": root}).json()
+        # A same-channel spin-off is safe and gives us an observable end to the DM queue.
+        local = sam.post(target, "Public slides")["id"]
+        other = h.post(f"/channels/{target}/messages", headers={"Idempotency-Key": "local"},
+                       json={"spin_off_from": local}).json()
+    job = spin_job(agent, child["id"])
+    assert agent.summary_request(job)["source_ids"] == [local]
+    with env.http(guest_token) as h:
+        assert h.get(f"/messages/{root}").status_code == 404
+    hidden, _, visible = visitor.read(target)["messages"]
+    assert hidden["body"] == hidden["spin_off_title"] == "Spin-off" and "spun_off_from" not in hidden
+    assert visible["id"] == other["id"] and "Public slides" in visible["body"]

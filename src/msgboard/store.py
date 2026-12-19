@@ -2228,7 +2228,6 @@ def normalize_payload(channel_id: int, payload: Any) -> tuple[dict, str]:
             raise bad_request("spin_off_from must be a message id on a new thread")
         if "title" in payload:
             title = _spin_title(payload["title"])
-            body = f"**{title}**\n\n{body}"
     if len(body.encode()) > LIMITS.max_body_bytes:
         raise ApiError(413, "too_large", f"body exceeds {LIMITS.max_body_bytes} bytes")
     if reply_to is not None and (not isinstance(reply_to, int) or isinstance(reply_to, bool)):
@@ -2297,12 +2296,19 @@ def _unhide_dm_for_members(conn, channel_id: int, sender_id: int, thread_id: int
                          (json.dumps(prefs) if prefs else None, row["id"]))
 
 
+def can_copy_spin_off(conn, source, destination_id: int) -> bool:
+    """Guests need explicit membership even to read a public source."""
+    if source["id"] == destination_id:
+        return True
+    return source["kind"] == "public" and not conn.execute(
+        """SELECT 1 FROM channel_members cm JOIN principals p ON p.id = cm.principal_id
+           WHERE cm.channel_id = ? AND p.role = 'guest' LIMIT 1""", (destination_id,)).fetchone()
+
+
 def post_message(conn, p: Principal, channel_id: int, request_id: str, normalized: dict,
                  payload_hash: str, now: float) -> tuple[dict, bool]:
     channel = channel_for(conn, p, channel_id, "messages:write")
     source = normalized.get("spin_off_from")
-    if source is not None:
-        parent, origin = _readable_message(conn, p, source)
     prior = conn.execute(
         MESSAGE_SELECT + " WHERE m.sender_id = ? AND m.request_id = ?", (p.id, request_id)
     ).fetchone()
@@ -2332,15 +2338,16 @@ def post_message(conn, p: Principal, channel_id: int, request_id: str, normalize
             raise bad_request(f"attachment {att_id} is not a ready upload in this channel")
     body = normalized["body"]
     if source is not None:
-        shareable = origin["id"] == channel_id or origin["kind"] == "public"
+        parent, origin = _readable_message(conn, p, source)
+        shareable = can_copy_spin_off(conn, origin, channel_id)
         title = normalized.get("title") or (_thread_title(parent["body"]) if shareable else "Spin-off")
         if normalized.get("quote_source"):
             if shareable:
                 author = parent["s_display_name"] or parent["s_external_id"]
                 text = parent["body"].strip()
                 excerpt = text[:500].rstrip() + ("…" if len(text) > 500 else "")
-                body += f"> **{author}**\n> " + excerpt.replace("\n", "\n> ")
-            elif not body:
+                body = f"> **{author}**\n> " + excerpt.replace("\n", "\n> ")
+            else:
                 body = "Spin-off"
     seq = channel["next_seq"]
     cur = conn.execute(
