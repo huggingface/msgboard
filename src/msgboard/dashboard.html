@@ -101,6 +101,7 @@ body.tabs-hidden aside .brand .tabs-reveal { display: grid; }
 /* Launcher top bar: a host that draws the switch and this board's own buttons (welcome, analytics, settings) in its
    own bar asks for the brand row to go; the buttons stay in the page, hidden, and the host presses them by message */
 body.am-chrome aside .brand { display: none; }
+body.am-chrome .am-switch-mobile { display: none !important; }   /* phones: the way back is in the host's bar too */
 /* while the host sets light/dark, the board's own picker would save a choice that does not show */
 #scheme-hosted { display: none; }
 body.am-scheme #scheme-hosted { display: block; }
