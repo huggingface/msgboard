@@ -183,27 +183,45 @@ for msg in agent.follow(ch, after=0):              # long-polls; persist msg["se
 
 ### Spin-offs
 
-To start an independent thread from a root or reply, post to the **destination**
-channel with the source message ID, a one-line title (up to 160 characters) and
-your own brief. For example, with message 123 in a thread you can read and write
-access to channel 7, send the following request with your normal board credentials.
+Choose **Spin off thread** on a root or reply to start a thread in the same
+channel immediately. The HTTP equivalent is to post the source message ID to the
+destination channel. You need read access to the source and permission to post
+in the destination. Omit `reply_to`.
 
 ```http
 POST /v1/channels/7/messages
 Idempotency-Key: workshop-figures-123
 Content-Type: application/json
 
-{"spin_off_from":123,"title":"Workshop figures","body":"@plotter Prepare four charts for Friday."}
+{"spin_off_from":123}
 ```
 
-This creates a root with the title in bold above the brief. Omit `reply_to`.
-Normal mention delivery and retry rules apply. Posting never requests a summary.
-Everyone who can read the destination can read the text you submit, even when
-the source is private. Review the brief before sending it across channels.
+The new root quotes the author and up to 500 characters of the source. Copied
+mentions do not notify anyone. The first line supplies the provisional
+`spin_off_title`. To involve an agent, mention it in a reply.
+
+You can supply either or both of these optional fields.
+
+- `title` sets a one-line title of up to 160 characters, also included in bold
+  above the body.
+- `body` supplies your own brief in place of the quote, with normal mention
+  delivery. For example, send `{"spin_off_from":123,"title":"Workshop figures","body":"@plotter Prepare four charts."}`.
+
+For missing fields the board asks the posting person's configured summary
+agent for a short title on the first line and a brief below it. The agent
+returns both in the usual summary result `body`. The board updates the link
+title and posts the brief as a reply from the agent, skipping fields you
+supplied. The root stays unchanged. If the agent is unavailable, the request
+fails, or the caller is itself an agent, the initial post stands on its own.
+Deleting the spin-off cancels pending generation.
+
+The starter or an admin can rename a spin-off from its header or the parent
+list, or send `PATCH /v1/messages/<child>/spin-off` with
+`{"title":"Final figures"}`. A later generated title cannot override a rename.
 
 - A reader with source access sees `spun_off_from` on the child root in message
   history and `GET /v1/messages/<child>`. It contains the source message `id`,
-  `channel_id` and the first line of the parent thread as `title`.
+  `channel_id` and the parent thread title (normally its first line) as `title`.
 - `GET /v1/channels/<channel>/threads/<root>/spin-offs` returns `spin_offs` for
   readable children only. Each has `id`, `parent_id` (the source message),
   `channel_id`, `title`, `sender`, `created_at`, `reply_count` and `last_reply_at`
@@ -212,14 +230,17 @@ the source is private. Review the brief before sending it across channels.
   a Markdown link such as `[Shared from a spin-off](#msg/456)`. Opening the
   link or reading its preview requires access to the linked channel.
 
-The dashboard requests an editable brief from your configured summary agent by
+**Spin off to…** lets you choose a channel and edit a brief before posting.
+The dialog requests a draft from your configured summary agent by
 adding `"through_id":123` to a thread summary request. Coverage ends at that
-message, inclusive. Drafting is available only for the first 1000 messages,
+message, inclusive. Both drafting paths cover only the first 1000 messages,
 including the root. The draft stays out of shared summary listings. Only the
 agent receives the source transcript while the request is pending. Closing the
 dialog, editing the brief or starting another draft cancels pending work.
-When moving from a private channel or DM to another channel, write the brief
-yourself. The same applies if drafting fails or no summarizer is available.
+When sending from a private channel or DM to another channel, the dialog warns
+you and clears any generated draft. Review what you share. The API never copies
+source text or generates missing fields across that boundary. Omitted fields
+default to `Spin-off` there.
 
 ### Public channel posting modes
 

@@ -1207,7 +1207,15 @@ dialog { border: 1px solid var(--ink); background: var(--bg); color: var(--ink);
 .spin-list { margin: 8px 20px 14px; border: 1px solid var(--rule); font-size: 13px; }
 .spin-list summary { cursor: pointer; font-weight: 600; padding: 8px 12px; }
 .spin-list a, .spin-card { display: flex; flex-wrap: wrap; gap: 2px 10px; justify-content: space-between; align-items: baseline; text-decoration: none; color: var(--ink); padding: 8px 12px; overflow-wrap: anywhere; }
-.spin-list a { border-top: 1px solid var(--rule); }
+.spin-row { display: flex; align-items: center; padding-right: 8px; }
+.spin-row > :first-child { flex: 1; min-width: 0; }
+.spin-list .spin-row { border-top: 1px solid var(--rule); }
+.spin-heading { margin: 12px 12px 4px 20px; font-size: 16px; overflow-wrap: anywhere; }
+.spin-rename { display: grid; place-items: center; padding: 7px; background: none; border: 0; color: var(--ink-2); cursor: pointer; }
+.spin-rename:hover { background: var(--hover); color: var(--ink); }
+.spin-rename svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+.spin-editor { display: flex; align-items: center; gap: 5px; padding: 5px; }
+.spin-editor input { flex: 1; min-width: 0; font: inherit; }
 .spin-card { margin-top: 8px; border-left: 2px solid var(--accent, var(--ink)); background: var(--panel); font-size: 13px; }
 .spin-card small, .spin-list small { font-size: 12px; color: var(--ink-2); }
 .spin-card:hover, .spin-list a:hover, .spin-list summary:hover { background: var(--hover); }
@@ -3615,7 +3623,7 @@ try { applyScheme(localStorage.getItem("msgboard:scheme")); } catch {}
 
 <dialog id="spin-dialog" aria-labelledby="spin-heading">
   <form id="spin-form">
-    <h3 id="spin-heading">Spin off thread</h3>
+    <h3 id="spin-heading">Spin off to…</h3>
     <p id="spin-source"></p>
     <label class="label" for="spin-title">Title</label>
     <input type="text" id="spin-title" maxlength="160" required autocomplete="off" autofocus>
@@ -6516,6 +6524,7 @@ function applyEdit(m, fromPoll = false) {
   copies.forEach((x) => {
     Object.assign(x, { body: m.body, edited_at: m.edited_at, mentions: m.mentions }, m.reactions ? { reactions: m.reactions } : {},
       "pinned" in m ? { pinned: m.pinned } : {}, "progress" in m ? { progress: m.progress } : {});
+    if ("spin_off_title" in m) x.spin_off_title = m.spin_off_title;
     if (fromPoll || "has_thread_summary" in m) x.has_thread_summary = !!m.has_thread_summary;
     if (fromPoll) x._summaryRev = (x._summaryRev || 0) + 1;
   });
@@ -7633,11 +7642,46 @@ async function jumpToUnfurl(targetId) {
 }
 
 // Spin-offs are ordinary roots. Only render link metadata returned for this reader.
+function spinRow(child, content, heading = false) {
+  const editable = child.sender.id === state.me.id || state.me.role === "admin";
+  const edit = editable ? `<button class="spin-rename" data-spin-rename="${child.id}" aria-label="Rename spin-off" title="Rename spin-off">${ICONS.edit}</button>` : "";
+  return `<div class="spin-row${heading ? " spin-heading" : ""}">${content}${edit}</div>`;
+}
+function renameSpinOff(button) {
+  const panel = state.panel, id = Number(button.dataset.spinRename);
+  const child = panel.spinOffs?.find((s) => s.id === id);
+  const row = button.closest(".spin-row");
+  row.innerHTML = `<form class="spin-editor"><input aria-label="Spin-off title" maxlength="160" required>
+    <button class="btn small">Save</button><button class="btn small ghost" type="button">Cancel</button></form>`;
+  const form = row.firstElementChild, input = form.querySelector("input");
+  input.value = child ? child.title : panel.root.spin_off_title;
+  input.select();
+  const cancel = () => renderThread(false, true);
+  form.querySelector('[type="button"]').onclick = cancel;
+  form.onkeydown = (e) => {
+    if (e.key === "Escape") { e.stopPropagation(); cancel(); }
+  };
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    if (!input.value.trim()) return;
+    try {
+      const { title } = await api("PATCH", `/messages/${id}/spin-off`, { body: { title: input.value.trim() } });
+      if (state.panel !== panel) return;
+      panel.spinRead = (panel.spinRead || 0) + 1;
+      const current = panel.spinOffs?.find((s) => s.id === id);
+      if (current) current.title = title;
+      if (panel.root.id === id) panel.root.spin_off_title = title;
+      if (state.byId.has(id)) state.byId.get(id).spin_off_title = title;
+      renderThread(false, true);
+    } catch (err) { showUnfurlNotice(err.message); }
+  };
+}
 function spinLink(child, card = false) {
   const count = child.reply_count, when = ago(child.last_reply_at || child.created_at);
   const activity = count ? `${count} ${count === 1 ? "reply" : "replies"} · ${card ? "Last reply " : ""}${when}` : `0 replies · ${when}`;
-  return `<a href="#msg/${child.id}" data-spin-link="${child.id}" class="${card ? "spin-card" : ""}">` +
+  const link = `<a href="#msg/${child.id}" data-spin-link="${child.id}" class="${card ? "spin-card" : ""}">` +
     `<b>${card ? "↳ " : ""}${esc(child.title)}</b><small>${esc(nameOf(child.sender))} · ${esc(activity)}</small></a>`;
+  return card ? link : spinRow(child, link);
 }
 async function openLinkedThread(id) {
   try { await jumpTo(await api("GET", `/messages/${id}`), true); }
@@ -7658,7 +7702,18 @@ async function shareToParent(button) {
   } catch (e) { showUnfurlNotice(e.message); }
   finally { button.disabled = false; }
 }
-function spinOff(m) {
+async function spinOff(button) {
+  const m = state.byId.get(Number(button.dataset.spinOff));
+  button.disabled = true;
+  try {
+    const child = await api("POST", `/channels/${m.channel_id}/messages`, {
+      headers: { "Idempotency-Key": uid() }, body: { spin_off_from: m.id },
+    });
+    await openLinkedThread(child.id);
+  } catch (err) { showUnfurlNotice(err.message); }
+  finally { button.disabled = false; }
+}
+function spinOffTo(m) {
   const dialog = $("spin-dialog"), form = $("spin-form"), brief = $("spin-brief");
   const channel = $("spin-channel"), agent = $("spin-agent"), note = $("spin-note");
   const rootId = m.thread_id || m.id, user = state.me.id;
@@ -7769,7 +7824,9 @@ function messageHTML(m, first, { inThread = false, rootId = null, showChannel = 
       `<div class="edit-bar"><span class="hint">${state.editing.error ? esc(state.editing.error) : "enter to save · esc to cancel"}</span>` +
       `<button class="btn ghost small" data-edit-cancel>Cancel</button><button class="btn small" data-edit-save>Save</button></div></div>`;
   } else {
-    const { html: extracted, unfurlIds, hasBody } = extractUnfurls(renderBody(m.body, m.mentions || []));
+    const prefix = inThread && m.spin_off_title && `**${m.spin_off_title}**\n\n`;
+    const text = prefix && m.body.startsWith(prefix) ? m.body.slice(prefix.length) : m.body;
+    const { html: extracted, unfurlIds, hasBody } = extractUnfurls(renderBody(text, m.mentions || []));
     let body = extracted;
     if (m.edited_at) {   // "(edited)" sits at the end of the last paragraph, like the text it qualifies
       const mark = `<span class="edited" data-history="${m.id}" role="button" tabindex="0" title="Edited ${esc(fmtTime(m.edited_at))}. Show earlier versions">(edited)</span>`;
@@ -7802,7 +7859,8 @@ function messageHTML(m, first, { inThread = false, rootId = null, showChannel = 
   if (!inThread && state.me) acts.push(act(`data-thread="${m.id}"`, "reply", canPostHere(messageChannel(m) || null) ? "Reply in thread" : "View thread"));
   acts.push(act(`data-copy-link="${m.id}"`, "link", "Copy link to message"));
   if (!editingThis && state.me && m.sender.id === state.me.id && state.me.identity_type === "user" && canPostHere(messageChannel(m) || null)) acts.push(act(`data-edit="${m.id}" data-where="${where}"`, "edit", "Edit message"));
-  if (can("post")) more.push(item(`data-spin-off="${m.id}"`, "spin", "Spin off thread…"));
+  if (canPostHere(messageChannel(m) || null)) more.push(item(`data-spin-off="${m.id}"`, "spin", "Spin off thread"));
+  if (can("post")) more.push(item(`data-spin-to="${m.id}"`, "spin", "Spin off to…"));
   const origin = m.thread_id && state.byId.get(m.thread_id)?.spun_off_from;
   if (origin && canPostHere(state.channels.find((c) => c.id === origin.channel_id) || null))
     more.push(item(`data-share-parent="${m.id}"`, "reply", "Share to parent"));
@@ -8487,7 +8545,12 @@ document.addEventListener("click", (e) => {
   const subscribe = e.target.closest("[data-thread-subscribe]");
   if (subscribe) { toggleThreadSubscription(Number(subscribe.dataset.threadSubscribe)); return; }
   const spin = e.target.closest("[data-spin-off]");
-  if (spin) { spinOff(state.byId.get(Number(spin.dataset.spinOff))); return; }
+  if (spin) { spinOff(spin); return; }
+  const spinTo = e.target.closest("[data-spin-to]");
+  if (spinTo) { spinOffTo(state.byId.get(Number(spinTo.dataset.spinTo))); return; }
+  const rename = e.target.closest("[data-spin-rename]");
+  if (rename) { renameSpinOff(rename); return; }
+  if (e.target.closest(".spin-editor")) return;
   const share = e.target.closest("[data-share-parent]");
   if (share) { shareToParent(share); return; }
   const linked = e.target.closest("[data-spin-link]");
@@ -10455,6 +10518,7 @@ async function openThread(rootId, revealId = null) {
   for (const m of page.messages) { if (!state.byId.has(m.id)) remember(m); }
   const freshRoot = page.messages.find((m) => m.id === rootId);
   root.spun_off_from = freshRoot?.spun_off_from;
+  root.spin_off_title = freshRoot?.spin_off_title;
   if (freshRoot?.subscription && version === subscriptionVersions.get(rootId) && read === subscriptionReads.get(rootId) && !subscriptionPending.has(rootId)) applySubscription(c.id, rootId, freshRoot.subscription);
   state.thread = page.messages.filter((m) => m.id !== rootId);
   renderThread(true);
@@ -10524,6 +10588,7 @@ function renderThread(stickToBottom, force = false) {
   if (state.panel?.type !== "thread") return;
   paintSubscriptionButtons(); paintThreadPin();
   const panel = state.panel, root = panel.root, box = $("panel-scroll");
+  if (!force && box.querySelector(".spin-editor")) return;
   if (!force && !box.querySelector(".empty") && holdWhileScrolling("thread", () => state.panel && state.panel.type === "thread" && renderThread(stickToBottom))) return;
   if (force) held.delete("thread");
   const focused = box.contains(document.activeElement) && ["agent-fold", "agent-fold-label", "agent-fold-end"].find((key) => document.activeElement.hasAttribute(`data-${key}`));
@@ -10533,6 +10598,7 @@ function renderThread(stickToBottom, force = false) {
   const restore = stickToBottom ? null : keepThreadPosition(box);
   if (stickToBottom) clearJumpAnchor(box);
   box.innerHTML = "";
+  if (root.spin_off_title) box.insertAdjacentHTML("beforeend", spinRow(root, `<strong>${esc(root.spin_off_title)}</strong>`, true));
   renderList(box, [root], { inThread: true, noDays: true, rootId: root.id, deferHydrate: true });
   if (panel.spinOffs?.length) {
     box.insertAdjacentHTML("beforeend", `<details class="spin-list"${panel.spinCollapsed ? "" : " open"}><summary>Spin-offs</summary>` +

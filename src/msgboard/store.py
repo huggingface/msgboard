@@ -2204,26 +2204,31 @@ def _bump_edit_rev(conn, channel_id: int, message_ids: list[int]) -> None:
     conn.execute("UPDATE channels SET edit_rev = ? WHERE id = ?", (rev, channel_id))
 
 
+def _spin_title(title) -> str:
+    if not isinstance(title, str) or not title.strip() or len(title) > 160 or title.splitlines() != [title]:
+        raise bad_request("a spin-off needs a one-line title of at most 160 characters")
+    return title.strip()
+
+
 def normalize_payload(channel_id: int, payload: Any) -> tuple[dict, str]:
     if not isinstance(payload, dict):
         raise bad_request("request body must be a JSON object")
     unknown = set(payload) - {"body", "reply_to", "attachments", "progress", "spin_off_from", "title"}
     if unknown:
         raise bad_request(f"unknown fields: {sorted(unknown)}")
-    body = payload.get("body")
+    source = payload.get("spin_off_from")
+    body = payload.get("body", "" if source is not None else None)
     reply_to = payload.get("reply_to")
     attachments = payload.get("attachments") or []
     progress_raw = payload.get("progress")
     if not isinstance(body, str):
         raise bad_request("body must be a string")
-    source = payload.get("spin_off_from")
     if "spin_off_from" in payload or "title" in payload:
         if type(source) is not int or not 0 < source < 2**63 or reply_to is not None:
             raise bad_request("spin_off_from must be a message id on a new thread")
-        title = payload.get("title")
-        if not isinstance(title, str) or not title.strip() or len(title) > 160 or title.splitlines() != [title]:
-            raise bad_request("a spin-off needs a one-line title of at most 160 characters")
-        body = f"**{title.strip()}**\n\n{body}"
+        if "title" in payload:
+            title = _spin_title(payload["title"])
+            body = f"**{title}**\n\n{body}"
     if len(body.encode()) > LIMITS.max_body_bytes:
         raise ApiError(413, "too_large", f"body exceeds {LIMITS.max_body_bytes} bytes")
     if reply_to is not None and (not isinstance(reply_to, int) or isinstance(reply_to, bool)):
@@ -2243,6 +2248,10 @@ def normalize_payload(channel_id: int, payload: Any) -> tuple[dict, str]:
     }
     if source is not None:
         normalized["spin_off_from"] = source
+        if "title" in payload:
+            normalized["title"] = title
+        if "body" not in payload:
+            normalized["quote_source"] = True
     if progress_norm is not None:
         normalized["progress"] = progress_norm
     # The fingerprint sorts attachments (order does not make a different message) and keeps
@@ -2293,7 +2302,7 @@ def post_message(conn, p: Principal, channel_id: int, request_id: str, normalize
     channel = channel_for(conn, p, channel_id, "messages:write")
     source = normalized.get("spin_off_from")
     if source is not None:
-        _readable_message(conn, p, source)
+        parent, origin = _readable_message(conn, p, source)
     prior = conn.execute(
         MESSAGE_SELECT + " WHERE m.sender_id = ? AND m.request_id = ?", (p.id, request_id)
     ).fetchone()
@@ -2321,13 +2330,25 @@ def post_message(conn, p: Principal, channel_id: int, request_id: str, normalize
         if (att is None or att["channel_id"] != channel_id or att["state"] != "ready"
                 or (att["uploader_id"] != p.id and not att["published"])):
             raise bad_request(f"attachment {att_id} is not a ready upload in this channel")
+    body = normalized["body"]
+    if source is not None:
+        shareable = origin["id"] == channel_id or origin["kind"] == "public"
+        title = normalized.get("title") or (_thread_title(parent["body"]) if shareable else "Spin-off")
+        if normalized.get("quote_source"):
+            if shareable:
+                author = parent["s_display_name"] or parent["s_external_id"]
+                text = parent["body"].strip()
+                excerpt = text[:500].rstrip() + ("…" if len(text) > 500 else "")
+                body += f"> **{author}**\n> " + excerpt.replace("\n", "\n> ")
+            elif not body:
+                body = "Spin-off"
     seq = channel["next_seq"]
     cur = conn.execute(
         """INSERT INTO messages (channel_id, seq, sender_id, body, reply_to, attachments,
                                  request_id, payload_hash, created_at, thread_id)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
-            channel_id, seq, p.id, normalized["body"],
+            channel_id, seq, p.id, body,
             normalized["reply_to"],
             json.dumps(normalized["attachments"]) if normalized["attachments"] else None,
             request_id, payload_hash, now, thread_id,
@@ -2345,6 +2366,7 @@ def post_message(conn, p: Principal, channel_id: int, request_id: str, normalize
             (channel_id, p.id, p.id, now))
         if joined.rowcount:
             audit(conn, p.id, "channel.add_member", f"channel:{channel_id}", {"principal_id": p.id}, now)
+    # Only notify mentions the author wrote, never ones copied from a quote.
     _record_mentions(conn, channel, cur.lastrowid, normalized["body"], p.id, now=now)
     out_progress = None
     if normalized.get("progress") is not None:
@@ -2392,7 +2414,9 @@ def post_message(conn, p: Principal, channel_id: int, request_id: str, normalize
     _attach_mentions(conn, [out], p)
     _attach_reactions(conn, [out], p.id, p)
     if source is not None:
-        conn.execute("INSERT INTO spin_offs(child_id, parent_id) VALUES (?, ?)", (out["id"], source))
+        conn.execute("""INSERT INTO spin_offs(child_id, parent_id, title, title_locked, post_brief)
+                        VALUES (?, ?, ?, ?, ?)""",
+                     (out["id"], source, title, "title" in normalized, bool(normalized.get("quote_source"))))
         _attach_parents(conn, [out], p)
     out["progress"] = out_progress
     return out, True
@@ -2515,7 +2539,6 @@ def read_messages(conn, p: Principal, channel_id: int, after: int, limit: int, b
 
 
 def _thread_title(body: str) -> str:
-    # The title is the editable first line of the root, never a separate stale copy.
     title = re.sub(r"^#{1,6}\s+", "", body.strip().partition("\n")[0].strip())
     if len(title) >= 4 and title.startswith("**") and title.endswith("**"):
         title = title[2:-2].strip()
@@ -2527,20 +2550,38 @@ def _attach_parents(conn, messages: list[dict], viewer: Principal) -> None:
     if not roots:
         return
     for row in conn.execute(f"""
-            SELECT s.child_id, s.parent_id, root.body, c.id, c.kind
+            SELECT s.child_id, s.parent_id, s.title, root.body, origin.title AS parent_title, c.id, c.kind
             FROM spin_offs s JOIN messages m ON m.id = s.parent_id
             JOIN messages root ON root.id = COALESCE(m.thread_id, m.id)
+            LEFT JOIN spin_offs origin ON origin.child_id = root.id
             JOIN channels c ON c.id = m.channel_id
             WHERE s.child_id IN ({",".join("?" * len(roots))})""", tuple(roots)):
+        child = roots[row["child_id"]]
+        child["spin_off_title"] = row["title"] or _thread_title(child["body"])
         if can_see(conn, viewer, row):
-            roots[row["child_id"]]["spun_off_from"] = {
-                "id": row["parent_id"], "channel_id": row["id"], "title": _thread_title(row["body"])}
+            child["spun_off_from"] = {
+                "id": row["parent_id"], "channel_id": row["id"],
+                "title": row["parent_title"] or _thread_title(row["body"])}
+
+
+def rename_spin_off(conn, p: Principal, child_id: int, payload: dict) -> dict:
+    child, channel = _readable_message(conn, p, child_id)
+    if not p.is_admin and (p.id != child["sender_id"] or not can_post(conn, p, channel)):
+        raise forbidden("only the spin-off author or an admin can rename it")
+    if set(payload) != {"title"}:
+        raise bad_request("expected a title")
+    title = _spin_title(payload["title"])
+    changed = conn.execute("UPDATE spin_offs SET title = ?, title_locked = 1 WHERE child_id = ?", (title, child_id))
+    if not changed.rowcount:
+        raise not_found("spin-off not found")
+    _bump_edit_rev(conn, channel["id"], [child_id])
+    return {"title": title, "channel_id": channel["id"]}
 
 
 def spin_offs(conn, p: Principal, channel_id: int, thread_id: int) -> dict:
     channel_for(conn, p, channel_id)
     rows = conn.execute("""
-        SELECT s.parent_id, s.child_id, child.body, child.sender_id, child.created_at, c.id, c.kind
+        SELECT s.parent_id, s.child_id, s.title, child.body, child.sender_id, child.created_at, c.id, c.kind
         FROM spin_offs s JOIN messages child ON child.id = s.child_id
         JOIN channels c ON c.id = child.channel_id
         WHERE s.parent_id IN (SELECT id FROM messages WHERE +channel_id = ? AND (id = ? OR thread_id = ?))
@@ -2553,7 +2594,7 @@ def spin_offs(conn, p: Principal, channel_id: int, thread_id: int) -> dict:
         count, last = conn.execute("SELECT COUNT(*), MAX(created_at) FROM messages WHERE thread_id = ?",
                                    (row["child_id"],)).fetchone()
         children.append({"id": row["child_id"], "parent_id": row["parent_id"], "channel_id": row["id"],
-                         "title": _thread_title(row["body"]), "sender": _brief(conn, row["sender_id"], visible),
+                         "title": row["title"] or _thread_title(row["body"]), "sender": _brief(conn, row["sender_id"], visible),
                          "reply_count": count, "last_reply_at": last, "created_at": row["created_at"]})
     return {"spin_offs": children}
 

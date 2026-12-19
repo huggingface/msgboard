@@ -1046,6 +1046,13 @@ def create_app(board: Board, dashboard: bool = True) -> FastAPI:
         p = await authn(request)
         return await db.read(store.spin_offs, p, channel_id, thread_id)
 
+    @app.patch("/v1/messages/{message_id}/spin-off")
+    async def rename_spin_off(message_id: int, request: Request):
+        p = await authn(request)
+        out = await db.write(store.rename_spin_off, p, message_id, body_dict(await _json_body(request, 2048)))
+        board.notifier.notify(out["channel_id"])
+        return out
+
     @app.get("/v1/channels/{channel_id}/threads/{thread_id}/summaries")
     async def thread_summaries(channel_id: int, thread_id: int, request: Request):
         p = await authn(request)
@@ -1078,6 +1085,8 @@ def create_app(board: Board, dashboard: bool = True) -> FastAPI:
                                           body_dict(await _json_body(request, 40 * 1024)), time.time())
         if notify_cid is not None:
             board.notifier.notify(notify_cid)
+            if item["scope_key"].startswith("spin-off:"):
+                board.notifier.notify(ANY_CHANNEL)
         return item
 
     @app.delete("/v1/summary-requests/{summary_id}")
@@ -1087,6 +1096,16 @@ def create_app(board: Board, dashboard: bool = True) -> FastAPI:
         if notify_cid is not None:
             board.notifier.notify(notify_cid)
         return out
+
+    async def draft_spin_off(p, child_id):
+        # The root is already posted. Missing or unavailable summarizers leave it as-is.
+        try:
+            dm_id = await db.write(summaries.request_spin_off, p, child_id, time.time())
+        except ApiError:
+            return
+        if dm_id is not None:
+            board.notifier.notify(dm_id)
+            board.notifier.notify(ANY_CHANNEL)
 
     @app.post("/v1/channels/{channel_id}/messages")
     async def post_message(channel_id: int, request: Request):
@@ -1104,7 +1123,10 @@ def create_app(board: Board, dashboard: bool = True) -> FastAPI:
             board.counters["posts"] += 1
             board.notifier.notify(channel_id)
             board.notifier.notify(ANY_CHANNEL)
-            return JSONResponse(message, status_code=201)
+            draft = None
+            if p.is_human and "spin_off_from" in payload and ("title" not in payload or "body" not in payload):
+                draft = BackgroundTask(draft_spin_off, p, message["id"])
+            return JSONResponse(message, status_code=201, background=draft)
         board.counters["posts_replayed"] += 1
         return JSONResponse(message, status_code=200, headers={"Idempotent-Replayed": "true"})
 

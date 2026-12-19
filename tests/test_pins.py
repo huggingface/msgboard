@@ -94,7 +94,7 @@ def test_pins_in_the_dashboard(env, tmp_path):
         pw.expect(menu).to_be_visible()
         # (ana wrote it, so she already follows its replies)
         assert menu.locator("button .mlabel").all_inner_texts() == [
-            "Spin off thread…", "Pin to channel", "Unsubscribe from replies", "Summary", "Copy message text"]
+            "Spin off thread", "Spin off to…", "Pin to channel", "Unsubscribe from replies", "Summary", "Copy message text"]
         page.screenshot(path=str(tmp_path / "more-menu.png"))
         page.keyboard.press("Escape")                                          # Escape closes it
         pw.expect(menu).to_be_hidden()

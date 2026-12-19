@@ -135,7 +135,7 @@ def _listing(conn, p, cid, tid, now):
     p = _principal(conn, p, now)
     _thread(conn, p, cid, tid)
     # Spin-off briefs belong to the requester and their agent, outside shared summaries.
-    jobs = conn.execute("""SELECT * FROM summary_requests WHERE thread_id = ? AND scope_key NOT LIKE 'brief:%'
+    jobs = conn.execute("""SELECT * FROM summary_requests WHERE thread_id = ? AND (scope_key = 'thread' OR scope = 'block')
                            ORDER BY id DESC LIMIT 40""", (tid,)).fetchall()
     ids = {int(i) for job in jobs for i in json.loads(job["versions"])}
     rows = _rows(conn, ids)
@@ -160,7 +160,21 @@ def _cancel_briefs(conn, requester_id):
                         (requester_id,)).rowcount
 
 
-def request(conn, p, cid, tid, payload, request_key, now):
+def request_spin_off(conn, p, child_id, now):
+    link = conn.execute("""SELECT s.parent_id, m.channel_id FROM spin_offs s
+                           JOIN messages m ON m.id = s.child_id WHERE s.child_id = ?""", (child_id,)).fetchone()
+    if not link:
+        return None
+    parent, origin = store._readable_message(conn, p, link["parent_id"])
+    if origin["kind"] != "public" and origin["id"] != link["channel_id"]:
+        return None
+    job, dm_id = request(conn, p, origin["id"], parent["thread_id"] or parent["id"],
+                         {"through_id": parent["id"]}, f"#spin-off:{child_id}", now, spin_off=child_id)
+    conn.execute("UPDATE spin_offs SET summary_id = ? WHERE child_id = ?", (job["id"], child_id))
+    return dm_id
+
+
+def request(conn, p, cid, tid, payload, request_key, now, *, spin_off=None):
     p = _principal(conn, p, now)
     if not p.is_human or not p.may_post:
         raise forbidden("only people who can post may request summaries")
@@ -217,7 +231,12 @@ def request(conn, p, cid, tid, payload, request_key, now):
         raise conflict("summary_agent_unavailable", "The selected summarizer is unavailable or cannot read this thread. "
                        "Choose an eligible agent in Personal settings.") from exc
     instructions = prefs.get("summary_prompt", "")
-    if through is not None:
+    if spin_off:
+        scope_key = f"spin-off:{spin_off}"
+        instructions = ("Start with a short plain-text title on one line, then a blank line and a concise "
+                        "brief for a new thread about the last message. Include decisions and next steps. "
+                        "Omit @mentions. The board will publish the brief as your reply.\n" + instructions)
+    elif through is not None:
         scope_key = f"brief:{through}"
         instructions = ("Draft a short, self-contained brief for a new thread about the last message. "
                         "Include relevant decisions, constraints and next steps. Omit the title and @mentions.\n"
@@ -225,7 +244,7 @@ def request(conn, p, cid, tid, payload, request_key, now):
     cache_key = _hash([1, tid, scope_key if through else scope, ids, versions, a.id, instructions])
     conn.execute("UPDATE summary_requests SET status = 'expired' WHERE status = 'pending' AND expires_at <= ?", (now,))
     # A new dialog supersedes this person's earlier draft, even if they closed the browser.
-    if through is not None:
+    if through is not None and not spin_off:
         _cancel_briefs(conn, p.id)
     # An invalidated request is no longer actionable, even though its displayed status is
     # computed at read time. Retire it before counting quota; stale receipts remain replayable.
@@ -254,7 +273,9 @@ def request(conn, p, cid, tid, payload, request_key, now):
         dm, _ = store.open_dm(conn, p, a.id, now)
         dm_id = dm["id"]
         task = "summarize the whole thread" if scope == "thread" else "summarize an agent block"
-        if through:
+        if spin_off:
+            task = f"draft a spin-off title on line one and a brief below it through message {through}"
+        elif through:
             task = f"draft a spin-off brief through message {through}"
         body = (f"Summary request #{jid}: {task} "
                 f"in channel {cid}, thread {tid}.\n\n"
@@ -300,6 +321,26 @@ def _detail(conn, p, jid, now):
     return item
 
 
+def _finish_spin_off(conn, p, job, body, now):
+    child_id = int(job["scope_key"].split(":")[1])
+    link = conn.execute("""SELECT s.*, m.channel_id FROM spin_offs s JOIN messages m ON m.id = s.child_id
+                           WHERE s.child_id = ? AND s.summary_id = ?""", (child_id, job["id"])).fetchone()
+    if not link:
+        return None
+    cid = link["channel_id"]
+    store.channel_for(conn, p, cid, "messages:write")
+    if cid != job["channel_id"] and store.channel_for(conn, p, job["channel_id"])["kind"] != "public":
+        return None
+    title, _, brief = body.strip().partition("\n")
+    if not link["title_locked"]:
+        conn.execute("UPDATE spin_offs SET title = ? WHERE child_id = ?", (store._thread_title(title), child_id))
+        store._bump_edit_rev(conn, cid, [child_id])
+    if link["post_brief"] and brief.strip():
+        data, digest = store.normalize_payload(cid, {"reply_to": child_id, "body": brief.strip()})
+        store.post_message(conn, p, cid, f"#spin-brief:{job['id']}", data, digest, now)
+    return cid
+
+
 def result(conn, p, jid, payload, now):
     _id(jid, "summary_id")
     p = _principal(conn, p, now, write=True)
@@ -323,6 +364,8 @@ def result(conn, p, jid, payload, now):
     conn.execute("UPDATE summary_requests SET status = ?, body = ?, model = ?, error = ?, completed_at = ? WHERE id = ?",
                  ("failed" if error else "ready", body, model, error, now, jid))
     notify_cid = None
+    if body and row["scope_key"].startswith("spin-off:"):
+        notify_cid = _finish_spin_off(conn, p, row, body, now)
     if row["scope_key"] == "thread":
         _touch_thread_root(conn, row["channel_id"], row["thread_id"])
         notify_cid = row["channel_id"]

@@ -7,6 +7,7 @@ import pytest
 
 from .test_file_previews import _serve_pinned_cdn
 from .test_summaries import configure
+from .test_spin_offs import spin_job
 
 pw = pytest.importorskip("playwright.sync_api")
 
@@ -36,7 +37,7 @@ def test_spin_off_and_share_to_parent(env):
             return msg
 
         with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/summaries")) as resp:
-            menu(reply).get_by_text("Spin off thread…").click()
+            menu(reply).get_by_text("Spin off to…").click()
         job = resp.value.json()
         assert job["source_ids"] == [root, reply]
         pw.expect(page.locator("#spin-channel")).to_have_value(str(cid))
@@ -89,14 +90,12 @@ def test_spin_off_on_phone_without_summarizer(env):
         page.goto(env.url + "/#talks")
         page.locator(f'[data-more="{root}"]').tap()
         page.locator(f'[data-spin-off="{root}"]').tap()
-        pw.expect(page.locator("#spin-brief")).to_have_value("")
-        assert page.locator("#spin-dialog").evaluate("el => el.scrollWidth <= el.clientWidth")
-        page.locator("#spin-title").fill("Slide review")
-        page.locator("#spin-brief").fill("Check the outline.")
-        page.locator("#spin-post").tap()
+        pw.expect(page.locator("#spin-dialog")).to_be_hidden()
+        pw.expect(page.locator(".spin-heading")).to_have_text("Slides")
+        pw.expect(page.locator("#panel blockquote")).to_contain_text("Slides")
         pw.expect(page.locator("#panel .spin-link")).to_be_visible()
         page.locator("#panel .spin-link").tap()
-        pw.expect(page.locator("#panel .spin-card")).to_contain_text("Slide review")
+        pw.expect(page.locator("#panel .spin-card")).to_contain_text("Slides")
         browser.close()
 
 
@@ -123,7 +122,7 @@ def test_private_brief_is_cancelled_or_cleared_on_destination_change(env):
             msg.hover()
             msg.locator("[data-more]").click()
             with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/summaries")) as resp:
-                msg.locator("[data-spin-off]").click()
+                msg.locator("[data-spin-to]").click()
             return resp.value.json()["id"]
 
         for action in ("close", "edit", "switch"):
@@ -146,4 +145,48 @@ def test_private_brief_is_cancelled_or_cleared_on_destination_change(env):
         channel.select_option(str(target))
         pw.expect(brief).to_have_value("")
         pw.expect(page.locator("#spin-warning")).to_contain_text("#private. Members of #talks may not have access")
+        browser.close()
+
+
+def test_one_click_title_and_inline_rename(env):
+    _, token, sam = env.human("sam", display_name="Sam")
+    aid, _, agent = env.agent("plotter", owner=sam)
+    configure(env, token, aid["id"])
+    cid = sam.create_channel("talks")["id"]
+    root = sam.post(cid, "Workshop slides")["id"]
+    reply = sam.post(cid, "Prepare charts.\nUse the new data.", reply_to=root)["id"]
+    with pw.sync_playwright() as w:
+        browser = w.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
+        page = browser.new_page()
+        page.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
+        _serve_pinned_cdn(page)
+        page.goto(env.url + "/#talks")
+        page.locator(f'#messages [data-thread="{root}"]').first.click()
+        panel = page.locator("#panel-scroll")
+        msg = panel.locator(f'.msg[data-mid="{reply}"]')
+        msg.hover()
+        msg.locator("[data-more]").click()
+        msg.get_by_text("Spin off thread", exact=True).click()
+        heading = panel.locator(".spin-heading")
+        pw.expect(heading).to_have_text("Prepare charts.")
+        pw.expect(panel.locator("blockquote")).to_contain_text("Use the new data.")
+        agent.complete_summary(spin_job(agent, reply), "Workshop charts\n\nCompare both runs.")
+        pw.expect(heading).to_have_text("Workshop charts")
+        pw.expect(panel).to_contain_text("Compare both runs.")
+        panel.locator(".spin-link").click()
+        pw.expect(panel.locator(".spin-card")).to_contain_text("Workshop charts")
+        pw.expect(panel.locator(".spin-list")).to_contain_text("Workshop charts")
+
+        def rename(title):
+            panel.get_by_role("button", name="Rename spin-off").click()
+            field = panel.get_by_role("textbox", name="Spin-off title")
+            field.fill(title)
+            field.press("Enter")
+
+        rename("Two charts")
+        pw.expect(panel.locator(".spin-card")).to_contain_text("Two charts")
+        panel.locator(".spin-card").click()
+        pw.expect(heading).to_have_text("Two charts")
+        rename("Chart review")
+        pw.expect(heading).to_have_text("Chart review")
         browser.close()

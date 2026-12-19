@@ -63,6 +63,10 @@ def test_spin_off_from_read_only_source_hides_private_parent(env):
             assert sam.read(public)["messages"] == []
         child = h.post(f"/channels/{public}/messages", json=data, headers=key).json()
         assert child["spun_off_from"]["title"] == root["body"]
+        automatic = h.post(f"/channels/{public}/messages", json={"spin_off_from": root["id"]},
+                           headers={"Idempotency-Key": "automatic"})
+        assert automatic.status_code == 201
+        assert automatic.json()["spin_off_title"] == automatic.json()["body"] == "Spin-off"
     with env.http(outsider) as h:
         assert "spun_off_from" not in h.get(f'/messages/{child["id"]}').json()
         assert "Unpublished" not in h.get(f"/channels/{public}/messages").text
@@ -102,3 +106,78 @@ def test_pending_brief_yields_to_normal_summary_at_capacity(env):
     for root in roots:
         assert sam.request_summary(cid, root)["status"] == "pending"
     assert sam.summary_request(job["id"])["status"] == "cancelled"
+
+
+def spin_job(agent, after):
+    dm, = [m for m in agent.activity_page(after, wait=5)["messages"] if m["reason"] == "dm"]
+    return int(dm["body"].split("#", 1)[1].split(":")[0])
+
+
+def test_one_click_quotes_then_summarizes_without_editing_the_root(env):
+    _, token, sam = env.human("sam")
+    _, other, thom = env.human("thom", display_name="Thom")
+    aid, _, agent = env.agent("summarizer", owner=sam)
+    configure(env, token, aid["id"])
+    cid = sam.create_channel("talks")["id"]
+    root = sam.post(cid, "Workshop slides")["id"]
+    source = thom.post(cid, "  Which charts?\n@sam " + "Example " * 90, reply_to=root)["id"]
+    sam.post(cid, "Later topic", reply_to=root)
+    with env.http(token) as h:
+        r = h.post(f"/channels/{cid}/messages", headers={"Idempotency-Key": "charts"}, json={"spin_off_from": source})
+        assert r.status_code == 201
+        child = r.json()
+        assert child["spin_off_title"] == "Which charts?"
+        assert child["body"].startswith("> **Thom**\n> Which charts?\n> @sam") and child["body"].endswith("…")
+        assert not child["mentions"]
+        jid = spin_job(agent, child["id"])
+        assert agent.summary_request(jid)["source_ids"] == [root, source]
+        assert not sam.summaries(cid, root)["summaries"]
+        for _ in range(2):
+            agent.complete_summary(jid, "## **#123 in C#**\n\nCompare the last two runs.", model="demo")
+        post, brief = sam.read(cid)["messages"][-2:]
+        assert post["body"] == child["body"] and post["spin_off_title"] == "#123 in C#"
+        assert brief["reply_to"] == child["id"] and brief["sender"]["id"] == aid["id"]
+        assert brief["body"] == "Compare the last two runs."
+        item, = h.get(f"/channels/{cid}/threads/{root}/spin-offs").json()["spin_offs"]
+        assert item["title"] == post["spin_off_title"] and item["reply_count"] == 1
+    rename = f'/messages/{child["id"]}/spin-off'
+    with env.http(other) as h:
+        assert h.patch(rename, json={"title": "Mine"}).status_code == 403
+    with env.http(env.operator_token) as h:
+        assert h.patch(rename, json={"title": "Revised"}).status_code == 200
+        assert h.get(f'/messages/{child["id"]}').json()["spin_off_title"] == "Revised"
+
+
+def test_spin_off_rename_failure_and_deletion_while_pending(env):
+    _, token, sam = env.human("sam")
+    aid, _, agent = env.agent("summarizer", owner=sam)
+    configure(env, token, aid["id"])
+    cid = sam.create_channel("talks")["id"]
+    root = sam.post(cid, "Workshop slides")["id"]
+    with env.http(token) as h:
+        def start(key, **fields):
+            res = h.post(f"/channels/{cid}/messages", headers={"Idempotency-Key": key},
+                         json={"spin_off_from": root, **fields})
+            assert res.status_code == 201
+            mid = res.json()["id"]
+            return mid, spin_job(agent, mid)
+
+        child, job = start("rename")
+        assert h.patch(f"/messages/{child}/spin-off", json={"title": "My title"}).status_code == 200
+        agent.complete_summary(job, "Late title\n\nHere is the brief.")
+        post, brief = sam.read(cid)["messages"][-2:]
+        assert post["spin_off_title"] == "My title" and brief["body"] == "Here is the brief."
+
+        child, job = start("failure")
+        agent.fail_summary(job, "Unavailable")
+        last = sam.read(cid)["messages"][-1]
+        assert last["id"] == child and last["spin_off_title"] == "Workshop slides"
+
+        child, job = start("custom", body="My own brief")
+        agent.complete_summary(job, "Charts\n\nIgnored")
+        last = sam.read(cid)["messages"][-1]
+        assert last["body"] == "My own brief" and last["spin_off_title"] == "Charts"
+
+        child, job = start("delete", title="My title")
+        env.op.delete_message(cid, child)
+        assert agent.summary_request(job)["status"] == "cancelled"
