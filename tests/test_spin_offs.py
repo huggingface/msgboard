@@ -28,7 +28,8 @@ def test_spin_off_from_reply_persists_and_follows_channel_access(env):
         assert replay.json()["id"] == child["id"]
         assert h.post(post, headers=key, json=dict(data, spin_off_from=root["id"])).status_code == 409
         assert [m["id"] for m in sam.read(target)["messages"]] == [child["id"]]
-    assert any(m["id"] == child["id"] and m["reason"] == "mention" for m in sam.activity_page(0)["messages"])
+    mention, = [m for m in sam.activity_page(0)["messages"] if m["id"] == child["id"]]
+    assert mention["reason"] == "mention" and mention["spin_off_title"] == data["title"]
     last = sam.post(target, "Looks good", reply_to=child["id"])
     env.restart()
     with env.http(token) as h:
@@ -155,6 +156,12 @@ def test_one_click_quotes_then_summarizes_without_editing_the_root(env):
     with env.http(env.operator_token) as h:
         assert h.patch(rename, json={"title": "Revised"}).status_code == 200
         assert h.get(f'/messages/{child["id"]}').json()["spin_off_title"] == "Revised"
+    match, = sam.search("Which charts is:root")["messages"]
+    assert match["id"] == child["id"] and match["spin_off_title"] == "Revised"
+    sam.pin(cid, child["id"])
+    with env.http(token) as h:
+        pin, = h.get(f"/channels/{cid}/pins").json()["pins"]
+        assert pin["spin_off_title"] == "Revised"
 
 
 def test_spin_off_rename_failure_and_deletion_while_pending(env):

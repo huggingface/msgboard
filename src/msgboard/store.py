@@ -1981,14 +1981,15 @@ MESSAGE_SELECT = """
 SELECT m.*, p.external_id AS s_external_id, p.identity_type AS s_identity_type,
        p.display_name AS s_display_name, p.role AS s_role, substr(av.sha256, 1, 12) AS s_avatar,
        p.pattern_seed AS s_pattern, p.disabled AS s_disabled, p.suspended_at AS s_suspended_at,
-       p.joined_via AS s_joined_via
+       p.joined_via AS s_joined_via, so.child_id AS spin_off_id, so.title AS spin_off_title
 FROM messages m JOIN principals p ON p.id = m.sender_id
 LEFT JOIN avatars av ON av.principal_id = m.sender_id
+LEFT JOIN spin_offs so ON so.child_id = m.id
 """
 
 
 def _message_json(row) -> dict:
-    return {
+    message = {
         "id": row["id"],
         "channel_id": row["channel_id"],
         "seq": row["seq"],
@@ -2016,6 +2017,10 @@ def _message_json(row) -> dict:
         "pinned": None,     # filled in by _attach_pins where messages are read
         "progress": None,   # filled in by _attach_progress where messages are read
     }
+    # A child title belongs to its own channel. Parent metadata needs a separate access check.
+    if row["spin_off_id"] is not None:
+        message["spin_off_title"] = row["spin_off_title"] or _thread_title(row["body"])
+    return message
 
 
 def _attach_pins(conn, messages: list[dict], viewer: Principal | None = None) -> None:
@@ -2341,14 +2346,14 @@ def post_message(conn, p: Principal, channel_id: int, request_id: str, normalize
         parent, origin = _readable_message(conn, p, source)
         shareable = can_copy_spin_off(conn, origin, channel_id)
         title = normalized.get("title") or (_thread_title(parent["body"]) if shareable else "Spin-off")
-        if normalized.get("quote_source"):
+        if not body.strip():
             if shareable:
                 author = parent["s_display_name"] or parent["s_external_id"]
                 text = parent["body"].strip()
                 excerpt = text[:500].rstrip() + ("…" if len(text) > 500 else "")
                 body = f"> **{author}**\n> " + excerpt.replace("\n", "\n> ")
             else:
-                body = "Spin-off"
+                body = "Spun off from another thread." if "title" in normalized else "Spin-off"
     seq = channel["next_seq"]
     cur = conn.execute(
         """INSERT INTO messages (channel_id, seq, sender_id, body, reply_to, attachments,
@@ -2416,14 +2421,15 @@ def post_message(conn, p: Principal, channel_id: int, request_id: str, normalize
             _bump_edit_rev(conn, channel_id, prior_running)
     if channel["kind"] == "dm":
         _unhide_dm_for_members(conn, channel_id, p.id, thread_id, cur.lastrowid)
+    if source is not None:
+        conn.execute("""INSERT INTO spin_offs(child_id, parent_id, title, title_locked, post_brief)
+                        VALUES (?, ?, ?, ?, ?)""",
+                     (cur.lastrowid, source, title, "title" in normalized, bool(normalized.get("quote_source"))))
     row = conn.execute(MESSAGE_SELECT + " WHERE m.id = ?", (cur.lastrowid,)).fetchone()
     out = _message_json(row)
     _attach_mentions(conn, [out], p)
     _attach_reactions(conn, [out], p.id, p)
     if source is not None:
-        conn.execute("""INSERT INTO spin_offs(child_id, parent_id, title, title_locked, post_brief)
-                        VALUES (?, ?, ?, ?, ?)""",
-                     (out["id"], source, title, "title" in normalized, bool(normalized.get("quote_source"))))
         _attach_parents(conn, [out], p)
     out["progress"] = out_progress
     return out, True
@@ -2553,18 +2559,17 @@ def _thread_title(body: str) -> str:
 
 
 def _attach_parents(conn, messages: list[dict], viewer: Principal) -> None:
-    roots = {m["id"]: m for m in messages if m["thread_id"] is None}
+    roots = {m["id"]: m for m in messages if "spin_off_title" in m}
     if not roots:
         return
     for row in conn.execute(f"""
-            SELECT s.child_id, s.parent_id, s.title, root.body, origin.title AS parent_title, c.id, c.kind
+            SELECT s.child_id, s.parent_id, root.body, origin.title AS parent_title, c.id, c.kind
             FROM spin_offs s JOIN messages m ON m.id = s.parent_id
             JOIN messages root ON root.id = COALESCE(m.thread_id, m.id)
             LEFT JOIN spin_offs origin ON origin.child_id = root.id
             JOIN channels c ON c.id = m.channel_id
             WHERE s.child_id IN ({",".join("?" * len(roots))})""", tuple(roots)):
         child = roots[row["child_id"]]
-        child["spin_off_title"] = row["title"] or _thread_title(child["body"])
         if can_see(conn, viewer, row):
             child["spun_off_from"] = {
                 "id": row["parent_id"], "channel_id": row["id"],

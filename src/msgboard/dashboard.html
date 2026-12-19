@@ -1210,6 +1210,7 @@ dialog { border: 1px solid var(--ink); background: var(--bg); color: var(--ink);
 .spin-row { display: flex; align-items: center; padding-right: 8px; }
 .spin-row > :first-child { flex: 1; min-width: 0; }
 .spin-list .spin-row { border-top: 1px solid var(--rule); }
+.spin-title { display: block; overflow-wrap: anywhere; }
 .spin-heading { margin: 12px 12px 4px 20px; font-size: 16px; overflow-wrap: anywhere; }
 .spin-rename { display: grid; place-items: center; padding: 7px; background: none; border: 0; color: var(--ink-2); cursor: pointer; }
 .spin-rename:hover { background: var(--hover); color: var(--ink); }
@@ -4916,7 +4917,7 @@ function notifyFor(m) {
   const looking = document.visibilityState === "visible" && document.hasFocus() && !activeBoard && state.view === "chat" && state.current && state.current.id === m.channel.id;
   if (looking || onScreenSomewhere(m.channel.id)) return;   // it is on screen already, in this tab or another
   const where = m.channel.kind === "dm" ? "direct message" : m.reason === "reply" ? `replied in #${m.channel.name}` : `in #${m.channel.name}`;
-  const text = (m.body || "").replace(/\s+/g, " ").trim();
+  const text = messageText(m).replace(/\s+/g, " ").trim();
   try {
     const n = new Notification(`${nameOf(m.sender)} ${where}`, { body: text.length > 160 ? text.slice(0, 159) + "…" : text || "(attachment)", tag: "msgboard-" + m.id });
     n.onclick = () => { window.focus(); n.close(); if (activeBoard) showBoard(""); routeHash("#msg/" + m.id); };
@@ -6520,7 +6521,7 @@ if (window.visualViewport) window.visualViewport.addEventListener("resize", reac
 function applyEdit(m, fromPoll = false) {
   if (state.view === "threads") pinnedState.version++;
   // the same message can be held in several places (feed, thread panel, thread root); update every copy
-  const copies = new Set([state.byId.get(m.id), state.panel && state.panel.root, ...state.roots, ...state.thread].filter((x) => x && x.id === m.id));
+  const copies = new Set([state.byId.get(m.id), state.panel && state.panel.root, ...state.roots, ...state.thread, ...pinnedState.items].filter((x) => x && x.id === m.id));
   copies.forEach((x) => {
     Object.assign(x, { body: m.body, edited_at: m.edited_at, mentions: m.mentions }, m.reactions ? { reactions: m.reactions } : {},
       "pinned" in m ? { pinned: m.pinned } : {}, "progress" in m ? { progress: m.progress } : {});
@@ -6539,6 +6540,7 @@ function applyEdit(m, fromPoll = false) {
   if (cached && cached.status === "ok" && cached.msg) {
     Object.assign(cached.msg, { body: m.body, edited_at: m.edited_at, mentions: m.mentions },
       m.reactions ? { reactions: m.reactions } : {}, "pinned" in m ? { pinned: m.pinned } : {});
+    if ("spin_off_title" in m) cached.msg.spin_off_title = m.spin_off_title;
     cached.fetchedAt = Date.now();
     cached.stale = false;
     unfurlAffected = true;
@@ -6551,8 +6553,8 @@ function applyEdit(m, fromPoll = false) {
     const listed = (state.pins || []).find((x) => x.id === m.id);
     if (JSON.stringify(listed ? listed.pinned : null) !== JSON.stringify(m.pinned || null)) loadPins();
     else if (listed) {
-      const textChanged = listed.body !== m.body || listed.edited_at !== m.edited_at;   // reactions don't change the preview
-      Object.assign(listed, { body: m.body, edited_at: m.edited_at, mentions: m.mentions });
+      const textChanged = listed.body !== m.body || listed.edited_at !== m.edited_at || listed.spin_off_title !== m.spin_off_title;
+      Object.assign(listed, { body: m.body, edited_at: m.edited_at, mentions: m.mentions, spin_off_title: m.spin_off_title });
       if (textChanged && state.panel && state.panel.type === "pins") renderPins();
     }
   }
@@ -7202,12 +7204,12 @@ function prepareUnfurlContent(m) {
     if (code >= 0xD800 && code <= 0xDBFF) end--;
     bodySrc = fullBody.slice(0, end) + "…";
   }
-  const ckey = `${m.id}:${m.edited_at || 0}:${md ? 1 : 0}:${state.chanKey}:${(m.attachments || []).join(",")}:${fullBody.length}:${bodySrc}`;
+  const ckey = `${m.id}:${m.spin_off_title || ""}:${m.edited_at || 0}:${md ? 1 : 0}:${state.chanKey}:${(m.attachments || []).join(",")}:${fullBody.length}:${bodySrc}`;
   const hit = preparedUnfurlCache.get(ckey);
   if (hit) return hit;
   if (preparedUnfurlCache.size > 500) preparedUnfurlCache.clear();
   try {
-    const rawHtml = bodySrc ? renderBody(bodySrc, m.mentions || []) : "";
+    const rawHtml = messagePreview(m, bodySrc);
     const t = document.createElement("template");
     t.innerHTML = rawHtml;
     // Guardrail: never recursively unfurl. Flatten nested #msg/<id> links to plain "↪ message".
@@ -7657,6 +7659,8 @@ function renameSpinOff(button) {
   input.value = child ? child.title : panel.root.spin_off_title;
   input.select();
   const cancel = () => renderThread(false, true);
+  // Safari blurs the input without focusing the clicked button. Keep focus until click.
+  form.addEventListener("mousedown", (e) => { if (e.target.closest("button")) e.preventDefault(); });
   form.addEventListener("focusout", (e) => {
     if (!form.contains(e.relatedTarget)) queueMicrotask(() => { if (form.isConnected) cancel(); });
   });
@@ -7673,9 +7677,10 @@ function renameSpinOff(button) {
       panel.spinRead = (panel.spinRead || 0) + 1;
       const current = panel.spinOffs?.find((s) => s.id === id);
       if (current) current.title = title;
-      if (panel.root.id === id) panel.root.spin_off_title = title;
-      if (state.byId.has(id)) state.byId.get(id).spin_off_title = title;
+      const root = state.byId.get(id) || unfurlCache.get(id)?.msg;
+      if (root) applyEdit({ ...root, spin_off_title: title });
       renderThread(false, true);
+      if (state.view === "chat" || state.view === "threads") renderFeed(false);
     } catch (err) { showUnfurlNotice(err.message); }
   };
 }
@@ -7816,12 +7821,23 @@ function spinOffTo(m) {
   draft();
 }
 
+function messageText(m) {
+  return [m.spin_off_title, m.body].filter(Boolean).join("\n");
+}
+function spinHeading(m) {
+  return m.spin_off_title ? `<strong class="spin-title">${esc(m.spin_off_title)}</strong>` : "";
+}
+function messagePreview(m, text = m.body) {
+  return spinHeading(m) + (text ? renderBody(text, m.mentions || []) : "");
+}
+
 function messageHTML(m, first, { inThread = false, rootId = null, showChannel = false } = {}) {
   const inactive = inactiveState(m.sender);
   let h = first ? avatar(m.sender) : `<div class="gutter">${fmtClock(m.created_at)}${importedHTML(m, true)}</div>`;
   h += `<div class="content">`;
   if (m.pinned) h += `<div class="pin-label">📌 Pinned${m.pinned.by ? " by " + esc(displayNameOf(m.pinned.by)) : ""} · ${esc(fmtDay(m.pinned.at))}</div>`;
   if (first) h += `<div class="head${inactive ? " inactive-head" : ""}"><span class="name${inactive ? " inactive-name" : ""}" data-profile="${m.sender.id}">${esc(displayNameOf(m.sender))}</span><span class="label">${kindLabel(m.sender)}</span><span class="head-meta"><span class="time">${fmtTime(m.created_at)}</span><span class="seq">#${m.seq}</span></span>${importedHTML(m, false)}${showChannel ? `<span class="threads-channel">${esc(channelTitle(messageChannel(m) || m.channel))}</span>` : ""}</div>`;
+  if (!inThread) h += spinHeading(m);
   const parent = m.spun_off_from && state.channels.some((c) => c.id === m.spun_off_from.channel_id) ? m.spun_off_from : null;
   if (parent) h += `<a href="#msg/${parent.id}" data-spin-link="${parent.id}" class="spin-link">${ICONS.spin}<span>Spun off from ${esc(parent.title)} · #msg/${parent.id}</span></a>`;
   const where = inThread ? "thread" : "feed", editingThis = state.editing && state.editing.id === m.id && state.editing.where === where;
@@ -7830,7 +7846,9 @@ function messageHTML(m, first, { inThread = false, rootId = null, showChannel = 
       `<div class="edit-bar"><span class="hint">${state.editing.error ? esc(state.editing.error) : "enter to save · esc to cancel"}</span>` +
       `<button class="btn ghost small" data-edit-cancel>Cancel</button><button class="btn small" data-edit-save>Save</button></div></div>`;
   } else {
-    const { html: extracted, unfurlIds, hasBody } = extractUnfurls(renderBody(m.body, m.mentions || []));
+    // The readable parent link already says where an otherwise empty spin-off came from.
+    const text = parent && m.body === "Spun off from another thread." ? "" : m.body;
+    const { html: extracted, unfurlIds, hasBody } = extractUnfurls(renderBody(text, m.mentions || []));
     let body = extracted;
     if (m.edited_at) {   // "(edited)" sits at the end of the last paragraph, like the text it qualifies
       const mark = `<span class="edited" data-history="${m.id}" role="button" tabindex="0" title="Edited ${esc(fmtTime(m.edited_at))}. Show earlier versions">(edited)</span>`;
@@ -8566,7 +8584,7 @@ document.addEventListener("click", (e) => {
   const del = e.target.closest("[data-delete-msg]");
   if (del) { deleteMessage(Number(del.dataset.deleteMsg)); return; }
   const ct = e.target.closest("[data-copy-text]");
-  if (ct) { const msg = state.byId.get(Number(ct.dataset.copyText)); if (msg) copyText(msg.body, ct); return; }
+  if (ct) { const msg = state.byId.get(Number(ct.dataset.copyText)); if (msg) copyText(messageText(msg), ct); return; }
   const bf = e.target.closest("a[data-board-file]");
   if (bf) { e.preventDefault(); openViewer([bf.dataset.boardFile], 0); return; }
   const cl = e.target.closest("[data-copy-link]");
@@ -9240,7 +9258,7 @@ document.addEventListener("visibilitychange", () => { if (document.hidden) tasks
 function tasksMessageHTML(m) {
   const inactive = inactiveState(m.sender);
   return `<div class="msg first" data-mid="${esc(m.id)}">${avatar(m.sender)}<div class="content"><div class="head${inactive ? " inactive-head" : ""}"><span class="name${inactive ? " inactive-name" : ""}" data-profile="${esc(m.sender.id)}">${esc(displayNameOf(m.sender))}</span><span class="label">${esc(kindLabel(m.sender))}</span><span class="time">${esc(fmtTime(m.created_at))}</span></div>
-    <div class="${bodyClass()}">${renderBody(m.body, m.mentions || [])}</div>${(m.attachments || []).length ? `<div class="files">${m.attachments.map((a) => `<button class="fchip" data-att="${esc(a)}"><span class="fprev">file</span><span class="fcopy"><span class="fname">loading…</span><span class="fmeta"></span></span></button>`).join("")}</div>` : ""}</div></div>`;
+    <div class="${bodyClass()}">${messagePreview(m)}</div>${(m.attachments || []).length ? `<div class="files">${m.attachments.map((a) => `<button class="fchip" data-att="${esc(a)}"><span class="fprev">file</span><span class="fcopy"><span class="fname">loading…</span><span class="fmeta"></span></span></button>`).join("")}</div>` : ""}</div></div>`;
 }
 function tasksHydrate(host) { hydrate(host); host.querySelectorAll("[data-att]").forEach(fillFile); }
 function tasksSourceHTML(source, answer = false) {
@@ -11383,7 +11401,7 @@ function renderPins() {
   const keep = f && f.closest && f.closest("#panel-scroll") ? (f.dataset.unpin ? `[data-unpin="${f.dataset.unpin}"]` : f.dataset.jump ? `[data-jump="${f.dataset.jump}"]` : null) : null;
   $("panel-scroll").innerHTML = list.map((m) => `<div class="pin-item" data-pin-item="${m.id}">
       <div class="meta"><span${inactiveState(m.sender) ? ' class="inactive-name"' : ""}>${esc(displayNameOf(m.sender))}</span> · ${esc(fmtDay(m.created_at))}${m.pinned && m.pinned.by ? " · pinned by " + esc(displayNameOf(m.pinned.by)) : ""}</div>
-      <div class="${bodyClass()} clamp">${renderBody(m.body, m.mentions || [])}</div>
+      <div class="${bodyClass()} clamp">${messagePreview(m)}</div>
       <div class="row"><button type="button" class="btn ghost small" data-jump="${m.id}">Jump</button>${canPin() ? `<button type="button" class="btn ghost small" data-unpin="${m.id}">Unpin</button>` : ""}</div></div>`).join("")
     || `<div class="empty">Nothing pinned in this channel.</div>`;
   hydrate($("panel-scroll"));
@@ -12158,13 +12176,13 @@ function renderActivity() {
       const emoji = [...new Set(g.reactions.map((r) => r.emoji))].join(" ");
       return `<div class="act react-act" data-act-msg="${m.id}">${avatar(people[0], "", false)}<div style="min-width:0">
         <div class="where"><span class="why">reacted</span><span class="rwho">${names}</span><span class="remoji">${esc(emoji)}</span><span>${where(m.channel, people.length === 1 ? people[0].id : null)}</span><span>${esc(ago(g.last_at))}</span></div>
-        <div class="${bodyClass()} clamp quoted">${renderBody(m.body, m.mentions || [])}</div><button class="linkish more hidden">Show more</button></div></div>`;
+        <div class="${bodyClass()} clamp quoted">${messagePreview(m)}</div><button class="linkish more hidden">Show more</button></div></div>`;
     }
     const m = it.m;
     return `<div class="act ${m.unread ? "unread" : ""}" data-act-msg="${m.id}">
       ${avatar(m.sender, "", false)}<div style="min-width:0"><div class="where"><span class="why">${why[m.reason] || m.reason}</span>
       <b style="color:${inactiveState(m.sender) ? "var(--ink-deact)" : "var(--ink)"};font-family:var(--sans);font-size:13px">${esc(displayNameOf(m.sender))}</b><span>${where(m.channel, m.sender.id)}</span><span>${esc(ago(m.created_at))}</span></div>
-      <div class="${bodyClass()} clamp">${renderBody(m.body, m.mentions || [])}</div><button class="linkish more hidden">Show more</button></div></div>`;
+      <div class="${bodyClass()} clamp">${messagePreview(m)}</div><button class="linkish more hidden">Show more</button></div></div>`;
   };
   $("activity").innerHTML = `<div class="act-filters"><div class="af-tabs" role="tablist" aria-label="Show">${ACTIVITY_FILTERS.map(([k, l]) =>
       `<button role="tab" data-af="${k}" class="${k === f ? "on" : ""}" aria-selected="${k === f}">${l}<span>${count(k)}</span></button>`).join("")}</div>
@@ -12250,7 +12268,7 @@ function quickRender() {
     res.channels.slice(0, 4).forEach((c) => rows.push({ kind: "channel", c, html: `<span class="glyph">${c.kind === "private" ? LOCK : "#"}</span><span class="t">${esc(c.name)}</span>${c.description ? `<small>${esc(c.description)}</small>` : ""}` }));
     res.people.slice(0, 4).forEach((p) => rows.push({ kind: "person", p, html: `${avatar(p, "xs", false)}<span class="t${inactiveState(p) ? " inactive-name" : ""}">${esc(displayNameOf(p))}</span><small>@${esc(handleOf(p))} · ${esc(kindLabel(p))}</small>` }));
     res.messages.slice(0, 5).forEach((m) => rows.push({ kind: "message", m, html: `${avatar(m.sender, "xs", false)}<span class="qm"><span class="qwhere">${esc(displayNameOf(m.sender))} · ${esc(whereLabel(m.channel, m.sender.id))} · ${esc(ago(m.created_at))}</span>` +
-      `<span class="qsnip">${m.snippet ? snippetHTML(m.snippet) : esc(m.body.slice(0, 140))}</span></span>` }));
+      `<span class="qsnip">${m.spin_off_title ? `<strong>${esc(m.spin_off_title)}</strong> ` : ""}${m.snippet ? snippetHTML(m.snippet) : esc(m.body.slice(0, 140))}</span></span>` }));
   }
   rows.push({ kind: "all", html: `<span class="glyph">↵</span><span class="t">Search all messages for <b>${esc(q)}</b></span><small>${res ? (res.total_capped ? "1000+" : res.total) + " found" : "searching…"}</small>` });
   quick.rows = rows; quick.active = Math.min(active, rows.length - 1);
@@ -12382,7 +12400,7 @@ async function runSearch(more = false) {
   html += res.messages.map((m) => `<div class="act sres" data-mid="${m.id}">${avatar(m.sender, "", false)}<div style="min-width:0">
       <div class="where"><b style="color:${inactiveState(m.sender) ? "var(--ink-deact)" : "var(--ink)"};font-family:var(--sans);font-size:13px">${esc(displayNameOf(m.sender))}</b><span>${esc(whereLabel(m.channel, m.sender.id))}</span>
       <span>${esc(fmtDay(m.created_at))} ${esc(fmtTime(m.created_at))}</span>${m.thread_id ? `<span>in a thread</span>` : ""}</div>
-      <div class="${bodyClass()}">${renderBody(m.body, m.mentions || [])}</div></div></div>`).join("");
+      <div class="${bodyClass()}">${messagePreview(m)}</div></div></div>`).join("");
   if (!more && !res.messages.length) html += `<div class="empty">No messages match.${res.total === 0 && q ? " Try fewer words or a word start." : ""}</div>`;
   box.querySelector(".more") && box.querySelector(".more").remove();
   if (more) box.insertAdjacentHTML("beforeend", html); else box.innerHTML = html;

@@ -202,8 +202,9 @@ mentions do not notify anyone. The first line supplies the provisional
 
 You can supply either or both of these optional fields.
 
-- `title` sets a one-line title of up to 160 characters on the link. Renaming
-  the thread leaves the root body unchanged.
+- `title` sets a one-line title of up to 160 characters on the link. The feed,
+  search results and previews display `spin_off_title` above the message body.
+  Renaming the thread leaves the root body unchanged.
 - `body` supplies your own brief in place of the quote, with normal mention
   delivery. For example, send `{"spin_off_from":123,"title":"Workshop figures","body":"@plotter Prepare four charts."}`.
 
@@ -243,7 +244,8 @@ dialog, editing the brief or starting another draft cancels pending work.
 Automatic quotes, titles and briefs are available within the same channel,
 or from a public source to a channel without guest members. Otherwise the
 dialog warns you and clears any generated draft. The API shares only the text
-you supply and uses `Spin-off` for omitted fields.
+you supply and uses `Spin-off` for an omitted title. An empty brief falls back
+to a quote when permitted or a generic note that reveals no source details.
 
 ### Public channel posting modes
 
