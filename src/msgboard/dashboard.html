@@ -98,6 +98,14 @@ aside .brand .tabs-reveal { display: none; }
 body.tabs-hidden #board-tabs { display: none; }
 body.tabs-hidden aside .brand .tabs-reveal { display: grid; }
 .tabs-reveal .boards-ico { width: 14px; height: 14px; }
+/* Launcher top bar: a host that draws the switch and this board's own buttons (welcome, analytics, settings) in its
+   own bar asks for the brand row to go; the buttons stay in the page, hidden, and the host presses them by message */
+body.am-chrome aside .brand { display: none; }
+body.am-chrome .am-switch-mobile { display: none !important; }   /* phones: the way back is in the host's bar too */
+/* while the host sets light/dark, the board's own picker would save a choice that does not show */
+#scheme-hosted { display: none; }
+body.am-scheme #scheme-hosted { display: block; }
+body.am-scheme #scheme-picks, body.am-scheme #scheme-hosted + p { display: none; }
 /* Launcher host switch: only injected when framed inside a launcher */
 aside .brand button.am-switch { position: relative; color: var(--am-host-color, var(--accent, var(--ink))); }
 aside .brand button.am-switch:hover, .am-switch-mobile:hover { opacity: 0.75; }
@@ -3689,6 +3697,7 @@ try { applyScheme(localStorage.getItem("msgboard:scheme")); } catch {}
   <p id="notify-status" class="small" role="status"></p>
   <h3>Appearance</h3>
   <div class="scheme-picks" id="scheme-picks" role="radiogroup" aria-label="Appearance"></div>
+  <p class="small" id="scheme-hosted">Light or dark follows the switch in the top bar while this board is open here.</p>
   <p class="small">Light or dark, or follow your device's setting. Only you see it, and it follows your account across browsers.</p>
   <h3>Theme</h3>
   <div class="theme-picks" id="theme-picks" role="radiogroup" aria-label="Theme"></div>
@@ -5083,9 +5092,10 @@ function applyTheme(prefs) {
   markScrollingCode(document);
 }
 const SCHEMES = [["", "System"], ["light", "Light"], ["dark", "Dark"]];
+var amScheme = "";   // "light" | "dark" while a launcher with its own top bar sets the scheme; shown, never saved
 function applyAppearance(prefs) {
   const mode = (prefs && prefs.appearance) || "";
-  applyScheme(mode);
+  applyScheme(amScheme || mode);
   if (mode) store.set("scheme", mode); else store.del("scheme");
 }
 function renderThemePrefs() {
@@ -5263,9 +5273,21 @@ function amPublicChannelId() {
   const c = state.current;
   return c && c.kind === "public" && !c.archived && Number.isInteger(c.id) && c.id > 0 ? c.id : null;
 }
+// The host's top bar shows this board's own buttons; tell it which ones this person has and which page is open.
+let amLastChrome = "";
+function amReportChrome() {
+  if (!EMBED_PARENT || !amHost || !amHost.chrome) return;
+  const shown = (id) => { const b = $(id); return !!(b && state.me && !b.classList.contains("hidden")); };
+  const msg = { type: "am:chrome", welcome: shown("welcome-open"), analytics: shown("analytics-open"), settings: shown("settings-open"),
+    view: state.view === "settings" || state.view === "analytics" ? state.view : "" };
+  const key = JSON.stringify(msg); if (key === amLastChrome) return;
+  amLastChrome = key; window.parent.postMessage(msg, EMBED_PARENT);
+}
 function paintAmSwitch() {
   const on = !!(EMBED_PARENT && amHost);
   document.body.classList.toggle("am-hosted", on);
+  document.body.classList.toggle("am-chrome", on && amHost.chrome);
+  amReportChrome();
   const hostName = (on && amHost.label) || "launcher";
   const label = `Switch to ${hostName}`;
   const brand = document.querySelector("aside .brand");
@@ -5429,6 +5451,13 @@ window.addEventListener("message", (e) => {
   if (EMBED_PARENT && e.source === window.parent && e.origin === EMBED_PARENT && d.type === "msgboard:ping") {
     window.parent.postMessage({ type: "msgboard:hello", version: 1 }, EMBED_PARENT); return;
   }
+  if (EMBED_PARENT && e.source === window.parent && e.origin === EMBED_PARENT && d.type === "am:chrome-open") {
+    // the host pressed one of this board's own buttons in its top bar: only the ones this person can see here
+    const id = { welcome: "welcome-open", analytics: "analytics-open", settings: "settings-open" }[d.target];
+    const b = id && amHost && amHost.chrome && state.me ? $(id) : null;
+    if (b && !b.classList.contains("hidden")) b.click();
+    return;
+  }
   if (EMBED_PARENT && e.source === window.parent && e.origin === EMBED_PARENT && d.type === "msgboard:tabs") {
     paintTabsReveal(!!d.hidden); return;
   }
@@ -5439,7 +5468,12 @@ window.addEventListener("message", (e) => {
     const icon = parseAmIcon(d.icon);
     const color = parseAmColor(d.color);
     const prev = amHost;
-    amHost = { agents, label, agentsModal, icon, color };
+    const chrome = d.chrome === true;
+    amHost = { agents, label, agentsModal, icon, color, chrome };
+    amLastChrome = "";   // a host handshake always gets a fresh report
+    const scheme = chrome && (d.scheme === "light" || d.scheme === "dark") ? d.scheme : "";
+    document.body.classList.toggle("am-scheme", !!scheme);
+    if (scheme !== amScheme) { amScheme = scheme; if (state.me) applyAppearance(state.me.prefs); else applyScheme(amScheme || store.get("scheme")); }
     amLastSwitchVisible = null;   // always re-report visibility after a host handshake
     paintAmSwitch();
     if (state.panel && state.panel.type === "profile") {
@@ -5988,6 +6022,7 @@ function renderChannels() {
   reportUnread(total);
   noteFront();   // the channel on screen may have changed
   $("settings-open").classList.toggle("on", state.view === "settings");
+  amReportChrome();
   $("tasks-open").classList.toggle("active", state.view === "tasks"); tasksPaintBadge();
   $("threads-open").classList.toggle("active", state.view === "threads");
   $("browse-open").classList.toggle("active", state.view === "browse");
@@ -13249,7 +13284,7 @@ function analyticsRange() {
   const to = (Math.floor(Date.now() / 1000 / DAY_S) + 1) * DAY_S;   // the end of today (UTC), exclusive
   return { days: r.days, from: to - r.days * DAY_S, to };
 }
-function leaveAnalytics() { $("analytics").classList.add("hidden"); $("analytics-open").classList.remove("on"); }
+function leaveAnalytics() { $("analytics").classList.add("hidden"); $("analytics-open").classList.remove("on"); setTimeout(amReportChrome, 0); }
 async function openAnalytics() {
   if (!canAnalytics()) return;
   leaveBrowse();
@@ -13259,7 +13294,7 @@ async function openAnalytics() {
   state.current = null; closePanel(); renderChannels();
   history.replaceState(null, "", location.pathname + "#analytics");
   $("chat-view").style.display = "none"; $("settings").classList.add("hidden"); $("activity").classList.add("hidden"); $("search").classList.add("hidden");
-  $("analytics").classList.remove("hidden"); $("analytics-open").classList.add("on");
+  $("analytics").classList.remove("hidden"); $("analytics-open").classList.add("on"); amReportChrome();
   $("ch-title").innerHTML = "Analytics"; $("ch-desc").textContent = ""; $("ch-meta").textContent = "";
   $("members-open").classList.add("hidden"); $("ch-info").classList.add("hidden"); $("ch-doc").classList.add("hidden"); $("ch-pins").classList.add("hidden"); $("ch-join").classList.add("hidden"); closeInfo();
   $("analytics").innerHTML = `<div class="empty">Loading…</div>`;
