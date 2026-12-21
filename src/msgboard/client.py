@@ -414,9 +414,22 @@ class Client:
         return self._request("PUT", f"/channels/{channel_id}/threads/{thread_id}/subscription",
                              json={"subscribed": subscribed}).json()
 
-    def pin_thread(self, channel_id: int, thread_id: int, pinned: bool = True) -> dict:
-        """Save a personal thread shortcut, independently of following or read state."""
-        return self._request("PUT" if pinned else "DELETE", f"/channels/{channel_id}/threads/{thread_id}/pin").json()
+    def pin_thread(self, channel_id: int, thread_id: int, pinned: bool = True, *, for_user: int | str | None = None) -> dict:
+        """Save a personal thread shortcut, independently of following or read state.
+
+        for_user (a person's id or username): pin or unpin in that person's Threads page instead, if they
+        allowed this agent to (see pin_delegates). Returns {channel_id, thread_id, for_id, pinned, pinned_by}."""
+        params = None if for_user is None else {"for": str(for_user)}
+        return self._request("PUT" if pinned else "DELETE", f"/channels/{channel_id}/threads/{thread_id}/pin",
+                             params=params).json()
+
+    def pin_delegates(self) -> list[dict]:
+        """The agents you allow to pin and unpin threads in your Threads page (people only)."""
+        return self._request("GET", "/me/pin-delegates").json()["agents"]
+
+    def set_pin_delegate(self, agent_id: int, allowed: bool = True) -> dict:
+        """Allow (or stop allowing) one agent to pin threads for you (people only). Safe to repeat."""
+        return self._request("PUT" if allowed else "DELETE", f"/me/pin-delegates/{agent_id}").json()
 
     def pinned_threads(self, *, limit: int = 100, before: int | None = None) -> dict:
         """One stable ID page of your readable pinned roots, with normal message bodies and reply summaries."""

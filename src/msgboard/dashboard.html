@@ -3690,6 +3690,7 @@ try { applyScheme(localStorage.getItem("msgboard:scheme")); } catch {}
 <div id="preferences-parking" hidden><section id="personal-preferences">
   <div id="device-signin-preferences" class="device-signin-prefs"></div>
   <div id="ping-trust-preferences" class="trust-prefs"></div>
+  <div id="pin-delegate-preferences" class="trust-prefs"></div>
   <div id="summary-preferences" class="summary-prefs"></div>
   <h3>Notifications</h3>
         <label class="show-private hidden" id="notify-row" title="A system notification when someone mentions you, replies in your threads or sends you a DM, while this board is open in a tab"><input type="checkbox" id="notify-on"> Notify me in this browser</label>
@@ -10338,7 +10339,10 @@ async function refreshPinnedThreads(force = false) {
       before = res.next_cursor;
     }
     // An unchanged poll must not rebuild actions, keyboard focus, or a live editor.
-    const changed = !pinnedState.loaded || JSON.stringify(pinnedState.items) !== JSON.stringify(rows);
+    // Live updates can mutate the listed roots in place (unread counts, last reply), so the JSON comparison
+    // alone can miss a change of order: also compare which threads have unread replies with the last render.
+    const unreadKey = rows.map((m) => m.id + ":" + ((m.pinned_unread || 0) > 0 ? 1 : 0) + ":" + (m.replies?.last_at || "")).join(",");
+    const changed = !pinnedState.loaded || JSON.stringify(pinnedState.items) !== JSON.stringify(rows) || unreadKey !== pinnedState.renderedKey;
     pinnedState.items = rows.map((m) => {
       const known = state.byId.get(m.id);
       if (known && state.view === "threads") { Object.assign(known, m); return known; }
@@ -10387,23 +10391,37 @@ function renderPinnedThreads() {
   const box = $("messages"), sc = $("scroll"), restore = keepAnchor(sc);
   if (holdWhileScrolling("feed", renderPinnedThreads)) return;
   const restoreSummaryFocus = keepInlineSummaryFocus();
-  const mode = store.get("threads-sort") === "channel" ? "channel" : "recent";
+  const saved = store.get("threads-sort");
+  const mode = saved === "channel" || saved === "recent" ? saved : "unread";
+  // Unread first: a thread read while it is open stays in the unread group until you open another one,
+  // so the list does not jump away under you while you read.
+  const openId = state.panel?.type === "thread" ? state.panel.root?.id : null;
+  const sticky = new Set(pinnedState.items.filter((m) => (m.pinned_unread || 0) > 0).map((m) => m.id));
+  if (openId && pinnedState.unreadShown?.has(openId)) sticky.add(openId);
+  pinnedState.unreadShown = sticky;
+  pinnedState.renderedKey = pinnedState.items.map((m) => m.id + ":" + ((m.pinned_unread || 0) > 0 ? 1 : 0) + ":" + (m.replies?.last_at || "")).join(",");
   const rows = pinnedState.items.slice().sort((a, b) => {
     const byChannel = mode === "channel" ? (channelTitle(messageChannel(a) || a.channel).localeCompare(channelTitle(messageChannel(b) || b.channel), undefined, { sensitivity: "base" }) || a.channel_id - b.channel_id) : 0;
-    return byChannel || (b.replies?.last_at || b.created_at) - (a.replies?.last_at || a.created_at) || b.id - a.id;
+    const byUnread = mode === "unread" ? sticky.has(b.id) - sticky.has(a.id) : 0;
+    return byChannel || byUnread || (b.replies?.last_at || b.created_at) - (a.replies?.last_at || a.created_at) || b.id - a.id;
   });
-  box.innerHTML = `<div class="threads-toolbar"><button class="btn ghost small ${mode === "recent" ? "on" : ""}" data-threads-sort="recent">Last reply${mode === "recent" ? " ↓" : ""}</button><button class="btn ghost small ${mode === "channel" ? "on" : ""}" data-threads-sort="channel">Channel${mode === "channel" ? " ↑" : ""}</button></div>`;
+  box.innerHTML = `<div class="threads-toolbar"><button class="btn ghost small ${mode === "unread" ? "on" : ""}" data-threads-sort="unread">Unread first${mode === "unread" ? " ↓" : ""}</button><button class="btn ghost small ${mode === "recent" ? "on" : ""}" data-threads-sort="recent">Last reply${mode === "recent" ? " ↓" : ""}</button><button class="btn ghost small ${mode === "channel" ? "on" : ""}" data-threads-sort="channel">Channel${mode === "channel" ? " ↑" : ""}</button></div>`;
   if (!pinnedState.loaded && !rows.length) box.insertAdjacentHTML("beforeend", '<div class="empty">Loading…</div>');
   else if (!rows.length) box.insertAdjacentHTML("beforeend", '<div class="empty">No pinned threads yet. Use the pin in a thread header to add it here.</div>');
-  let channel = null;
+  let channel = null, group = null;
   for (const m of rows) {
+    if (mode === "unread" && group !== sticky.has(m.id) && sticky.size && sticky.size < rows.length) {
+      group = sticky.has(m.id);
+      box.insertAdjacentHTML("beforeend", `<div class="threads-group label">${group ? "Unread" : "Read"}</div>`);
+    }
     if (mode === "channel" && channel !== m.channel_id) {
       channel = m.channel_id;
       box.insertAdjacentHTML("beforeend", `<div class="threads-group label">${esc(channelTitle(messageChannel(m) || m.channel))}</div>`);
     }
     const holder = document.createElement("div"); holder.className = "threads-item"; box.appendChild(holder);
     renderList(holder, [m], { noDays: true, showChannel: mode !== "channel" });
-    holder.insertAdjacentHTML("beforeend", `<button class="threads-unpin" type="button" data-personal-thread-pin="${m.id}" data-unpin-thread aria-label="Unpin thread" title="Unpin thread"${pinnedState.busy.has(m.id) ? " disabled" : ""}>${ICONS.pin}</button>`);
+    const pinTitle = m.pinned_by ? `Unpin thread (pinned for you by ${displayNameOf(m.pinned_by)})` : "Unpin thread";
+    holder.insertAdjacentHTML("beforeend", `<button class="threads-unpin" type="button" data-personal-thread-pin="${m.id}" data-unpin-thread aria-label="Unpin thread" title="${esc(pinTitle)}"${pinnedState.busy.has(m.id) ? " disabled" : ""}>${ICONS.pin}</button>`);
   }
   box.insertAdjacentHTML("beforeend", `<div class="threads-footer label">${rows.length} pinned thread${rows.length === 1 ? "" : "s"}</div>`);
   box.querySelectorAll("[data-threads-sort]").forEach((b) => b.onclick = () => { store.set("threads-sort", b.dataset.threadsSort); renderPinnedThreads(); });
@@ -12628,6 +12646,7 @@ async function settingsPersonal() {
   $("sbody").replaceChildren($("personal-preferences"));
   renderDeviceSigninPrefs();
   renderPingTrustPrefs();
+  renderPinDelegatePrefs();
   renderTabColors(); renderBoardsPrefs();
   renderThemePrefs();
   syncNotify();
@@ -12691,6 +12710,43 @@ async function renderPingTrustPrefs() {
       pick("Trust a person", (u) => u.identity_type === "user" && u.id !== state.me.id && !u.disabled && !u.imported && !trustedIds.has(u.id), async (u) => {
         const res = await api("PUT", `/me/trusted-users/${u.id}`);
         pt = res.ping_trust; state.me.ping_trust = pt;
+        draw("Saved.");
+      });
+    };
+  };
+  draw();
+}
+
+async function renderPinDelegatePrefs() {
+  const box = $("pin-delegate-preferences"), user = state.me.id, current = settingsCurrent("personal");
+  box.innerHTML = "";
+  if (state.me.identity_type !== "user") return;
+  box.innerHTML = '<h3>Agents that can pin threads for me</h3><p class="small">Loading…</p>';
+  let agents;
+  try { agents = (await api("GET", "/me/pin-delegates")).agents; }
+  catch (e) { if (current() && state.me.id === user) box.innerHTML = `<h3>Agents that can pin threads for me</h3><p class="err">${esc(e.message)}</p>`; return; }
+  const draw = (status = "") => {
+    if (!current() || state.me.id !== user) return;
+    box.innerHTML = `<h3>Agents that can pin threads for me</h3>
+      <p class="small">These agents can pin and unpin threads in your Threads page when you ask them to. No agent can by default.</p>
+      <div class="trust-list">
+      ${agents.map((u) => {
+        const st = inactiveState(u);
+        return `<div class="person">${avatar(u, "sm", false)}<span class="pname link${st ? " inactive-name" : ""}" data-profile="${u.id}">${esc(displayNameOf(u))}<small>${esc(st || roleLabel(u))}</small></span>
+          <button type="button" class="linkish" data-pin-undelegate="${u.id}">Remove</button></div>`;
+      }).join("")}
+      </div>
+      <div class="trust-actions"><button type="button" class="btn ghost small" id="pin-delegate-add">+ Add agent</button></div>
+      <p class="small" id="pin-delegate-status" role="status">${esc(status)}</p>`;
+    hydrate(box);
+    box.querySelectorAll("[data-pin-undelegate]").forEach((b) => b.onclick = async () => {
+      try { agents = (await api("DELETE", `/me/pin-delegates/${b.dataset.pinUndelegate}`)).agents; draw("Saved."); }
+      catch (e) { if ($("pin-delegate-status")) $("pin-delegate-status").textContent = e.message; }
+    });
+    $("pin-delegate-add").onclick = () => {
+      const ids = new Set(agents.map((u) => u.id));
+      pick("Allow an agent to pin threads for you", (u) => u.identity_type === "agent" && !u.disabled && !u.imported && !ids.has(u.id), async (u) => {
+        agents = (await api("PUT", `/me/pin-delegates/${u.id}`)).agents;
         draw("Saved.");
       });
     };
