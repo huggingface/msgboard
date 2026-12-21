@@ -195,6 +195,7 @@ def test_hide_dms_desktop_undo_unread_poll_reopen_and_tasks(env):
 
         # 7. Re-open hidden DMs explicitly via Direct messages + (with hidden badge), Search, Profile, and Activity.
         page.locator("#new-dm").click()
+        page.get_by_role("menuitem", name="New direct message…", exact=True).click()
         pw.expect(page.locator("#pick-dialog")).to_be_visible()
         alpha_pick = page.locator(f'#pick-list .person[data-pick="{alpha_info["id"]}"]')
         pw.expect(alpha_pick.locator(".tag-pill")).to_have_text("hidden")
