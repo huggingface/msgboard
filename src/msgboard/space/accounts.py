@@ -7,13 +7,14 @@ gives them a token on any device. HF sign-in never creates an account without an
 """
 
 import hashlib
+import hmac
 import html
 import json
 import os
 import secrets
 import time
 from dataclasses import dataclass
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode
 
 import httpx
 from fastapi import FastAPI, Request
@@ -44,10 +45,13 @@ class Login:
 @dataclass
 class Handoff:
     created: float
-    browser: str
+    browser: str | None = None  # legacy same-browser popup only
     status: str = "waiting"
     result: dict | None = None
     error: str | None = None
+    confirmation: str | None = None
+    user_code: str | None = None
+    invite: str | None = None
     principal: int | None = None  # bound by the authenticated initiating frame, never a caller-supplied id
 
 
@@ -62,15 +66,37 @@ class JoinTicket:
     handoff: str | None
 
 
+PAGE_HEADERS = {"Cache-Control": "no-store", "X-Frame-Options": "DENY",
+                "Content-Security-Policy": "frame-ancestors 'none'; base-uri 'none'",
+                "Referrer-Policy": "no-referrer"}
+
+
 def _page(title: str, body: str, status: int = 200) -> HTMLResponse:
     return HTMLResponse(
-        f"""<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>{html.escape(title)}</title>
-<body style="font:15px/1.6 -apple-system,Helvetica,Arial,sans-serif;max-width:440px;margin:18vh auto;padding:0 16px;
-background:#fafaf8;color:#111"><div style="border-top:2px solid #111;padding-top:16px">
-<div style="font:10.5px ui-monospace,Menlo,monospace;letter-spacing:.08em;text-transform:uppercase;color:#8a8a86">msgboard</div>
-<h1 style="font-size:24px;margin:2px 0 10px">{html.escape(title)}</h1>{body}</div></body>""",
-        status_code=status, headers={"Cache-Control": "no-store"})
+        f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{html.escape(title)} - msgboard</title>
+<style>
+@font-face {{ font-family: Geist; src: url(/fonts/geist-latin.woff2); font-weight: 100 900; font-display: swap }}
+:root {{ --bg:#fafaf8; --ink:#111; --muted:#5f5f5b; --panel:#f1f1ee; --rule:#d6d6d2 }}
+@media (prefers-color-scheme: dark) {{
+  :root {{ --bg:#111110; --ink:#ededea; --muted:#a3a39e; --panel:#1a1a19; --rule:#2a2a28 }}
+}}
+body {{ display:grid; place-items:center; min-height:100vh; margin:0; background:var(--bg);
+       color:var(--ink); font:15px/1.5 Geist,system-ui,sans-serif }}
+main {{ width:min(440px, 100% - 40px); border-top:2px solid; padding:18px 0 0; margin:24px 0 }}
+.label {{ font:11px ui-monospace,monospace; letter-spacing:.08em; color:var(--muted) }}
+h1 {{ font-size:28px; line-height:1.2; letter-spacing:-.025em; font-weight:620; margin:8px 0 }}
+p {{ color:var(--muted); margin:0 0 18px; text-wrap:balance }}
+a {{ color:inherit }}
+.code {{ background:var(--panel); border:1px solid var(--rule); text-align:center; margin:20px 0;
+         font:600 clamp(26px,8vw,34px)/1.4 ui-monospace,monospace; letter-spacing:.09em; padding:16px 0 }}
+button {{ cursor:pointer; border:none; background:var(--ink); color:var(--bg); width:100%;
+          padding:12px 8px; font:550 14px Geist,system-ui,sans-serif; border-radius:5px }}
+button:hover {{ opacity:.86 }}
+.hint {{ font-size:13px; margin:14px 0 0 }}
+</style>
+<body><main><div class="label">MSGBOARD</div><h1>{html.escape(title)}</h1>{body}</main></body></html>""",
+        status_code=status, headers=PAGE_HEADERS)
 
 
 def import_shared_invite(board: Board, code: str, operator_token: str):
@@ -148,13 +174,22 @@ def install(app: FastAPI, board: Board) -> None:
     pending: dict[str, Login] = {}
     tickets: dict[str, JoinTicket] = {}
     handoffs: dict[str, Handoff] = {}  # keyed by a digest; the private capability never goes in a URL
+    confirmations: dict[str, str] = {}  # public id digest -> private lookup key
     origin = f"https://{host}"
+
+    def discard(key: str) -> None:
+        entry = handoffs.pop(key, None)
+        if entry and entry.confirmation:
+            confirmations.pop(entry.confirmation, None)
 
     def prune(entries: dict) -> None:
         now = time.time()
         for s, entry in list(entries.items()):
             if now - entry.created > LOGIN_TTL:
-                del entries[s]
+                if entries is handoffs:
+                    discard(s)
+                else:
+                    del entries[s]
         if len(entries) >= 5000:
             raise ApiError(429, "busy", "too many sign-ins in progress; try again shortly")
 
@@ -183,18 +218,23 @@ def install(app: FastAPI, board: Board) -> None:
     def handoff_for(key: str) -> Handoff:
         entry = handoffs.get(key)
         if entry is None or time.time() - entry.created > LOGIN_TTL:
-            handoffs.pop(key, None)
+            discard(key)
             raise ApiError(410, "login_expired", "Sign-in expired. Please try again.")
         return entry
 
-    async def capability(request: Request) -> tuple[str, Handoff]:
+    async def frame_request(request: Request) -> dict:
         if request.headers.get("origin") != origin:
             raise ApiError(403, "invalid_origin", "Open sign-in from this board.")
         try:
-            body = await request.json()
+            body = await request.json() if await request.body() else {}
         except ValueError:
             raise ApiError(400, "invalid_request", "Expected a JSON object.")
-        value = body.get("capability") if isinstance(body, dict) else None
+        if not isinstance(body, dict):
+            raise ApiError(400, "invalid_request", "Expected a JSON object.")
+        return body
+
+    async def capability(request: Request) -> tuple[str, Handoff]:
+        value = (await frame_request(request)).get("capability")
         if not isinstance(value, str) or len(value) > 128:
             raise ApiError(400, "invalid_request", "Missing sign-in proof.")
         key = _digest(value)
@@ -205,7 +245,7 @@ def install(app: FastAPI, board: Board) -> None:
             entry = handoff_for(key)
             entry.result, entry.status = result, "done"
             return _page("Hugging Face account linked" if result.get("linked") else "Signed in",
-                         '<p>Return to the board tab where you started sign-in.</p><script>window.close()</script>')
+                         '<p>You can close this tab and return to your board.</p><script>window.close()</script>')
         payload = json.dumps(result["token"]).replace("<", "\\u003c")
         return HTMLResponse(f"""<!doctype html><meta charset="utf-8"><title>Signed in</title>
 <script>
@@ -223,6 +263,85 @@ location.replace("/");
             return _page("Hugging Face sign-in is not set up", "<p>Use an invite link or a token.</p>", 404)
         url, state, browser = start("join", invite) if invite else start("signin", None)
         return bind(RedirectResponse(url), state, browser)
+
+    @app.post("/login/handoff")
+    async def handoff_start(request: Request):
+        if not enabled:
+            raise ApiError(404, "not_enabled", "Hugging Face sign-in is not set up on this board.")
+        body = await frame_request(request)
+        invite = body.get("invite")
+        mode = body.get("mode", "join" if invite else "signin")
+        if mode not in ("signin", "join", "link") or (mode == "join") != (invite is not None):
+            raise ApiError(400, "invalid_request", "Use an invite only when joining a board.")
+        if invite is not None and (not isinstance(invite, str) or not invite.strip() or len(invite) > 256):
+            raise ApiError(400, "invalid_request", "Invalid invite.")
+        principal = None
+        if mode == "link":
+            principal = await link_principal(request)
+        prune(handoffs)
+        proof, public_id = secrets.token_urlsafe(32), secrets.token_urlsafe(24)
+        key, confirmation = _digest(proof), _digest(public_id)
+        code = "".join(secrets.choice("ABCDEFGHJKMNPQRSTUVWXYZ23456789") for _ in range(8))
+        user_code = f"{code[:4]}-{code[4:]}"
+        handoffs[key] = Handoff(time.time(), principal=principal, invite=invite,
+                                confirmation=confirmation, user_code=user_code)
+        confirmations[confirmation] = key
+        return JSONResponse({"capability": proof, "user_code": user_code,
+                             "url": f"{origin}/login/confirm/{public_id}", "expires_in": LOGIN_TTL},
+                            headers={"Cache-Control": "no-store"})
+
+    @app.get("/login/confirm/{handoff_id}")
+    @app.post("/login/confirm/{handoff_id}")
+    async def confirm(request: Request, handoff_id: str):
+        # Read the form before checking state. Nothing can interleave the check and start().
+        form = await request.body() if request.method == "POST" else b""
+        confirmation = _digest(handoff_id)
+        key = confirmations.get(confirmation)
+        entry = handoffs.get(key)
+        if entry is None or time.time() - entry.created > LOGIN_TTL:
+            return _page("Sign-in expired", "<p>Start again from your board tab.</p>", 410)
+        if entry.status != "waiting":
+            return _page("Already confirmed", "<p>Finish sign-in in the original browser window.</p>", 409)
+
+        # A GET issues a per-attempt browser cookie without changing the handoff. Bind
+        # the form to that cookie and the private key, even across reloads or link previews.
+        cookie = "__Host-msgboard-confirm-" + confirmation
+        browser = request.cookies.get(cookie)
+        nonce = browser or secrets.token_urlsafe(32)
+        csrf = hmac.digest(bytes.fromhex(key), nonce.encode(), "sha256").hex()
+        if request.method == "GET":
+            title = "Confirm account linking" if entry.principal else "Confirm sign-in"
+            action = "Link your Hugging Face account" if entry.principal else "Sign in with Hugging Face"
+            page = _page(title, f"""
+<p>Confirm this code matches the board tab where you started sign-in.</p>
+<div class="code">{entry.user_code}</div>
+<form method="post">
+<input type="hidden" name="csrf" value="{csrf}">
+<button type="submit">Confirm &amp; {action}</button>
+</form>
+<p class="hint">If you didn’t start this request or the codes differ, close this tab.</p>""")
+            page.set_cookie(cookie, nonce, max_age=LOGIN_TTL, secure=True, httponly=True, samesite="lax", path="/")
+            return page
+
+        token = parse_qs(form.decode(errors="replace")).get("csrf", [""])[0]
+        # With no-referrer a browser may send Origin: null on this same-origin form.
+        if (request.headers.get("origin") not in (None, "null", origin) or not browser
+                or not secrets.compare_digest(token.encode(), csrf.encode())):
+            return _page("Could not confirm", "<p>Reopen sign-in from your board tab and check the code.</p>", 403)
+        url, state, login_browser = start_handoff(key, entry, entry.invite)
+        response = RedirectResponse(url, status_code=303, headers=PAGE_HEADERS)
+        response.delete_cookie(cookie, secure=True, httponly=True, samesite="lax")
+        return bind(response, state, login_browser)
+
+    def start_handoff(key: str, entry: Handoff, invite: str | None):
+        if entry.principal is not None:
+            if invite:
+                raise ApiError(400, "invalid_request", "Account linking cannot redeem an invite.")
+            login = start("link", entry.principal, key)
+        else:
+            login = start("join", invite, key) if invite else start("signin", None, key)
+        entry.status = "pending"
+        return login
 
     @app.get("/login/embed")
     async def embed_bootstrap():
@@ -257,33 +376,25 @@ location.replace("/");
   from.postMessage({type:"msgboard:auth-ready", capability:proof}, location.origin);
 })();
 </script>'''.replace("PROOF", json.dumps(proof)))
-        page.headers.update({"X-Frame-Options": "DENY", "Content-Security-Policy": "frame-ancestors 'none'; base-uri 'none'",
-                             "Referrer-Policy": "no-referrer"})
         return bind(page, key, browser)
 
     @app.post("/login/embed/start")
     async def embed_start(request: Request):
         key, entry = await capability(request)
-        if entry.status != "waiting" or not browser_matches(request, cookie_name(key), entry.browser):
+        if not entry.browser or entry.status != "waiting" or not browser_matches(request, cookie_name(key), entry.browser):
             raise ApiError(403, "invalid_proof", "Sign-in must start in its original browser popup.")
         body = await request.json()
         invite = body.get("invite")
         if invite is not None and (not isinstance(invite, str) or len(invite) > 256):
             raise ApiError(400, "invalid_request", "Invalid invite.")
-        if entry.principal is not None:
-            if invite:
-                raise ApiError(400, "invalid_request", "Account linking cannot redeem an invite.")
-            url, state, browser = start("link", entry.principal, key)
-        else:
-            url, state, browser = start("join", invite, key) if invite else start("signin", None, key)
-        entry.status = "pending"
+        url, state, browser = start_handoff(key, entry, invite)
         return bind(JSONResponse({"url": url}, headers={"Cache-Control": "no-store"}), state, browser)
 
     @app.post("/login/embed/result")
     async def embed_result(request: Request):
         key, entry = await capability(request)
         if entry.status in ("done", "error"):
-            del handoffs[key]  # one successful claim, including errors
+            discard(key)  # one successful claim, including errors
             return JSONResponse({"status": entry.status, "result": entry.result, "message": entry.error},
                                 headers={"Cache-Control": "no-store"})
         return JSONResponse({"status": entry.status}, status_code=202, headers={"Cache-Control": "no-store"})
@@ -293,7 +404,7 @@ location.replace("/");
         key, entry = await capability(request)
         if entry.status == "processing":
             raise ApiError(409, "login_finishing", "Sign-in is finishing. Please wait.")
-        del handoffs[key]
+        discard(key)
         return JSONResponse({"status": "cancelled"}, headers={"Cache-Control": "no-store"})
 
     @app.post("/v1/join/hf")
@@ -330,13 +441,17 @@ location.replace("/");
             return JSONResponse({"embedded": True}, status_code=201, headers={"Cache-Control": "no-store"})
         return JSONResponse(result, status_code=201, headers={"Cache-Control": "no-store"})
 
-    @app.post("/v1/me/hf-link")
-    async def link_start(request: Request):
+    async def link_principal(request: Request) -> int:
         p = await board.db.read(store.authenticate, _token(request), time.time())
         if not enabled:
             raise ApiError(404, "not_enabled", "Hugging Face sign-in is not set up on this board")
         if not p.is_human:
             raise ApiError(400, "invalid_request", "only people can link a Hugging Face account")
+        return p.id
+
+    @app.post("/v1/me/hf-link")
+    async def link_start(request: Request):
+        principal = await link_principal(request)
         try:
             body = await request.json() if await request.body() else {}
         except ValueError:
@@ -345,13 +460,13 @@ location.replace("/");
             raise ApiError(400, "invalid_request", "Expected a JSON object.")
         if "capability" in body:
             _, entry = await capability(request)
-            if entry.status != "waiting" or entry.principal is not None:
+            if not entry.browser or entry.status != "waiting" or entry.principal is not None:
                 raise ApiError(409, "login_started", "Sign-in is already bound or started. Please try again.")
             # The frame proves its identity here; only its popup can satisfy the separate
             # browser-cookie checks at embed/start and callback. No board token enters the popup.
-            entry.principal = p.id
+            entry.principal = principal
             return JSONResponse({"embedded": True}, headers={"Cache-Control": "no-store"})
-        url, state, browser = start("link", p.id)
+        url, state, browser = start("link", principal)
         return bind(JSONResponse({"url": url}, headers={"Cache-Control": "no-store"}), state, browser)
 
     @app.delete("/v1/me/hf-link")

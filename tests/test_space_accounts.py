@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 from argparse import Namespace
 from urllib.parse import parse_qs, urlparse
@@ -324,3 +325,99 @@ def test_embedded_link_binds_authenticated_principal_and_callback_browser(space)
     assert space.get("/v1/me", headers={"X-Msgboard-Token": alice["token"]}).json()["hf_username"] == "alice-hf"
     assert space.get("/v1/me", headers={"X-Msgboard-Token": bob["token"]}).json()["hf_username"] is None
     assert oauth(space, url, "code-alice").status_code == 400
+
+
+ORIGIN = {"Origin": "https://example.hf.space"}
+
+
+def confirmation_form(page):
+    assert page.status_code == 200 and "location" not in page.headers
+    assert page.headers["x-frame-options"] == "DENY"
+    assert page.headers["content-security-policy"] == "frame-ancestors 'none'; base-uri 'none'"
+    assert page.headers["referrer-policy"] == "no-referrer"
+    assert page.headers["cache-control"] == "no-store"
+    cookie = page.headers["set-cookie"]
+    assert cookie.startswith("__Host-msgboard-confirm-")
+    assert all(attr in cookie.lower() for attr in ("httponly", "secure", "samesite=lax", "path=/"))
+    return {"csrf": re.search(r'name="csrf" value="([^"]+)"', page.text)[1]}
+
+
+def test_handoff_confirm_in_another_browser_and_claim_once(space):
+    alice = join_person(space, "alice")
+    headers = {"X-Msgboard-Token": alice["token"]}
+    oauth(space, space.post("/v1/me/hf-link", headers=headers).json()["url"], "code-alice")
+    response = space.post("/login/handoff", headers=ORIGIN)
+    assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
+    attempt = response.json()
+    assert attempt["expires_in"] == accounts.LOGIN_TTL
+    assert re.fullmatch(r"[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{4}", attempt["user_code"])
+    url, proof = attempt["url"], {"capability": attempt["capability"]}
+    assert url.startswith("https://example.hf.space/login/confirm/") and "?" not in url
+    assert space.post("/login/embed/start", headers=ORIGIN, json=proof).status_code == 403
+    assert space.post("/v1/me/hf-link", headers={**ORIGIN, **headers}, json=proof).status_code == 409
+
+    def poll():
+        return space.post("/login/embed/result", headers=ORIGIN, json=proof)
+
+    with TestClient(space.app, base_url=ORIGIN["Origin"], follow_redirects=False) as browser:
+        page = browser.get(url)
+        form = confirmation_form(page)
+        assert attempt["user_code"] in page.text
+        assert bool(attempt["capability"] not in url + page.text)
+        # Missing cookie, another browser's cookie, and a mismatched form are all refused.
+        assert space.post(url, data=form).status_code == 403
+        confirmation_form(space.get(url))
+        assert space.post(url, data=form).status_code == 403
+        assert browser.post(url, data={"csrf": "wrong"}).status_code == 403
+        assert browser.post(url, data=form, headers={"Origin": "https://outer.example"}).status_code == 403
+        assert poll().json() == {"status": "waiting"}
+        redirect = browser.post(url, data=form)
+        assert redirect.status_code == 303 and redirect.headers["cache-control"] == "no-store"
+        auth = redirect.headers["location"]
+        assert auth.startswith("https://huggingface.co/oauth/authorize?")
+        assert bool(attempt["capability"] not in auth)
+        assert browser.post(url, data=form).status_code == 409
+        assert oauth(space, auth, "code-alice").status_code == 403
+        assert poll().json() == {"status": "pending"}
+        done = oauth(browser, auth, "code-alice")
+        assert done.status_code == 200 and "localStorage" not in done.text
+        assert "close this tab" in done.text
+    claim = poll()
+    assert claim.headers["cache-control"] == "no-store" and claim.json()["status"] == "done"
+    token = claim.json()["result"]["token"]
+    assert space.get("/v1/me", headers={"X-Msgboard-Token": token}).json()["external_id"] == "alice"
+    assert poll().status_code == space.get(url).status_code == 410
+
+
+def test_handoff_validation_cancel_expiry_and_unlinked_error(space, monkeypatch):
+    for headers in ({}, {"Origin": "https://outer.example"}):
+        assert space.post("/login/handoff", headers=headers).status_code == 403
+    for body in ([], {"mode": "other"}, {"mode": "join"}, {"invite": 1}, {"invite": " "},
+                 {"mode": "link", "invite": "code"}, {"mode": "signin", "invite": "code"}):
+        assert space.post("/login/handoff", headers=ORIGIN, json=body).status_code == 400
+    assert space.post("/login/handoff", headers=ORIGIN, json={"mode": "link", "principal_id": 1}).status_code == 401
+
+    invite = person_invite(space, role="admin")
+    for scenario in ("cancel", "expire", "pending", "unlinked"):
+        body = {} if scenario == "unlinked" else {"invite": invite}
+        attempt = space.post("/login/handoff", headers=ORIGIN, json=body).json()
+        proof = {"capability": attempt["capability"]}
+        url = attempt["url"]
+        form = confirmation_form(space.get(url))
+        if scenario in ("pending", "unlinked"):
+            start = space.post(url, data=form).headers["location"]
+        if scenario in ("cancel", "pending"):
+            assert space.post("/login/embed/cancel", headers=ORIGIN, json=proof).status_code == 200
+            if scenario == "pending":
+                assert oauth(space, start, "code-bob").status_code == 410
+        if scenario == "unlinked":
+            assert oauth(space, start, "code-bob").status_code == 404
+            error = space.post("/login/embed/result", headers=ORIGIN, json=proof).json()
+            assert error["status"] == "error" and "@bob-hf" in error["message"]
+        with monkeypatch.context() as clock:
+            if scenario == "expire":
+                now = time.time()
+                clock.setattr(time, "time", lambda: now + accounts.LOGIN_TTL + 1)
+            assert space.get(url).status_code == space.post(url, data=form).status_code == 410
+            assert space.post("/login/embed/result", headers=ORIGIN, json=proof).status_code == 410
+        assert space.get(f"/v1/join/{invite}").json()["status"] == "active"

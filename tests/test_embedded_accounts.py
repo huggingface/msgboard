@@ -59,7 +59,7 @@ def boards(tmp_path, monkeypatch):
     monkeypatch.setenv("OAUTH_CLIENT_SECRET", "local-secret")
     monkeypatch.setattr(accounts, "_transport", httpx.MockTransport(fake_provider))
     # External authorize boundary: a real local HTTP server, with a consent click and
-    # COOP that severs the opener AFTER the same-board bootstrap has delivered proof.
+    # COOP isolation throughout the provider flow.
     class Provider(BaseHTTPRequestHandler):
         def do_GET(self):
             q = parse_qs(urlparse(self.path).query)
@@ -155,6 +155,16 @@ def test_hf_completion_returns_to_partitioned_hidden_frame(boards, mode):
             with context.expect_page() as opened:
                 button.click()
             popup = opened.value
+            if mode == "existing":
+                # Simulate opening the same link in a separate system browser with
+                # neither the frame's storage nor the original window's cookies.
+                popup.close()
+                url = child.locator("#hf-status a").get_attribute("href")
+                popup = browser.new_page(ignore_https_errors=True)
+                popup.goto(url)
+            pw.expect(popup.locator(".code")).to_have_text(child.locator(".hf-code").inner_text())
+            assert popup.evaluate("window.opener === null")
+            popup.locator("button[type=submit]").click()
             pw.expect(popup.locator("#approve")).to_be_visible()
             assert popup.evaluate("window.opener === null")  # provider COOP, not an internal stub
             # Neither an outer-host message nor a same-origin wrong-source message is trusted.
@@ -253,8 +263,11 @@ def test_profile_link_returns_to_authenticated_partitioned_frame(boards):
             with context.expect_page() as opened:
                 child.locator("#hf-link").click()
             popup = opened.value
+            pw.expect(popup.locator(".code")).to_have_text(child.locator(".hf-code").inner_text())
+            assert popup.evaluate("window.opener === null")
+            popup.locator("button[type=submit]").click()
             pw.expect(popup.locator("#approve")).to_be_visible()
-            assert popup.evaluate("window.opener === null")  # real provider COOP severs it
+            assert popup.evaluate("window.opener === null")
             proof = child.evaluate("hfAttempt.capability")
             # A message from the host or the wrong same-origin source cannot cancel the link.
             page.evaluate("o => document.querySelector('iframe').contentWindow.postMessage({type:'msgboard:auth-error'},o)", child_origin)
