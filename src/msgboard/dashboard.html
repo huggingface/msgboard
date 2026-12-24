@@ -70,10 +70,22 @@ code.box { display: block; font: 12px/1.5 var(--mono); background: var(--panel);
 /* ---------- login / join ---------- */
 #login { min-height: 100%; display: grid; place-items: center; padding: 24px 16px; }
 .login-box { width: 100%; max-width: 440px; border-top: 2px solid var(--ink); padding-top: 18px; }
-.login-box h1 { font-size: 30px; letter-spacing: -.02em; margin: 0 0 4px; font-weight: 650; }
+.login-box h1 { font-size: 30px; letter-spacing: -.02em; margin: 6px 0 10px; font-weight: 650; }
 .login-box p { color: var(--ink-2); margin: 0 0 18px; }
 .login-box input { width: 100%; font-family: var(--mono); font-size: 13px; margin-bottom: 10px; }
 .login-box .field { display: block; margin-bottom: 4px; }
+.login-box, .hf-status { font-family: Geist, var(--sans); }
+.login-box .btn { font: 550 14px Geist, var(--sans); padding: 11px 14px; border-radius: 5px; }
+.login-box .btn:hover { opacity: .86; }
+.login-box :is(#hf-button, #hf-join) { width: 100%; text-align: center; }
+.login-box #token-input { border-radius: 5px; padding: 11px; }
+.hf-status { color: var(--ink-2); font-size: 14px; }
+.hf-status:not(:empty) { margin: 16px 0; }
+.hf-status p { margin: 0; }
+.hf-status a { font-size: 13px; color: var(--ink); text-underline-offset: 3px; }
+.hf-status .btn { font-size: 13px; padding: 7px 14px; }
+.hf-code { background: var(--panel); border: 1px solid var(--rule); color: var(--ink); text-align: center;
+  font: 600 clamp(24px,8vw,34px)/1.4 var(--mono); letter-spacing: .09em; padding: 16px 0; margin-bottom: 16px; }
 .or { display: flex; align-items: center; gap: 10px; margin: 22px 0 14px; }
 .or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--rule); }
 
@@ -4570,100 +4582,97 @@ $("pick-close").onclick = () => $("pick-dialog").close();
 
 // ------------------------------------------------------------------ login, join, boot
 let authConfig = null;
-// The bootstrap popup gives a private completion capability only to its actual same-origin opener.
-// Polling this board works even if HF later severs the opener or storage is partitioned by the host.
+// Only this frame holds the capability. The browser gets a confirmation URL,
+// and may have entirely separate cookies and storage.
 let hfAttempt = null;
-let hfStatusHost = null;
-function hfStatus(text) {
-  let el = hfStatusHost?.isConnected ? hfStatusHost : $("hf-status");
-  if (!el) { el = document.createElement("p"); el.id = "hf-status"; el.className = "small"; el.setAttribute("role", "status"); $("login-box").appendChild(el); }
-  el.textContent = text;
-  if (hfAttempt) {
-    const cancel = document.createElement("button"); cancel.className = "linkish"; cancel.textContent = "Cancel sign-in";
-    cancel.onclick = async () => {
-      const a = hfAttempt;
-      if (a.capability) {
-        try {
-          const r = await hfRequest("cancel", a.capability);
-          if (r.status === 409) { hfStatus("Sign-in is finishing. Please wait."); return; }
-        } catch { hfStatus("Could not cancel. Check your connection and retry."); return; }
-      }
-      if (hfAttempt !== a) return;
-      hfAttempt = null; clearTimeout(a.timer); try { a.popup.close(); } catch {}
-      hfStatus("Sign-in cancelled. You can try again.");
-    };
-    el.append(" ", cancel);
-  }
-}
 const hfRequest = (path, capability) => fetch("/login/embed/" + path, {
   method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ capability }),
 });
+function endHfLogin(a, message = "") {
+  clearTimeout(a.timer);
+  hfAttempt = null;
+  a.form.classList.remove("hidden");
+  a.status.textContent = message;
+  if (message) a.button.focus();
+}
+function showHfCode(a) {
+  a.status.innerHTML = `<div class="hf-code">${esc(a.user_code)}</div>
+    <p>Confirm this code in the browser window that opened.</p>
+    <div class="row"><a href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">Open sign-in page again</a>
+    <button type="button" class="btn ghost">Cancel</button></div>
+    <div class="small"></div>`;
+  const cancel = a.status.querySelector("button");
+  cancel.onclick = async () => {
+    cancel.disabled = true;
+    try {
+      const r = await hfRequest("cancel", a.capability);
+      if (hfAttempt !== a) return;
+      if (r.ok || r.status === 410) { endHfLogin(a); a.button.focus(); return; }
+      if (r.status === 409) {
+        a.status.lastElementChild.textContent = "Sign-in is finishing. Please wait.";
+        return;
+      }
+    } catch { /* Keep the code and the option to retry. */ }
+    if (hfAttempt === a) {
+      cancel.disabled = false;
+      a.status.lastElementChild.textContent = "Could not cancel. Check your connection and retry.";
+    }
+  };
+}
 async function pollHfLogin(a) {
   if (hfAttempt !== a) return;
-  if (Date.now() - a.created > 600000) { hfAttempt = null; hfStatus("Sign-in expired. Try again, or open this board separately."); return; }
+  if (Date.now() >= a.expires) { endHfLogin(a, "Sign-in expired. Please try again."); return; }
   try {
     const r = await hfRequest("result", a.capability), data = await r.json();
     if (hfAttempt !== a) return;
     if (!r.ok || data.status === "error") {
-      hfAttempt = null; hfStatus(data.message || data.error?.message || "Sign-in failed. Please try again."); return;
+      endHfLogin(a, data.message || data.error?.message || "Sign-in failed. Please try again."); return;
     }
     if (data.status === "done") {
-      hfAttempt = null;
       if (a.mode === "link") {
         if (!data.result?.linked || data.result.principal_id !== a.principal || state.me?.id !== a.principal || state.token !== a.token) {
-          hfStatus("Your account changed. Reopen your profile to check the Hugging Face link."); return;
+          endHfLogin(a, "Your account changed. Reopen your profile to check the Hugging Face link."); return;
         }
+        endHfLogin(a);
         state.me.hf_username = data.result.hf_username; state.people = null;
         await openProfile(a.principal);
-      } else finishJoin(data.result);
+      } else { endHfLogin(a); finishJoin(data.result); }
       return;
     }
-  } catch { /* A transient network failure does not abandon a live browser-bound attempt. */ }
-  if (hfAttempt === a) a.timer = setTimeout(() => pollHfLogin(a), 500);
+  } catch { /* A transient network failure does not abandon a live attempt. */ }
+  if (hfAttempt === a) a.timer = setTimeout(() => pollHfLogin(a), 1000);
 }
-function bindHfLogin(id) {
+function bindHfLogin(id, mode) {
   if (window.self === window.top || !$(id)) return;
-  $(id).onclick = e => { e.preventDefault(); startHfLogin(); };
+  $(id).onclick = e => { e.preventDefault(); startHfLogin(mode); };
 }
-function startHfLogin(mode = "signin") {
-  hfStatusHost = mode === "link" ? $("pic-note") : null;
-  if (hfAttempt) { try { hfAttempt.popup.focus(); } catch {} return; }
-  const popup = window.open("/login/embed", "_blank", "popup,width=520,height=680");
-  if (!popup) { hfStatus("Your browser blocked sign-in. Allow popups and retry, or open this board separately."); return; }
-  hfAttempt = { popup, capability: null, created: Date.now(), timer: null, mode,
-    principal: mode === "link" ? state.me?.id : null, token: mode === "link" ? state.token : null };
-  const a = hfAttempt;
-  a.timer = setTimeout(() => {
-    if (hfAttempt === a && !a.capability) { hfAttempt = null; hfStatus("Could not connect to the sign-in window. Retry, or open this board separately."); }
-  }, 15000);
-  hfStatus("Finish sign-in in the new window, then return here. If it closes without finishing, cancel and retry.");
-}
-window.addEventListener("message", async e => {
-  const a = hfAttempt, d = e.data;
-  if (!a || e.origin !== location.origin || e.source !== a.popup) return;
-  if (d?.type === "msgboard:auth-error") {
-    hfAttempt = null; clearTimeout(a.timer);
-    if (a.capability) hfRequest("cancel", a.capability).catch(() => {});
-    hfStatus("Sign-in could not start. Allow cookies for this board and retry, or open it separately."); return;
+async function startHfLogin(mode) {
+  if (hfAttempt) return;
+  const link = mode === "link";
+  const a = hfAttempt = { mode, principal: link ? state.me?.id : null, token: link ? state.token : null,
+    button: $(link ? "hf-link" : mode === "join" ? "hf-join" : "hf-button"),
+    status: $(link ? "hf-link-status" : "hf-status"), form: $(link ? "hf-link" : "login-options") };
+  a.form.classList.add("hidden");
+  a.status.textContent = "Starting sign-in…";
+  try {
+    const headers = { "Content-Type": "application/json" };
+    if (link) headers["X-Msgboard-Token"] = a.token;
+    const r = await fetch("/login/handoff", { method: "POST", headers,
+      body: JSON.stringify({ mode, invite: mode === "join" ? inviteCode : null }) });
+    const data = await r.json();
+    if (!r.ok) throw Error(data.error?.message || "Could not start sign-in. Please try again.");
+    a.capability = data.capability;
+    a.url = data.url;
+    a.user_code = data.user_code;
+    a.expires = Date.now() + data.expires_in * 1000;
+    showHfCode(a);
+  } catch (err) {
+    endHfLogin(a, err.message); return;
   }
-  if (a.capability || d?.type !== "msgboard:auth-ready" || typeof d.capability !== "string" || d.capability.length > 128) return;
-  clearTimeout(a.timer);
-  a.capability = d.capability;
-  if (a.mode === "link") {
-    try {
-      if (state.me?.id !== a.principal || state.token !== a.token) throw Error("Your account changed. Start linking again from your profile.");
-      await api("POST", "/me/hf-link", { body: { capability: a.capability } });
-      if (hfAttempt !== a) return;
-      if (state.me?.id !== a.principal || state.token !== a.token) throw Error("Your account changed. Start linking again from your profile.");
-    } catch (err) {
-      if (hfAttempt !== a) return;
-      hfAttempt = null; hfRequest("cancel", a.capability).catch(() => {});
-      hfStatus(err.message); try { a.popup.close(); } catch {} return;
-    }
-  }
-  a.popup.postMessage({ type: "msgboard:auth-start", invite: a.mode === "link" ? null : new URLSearchParams(location.search).get("invite") }, location.origin);
+  // With noopener, even a successful open can return null. Always offer a real link.
+  try { window.open(a.url, "_blank", "noopener,noreferrer"); } catch {}
   pollHfLogin(a);
-});
+}
 async function loadAuthConfig() {
   if (authConfig) return authConfig;
   try {
@@ -4679,7 +4688,8 @@ function showLoginBox(html) {
   $("app").classList.add("hidden"); $("login").classList.remove("hidden");
   if ($("am-invite-dialog")?.open) $("am-invite-dialog").close();
   amReportSwitchVisible();
-  $("login-box").innerHTML = `<div class="label">message board</div><h1>msgboard</h1>` + html;
+  $("login-box").innerHTML = `<div class="label">message board</div><h1>msgboard</h1>
+    <div id="hf-status" class="hf-status" role="status"></div><div id="login-options">${html}</div>`;
 }
 async function showLogin(error) {
   const cfg = await loadAuthConfig();
@@ -4687,17 +4697,17 @@ async function showLogin(error) {
   showLoginBox(`
     ${error ? `<p><span class="err">${esc(error)}</span></p>` : ""}
     <p>New here? Open the invite link someone sent you.</p>
-    ${cfg.hf_login ? `<a class="btn" id="hf-button" href="/login" ${framed ? 'target="_blank"' : ""}>Sign in with Hugging Face</a>
-      <p class="small" style="margin-top:10px">Works once you have linked your Hugging Face account in your profile.${framed ? ` Opens a sign-in window and returns here. <a href="/" target="_blank" rel="noopener">Open this board separately</a>.` : ""}</p>
+    ${cfg.hf_login ? `${framed ? '<button class="btn" id="hf-button">Sign in with Hugging Face</button>'
+      : '<a class="btn" id="hf-button" href="/login">Sign in with Hugging Face</a>'}
+      <p class="small" style="margin-top:10px">Use the Hugging Face account linked to your board profile.</p>
       <div class="or label">or</div>` : ""}
     <form id="token-form"><label class="label field" for="token-input">Board token</label>
       <input id="token-input" type="password" autocomplete="off" spellcheck="false" placeholder="fbt_…">
-      <div class="row" style="margin-top:0"><span></span><button class="btn" type="submit">Open board</button></div></form>`);
-  bindHfLogin("hf-button");
+      <div class="row" style="margin-top:0"><span></span><button class="btn ghost" type="submit">Open board</button></div></form>`);
+  bindHfLogin("hf-button", "signin");
   $("token-form").onsubmit = (e) => {
     e.preventDefault();
     const v = $("token-input").value.trim(); if (!v) return;
-    if (hfAttempt) { const a = hfAttempt; hfAttempt = null; clearTimeout(a.timer); if (a.capability) hfRequest("cancel", a.capability).catch(() => {}); }
     state.token = v; store.set("token", v); boot(true);
   };
 }
@@ -4724,12 +4734,12 @@ async function showJoin(code) {
   }
   const cfg = await loadAuthConfig();
   const framed = window.self !== window.top;
-  const hfJoin = (framed ? "https://" + location.host + "/login" : "/login") + "?invite=" + encodeURIComponent(code);
   const params = new URLSearchParams(location.search), hfTicket = params.get("hf");
   showLoginBox(`<p>${esc(info.invited_by)} invited you to join as <b>${esc(info.role)}</b>${info.role === "viewer" ? " (read-only)" : ""}.</p>
     ${hfTicket ? `<p>The name <b>${esc(params.get("hf_user"))}</b> is taken on this board. Pick another one; your Hugging Face account is linked when you join.</p>`
-    : cfg.hf_login ? `<a class="btn" id="hf-join" href="${hfJoin}" ${framed ? 'target="_blank"' : ""}>Join with Hugging Face</a>
-      <p class="small" style="margin-top:10px">Uses your Hugging Face username, name and picture, and links the account so you can sign in on any device.${framed ? ` Opens a sign-in window and returns here. <a href="/" target="_blank" rel="noopener">Open this board separately</a>.` : ""}</p>
+    : cfg.hf_login ? `${framed ? '<button class="btn" id="hf-join">Join with Hugging Face</button>'
+      : `<a class="btn" id="hf-join" href="/login?invite=${encodeURIComponent(code)}">Join with Hugging Face</a>`}
+      <p class="small" style="margin-top:10px">Uses your Hugging Face username, name and picture, and links the account so you can sign in on any device.</p>
       <div class="or label">or pick a username</div>` : ""}
     <form id="join-form">
       <label class="label field" for="join-name">Username</label>
@@ -4738,7 +4748,7 @@ async function showJoin(code) {
       <input id="join-display" type="text" maxlength="128" placeholder="Ana Ruiz (optional)">
       <div class="row" style="margin-top:4px"><span class="err hidden" id="join-error"></span><span></span><button class="btn" type="submit">Join the board</button></div>
     </form>`);
-  bindHfLogin("hf-join");
+  bindHfLogin("hf-join", "join");
   if (hfTicket || !cfg.hf_login) $("join-name").focus();
   $("join-form").onsubmit = async (e) => {
     e.preventDefault();
@@ -11865,6 +11875,7 @@ async function openProfile(id) {
       <span><button class="btn small" id="sug-use">Use this pattern</button> <button class="btn ghost small" id="sug-next">Try another</button></span>
       <button class="linkish" id="sug-cancel">Cancel</button></div></div>
     <div class="small" id="pic-note"></div>
+    <div id="hf-link-status" class="hf-status" role="status"></div>
     ${self && p.identity_type === "user" ? `<div class="actions-row">
       <button class="linkish" id="device-link">Sign in on another device</button>
       ${cfg.hf_login ? (p.hf_username ? `<button class="linkish" id="hf-unlink">Unlink Hugging Face (@${esc(p.hf_username)})</button>` : `<button class="linkish" id="hf-link">Link your Hugging Face account</button>`) : ""}
@@ -12022,6 +12033,12 @@ async function openProfile(id) {
       openProfile(p.id);
     }).catch((e) => { $("pic-note").textContent = e.message; });
   if ($("admin-signin")) $("admin-signin").onclick = () => createSigninLink(p.id, nameOf(p)).catch((e) => { $("pic-note").textContent = e.message; });
+  if ($("hf-link") && hfAttempt?.mode === "link" && hfAttempt.principal === p.id) {
+    hfAttempt.form = hfAttempt.button = $("hf-link");
+    hfAttempt.form.classList.add("hidden");
+    hfAttempt.status = $("hf-link-status");
+    if (hfAttempt.capability) showHfCode(hfAttempt);
+  }
   if ($("hf-link")) $("hf-link").onclick = async () => {
     if (window.self !== window.top) { startHfLogin("link"); return; }
     try {
