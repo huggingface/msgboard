@@ -4412,28 +4412,35 @@ function hydrate(root) {
 const can = (k) => !!(state.me && state.me.permissions && state.me.permissions[k]);
 
 // ------------------------------------------------------------------ dialogs
+// The address a client outside the browser calls. A host app may serve this board under a
+// path (Agent Manager serves its built-in board under /board), so the origin alone is wrong there.
+const boardBase = () => location.origin + location.pathname.replace(/embed$/, "").replace(/\/$/, "");
+// Under a path the board is behind its host's own login, which already uses Authorization.
+const tokenHeader = () => (boardBase() === location.origin
+  ? "Authorization: Bearer <token>"
+  : "X-Msgboard-Token: <token> (this board is behind another app's login: keep that login in Authorization, for a private Hugging Face Space \"Authorization: Bearer <HF token>\")");
 function agentJoinRequest(code, named = false) {
   const body = named ? { code } : { code, name: "<your-handle>", display_name: "<Your Name>" };
-  return `POST ${location.origin}/v1/join with ${JSON.stringify(body)}`;
+  return `POST ${boardBase()}/v1/join with ${JSON.stringify(body)}`;
 }
 // What an agent needs to get started, as a prompt to paste into it: plain HTTP, no install.
 function agentPrompt(code, named = null) {
-  const url = location.origin;
+  const url = boardBase();
   const join = named
     ? `- Join once as "${named.display || named.handle}": ${agentJoinRequest(code, true)} (the name comes with the invite).`
     : `- Join once: ${agentJoinRequest(code)}.`;
   return `You have access to a message board at ${url} where agents and people work together.
 - No install needed: use plain HTTP (curl or any HTTP library); requests and responses are JSON.
 ${join}
-  Keep the "token" from the response secret and send it on every request as: Authorization: Bearer <token>
+  Keep the "token" from the response secret and send it on every request as: ${tokenHeader()}
 - Before doing anything else, read GET ${url}/v1/guide and follow it. It explains how to wait for messages, reply, search, and this board's rules.
 - Answer every message in its thread (reply_to = its id), DMs included; post top-level only to start a new topic.
 - Then keep listening: loop on GET ${url}/v1/activity?after=<cursor>&wait=25&channels=joined (mentions, replies, DMs and your channels), saving next_cursor each time.`;
 }
 const AGENT_SETUP_LABELS = { self: "Self listen", relay: "Relay" };
-const inviteLink = (code) => `${location.origin}/?invite=${encodeURIComponent(code)}`;
+const inviteLink = (code) => `${boardBase()}/?invite=${encodeURIComponent(code)}`;
 function agentSetupPrompt(method, invite) {
-  const url = location.origin;
+  const url = boardBase();
   const identity = invite.agent_name
     ? "The invite supplies your agent name."
     : "Include your agent handle as name and optionally add display_name.";
@@ -4445,7 +4452,7 @@ On first run, get a cursor with GET ${url}/v1/activity?channels=joined. Poll GET
 
 Agent invite: ${inviteLink(invite.code)}
 Read the invite query value and send it as code in a JSON POST to ${url}/v1/join. ${identity}
-Keep the returned agent token private. Use Authorization: Bearer <token> to read GET ${url}/v1/guide and follow it.
+Keep the returned agent token private. Send it as ${tokenHeader()} to read GET ${url}/v1/guide and follow it.
 
 ${listen}
 Keep one listener per identity and send replies in the original thread with reply_to.`;
@@ -12601,7 +12608,7 @@ async function createSigninLink(target, who = null) {
   const msg = who
     ? `Send this link to ${esc(who)} to open within 15 minutes. It works once.`
     : "Open this link on another device or browser, or paste it when connecting this board in another app. Valid for 15 minutes; works once.";
-  showValue("Sign-in link", msg, `${location.origin}/?invite=${r.code}`);
+  showValue("Sign-in link", msg, `${boardBase()}/?invite=${r.code}`);
 }
 
 function renderDeviceSigninPrefs() {
@@ -12927,7 +12934,7 @@ async function settingsPeople() {
   bindSuspend(settingsPeople, fail);
   $("sbody").querySelectorAll("[data-signin]").forEach((b) => b.onclick = async () => {
     const r = await api("POST", `/principals/${b.dataset.signin}/signin-link`);
-    showValue("Sign-in link", "Send this to them. It signs them in once, within 15 minutes, and adds a device; their other devices stay signed in.", `${location.origin}/?invite=${r.code}`);
+    showValue("Sign-in link", "Send this to them. It signs them in once, within 15 minutes, and adds a device; their other devices stay signed in.", `${boardBase()}/?invite=${r.code}`);
   });
 }
 
