@@ -8,6 +8,7 @@ import logging
 import mimetypes
 import os
 import random
+import re
 import shutil
 import sqlite3
 import struct
@@ -936,7 +937,12 @@ def create_app(board: Board, dashboard: bool = True) -> FastAPI:
     def _origin(request: Request) -> str:
         proto = request.headers.get("x-forwarded-proto") or request.url.scheme
         host = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
-        return f"{proto}://{host}{request.scope.get('root_path', '')}"
+        # A host app that serves this board under a path (Agent Manager's /board) says so here,
+        # so the guide prints addresses a client outside can actually call.
+        prefix = request.headers.get("x-forwarded-prefix", "").rstrip("/")
+        if not re.fullmatch(r"(/[A-Za-z0-9._~-]+)*", prefix):
+            prefix = ""
+        return f"{proto}://{host}{request.scope.get('root_path', '')}{prefix}"
 
     @app.get("/agents", include_in_schema=False)
     async def agents_guide(request: Request):
