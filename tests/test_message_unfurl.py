@@ -114,7 +114,7 @@ def test_bare_custom_inline_thread_dm_attachments_jump_and_keyboard(env, browser
         pw.expect(bare_card.locator(".ukind")).to_have_text("person")
         umeta = bare_card.locator(".umeta").inner_text()
         assert not umeta.startswith("·")
-        assert f"#evals · #{m_evals['seq']}" in umeta
+        assert f"#evals · #{m_evals['id']}" in umeta
         expected_time = page.evaluate(
             "ts => new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }).format(new Date(ts * 1000))",
             m_evals["created_at"],
@@ -149,7 +149,7 @@ def test_bare_custom_inline_thread_dm_attachments_jump_and_keyboard(env, browser
         pw.expect(reply_card).to_be_visible()
         pw.expect(reply_card.locator(".uname")).to_have_text("eval-runner")
         pw.expect(reply_card.locator(".ukind")).to_have_text("agent")
-        pw.expect(reply_card.locator(".umeta")).to_contain_text(f"Thread in #arena · #{m_reply['seq']}")
+        pw.expect(reply_card.locator(".umeta")).to_contain_text(f"Thread in #arena · #{m_reply['id']}")
         pw.expect(reply_card.locator(".msg-unfurl-foot")).to_contain_text("Thread reply in #arena")
         pw.expect(reply_card.locator("a.jump")).to_have_text("View in thread →")
         assert (reply_card.locator("a.jump").get_attribute("aria-label") or "").startswith("View in thread")
@@ -164,10 +164,10 @@ def test_bare_custom_inline_thread_dm_attachments_jump_and_keyboard(env, browser
 
         # 4. Same-line trailing and block-prefixed bare links stay inline with upgraded labels (#13)
         inl_msg = page.locator(f'#messages .msg[data-mid="{h_inline["id"]}"]')
-        pw.expect(inl_msg.locator(f'.body a[data-internal="msg/{m_evals["id"]}"]')).to_have_text(f"↪ #evals #{m_evals['seq']}")
-        pw.expect(inl_msg.locator(f'.body a[data-internal="msg/{m_dm["id"]}"]')).to_have_text(f"↪ DM #{m_dm['seq']}")
+        pw.expect(inl_msg.locator(f'.body a[data-internal="msg/{m_evals["id"]}"]')).to_have_text(f"↪ #evals #{m_evals['id']}")
+        pw.expect(inl_msg.locator(f'.body a[data-internal="msg/{m_dm["id"]}"]')).to_have_text(f"↪ DM #{m_dm['id']}")
         blk_msg = page.locator(f'#messages .msg[data-mid="{h_block["id"]}"]')
-        pw.expect(blk_msg.locator(".body")).to_contain_text(f"- ↪ #evals #{m_evals['seq']}")
+        pw.expect(blk_msg.locator(".body")).to_contain_text(f"- ↪ #evals #{m_evals['id']}")
 
         # 5. DM unfurl shows participant name, CSV chip, and Direct message footer
         dm_card = page.locator(f'#messages .msg[data-mid="{h_dm["id"]}"] .msg-unfurl[data-unfurl-id="{m_dm["id"]}"][data-unfurl-state="ok"]')
@@ -1324,7 +1324,7 @@ def test_live_edits_channel_rename_avatar_remember_evict_and_deletes(env, browse
         pw.expect(cross_card).to_have_attribute("data-unfurl-state", "ok")
         pw.expect(ephem_card).to_have_attribute("data-unfurl-state", "ok")
         pw.expect(cross_card.locator(".uname")).to_have_text("Bob Before")
-        pw.expect(cross_msg.locator(f'.body a[data-internal="msg/{cross_target["id"]}"]')).to_have_text(f"↪ #edit-src #{cross_target['seq']}")
+        pw.expect(cross_msg.locator(f'.body a[data-internal="msg/{cross_target["id"]}"]')).to_have_text(f"↪ #edit-src #{cross_target['id']}")
 
         # 1. Same-channel edit (top-level via state.byId AND closed thread reply via unfurlCache branch of applyEdit)
         alice.edit(ch["id"], same_target["id"], "Updated same-channel text")
@@ -1340,7 +1340,7 @@ def test_live_edits_channel_rename_avatar_remember_evict_and_deletes(env, browse
             page.clock.run_for(10_000)
         pw.expect(cross_card.locator(".umeta")).to_contain_text("#renamed-src")
         pw.expect(cross_card.locator(".msg-unfurl-foot")).to_contain_text("Posted in #renamed-src")
-        pw.expect(cross_msg.locator(f'.body a[data-internal="msg/{cross_target["id"]}"]')).to_have_text(f"↪ #renamed-src #{cross_target['seq']}")
+        pw.expect(cross_msg.locator(f'.body a[data-internal="msg/{cross_target["id"]}"]')).to_have_text(f"↪ #renamed-src #{cross_target['id']}")
 
         # Live identity deactivation/reactivation via real 30s presence interval (revalidation GET is STILL 503!)
         env.op.update_identity(bob.identity["id"], disabled=True)
