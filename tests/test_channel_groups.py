@@ -138,6 +138,20 @@ def test_channel_groups_desktop_touch_order_and_save_failures(env, tmp_path):
         pw.expect(group.locator(".group-toggle")).to_have_attribute("aria-expanded", "true")
         page.reload()
         pw.expect(group.locator(".group-toggle")).to_have_attribute("aria-expanded", "true")
+        # Only a channel with unread messages offers "Mark as read".
+        page.locator("#activity-open").click()
+        pw.expect(page.locator("#activity .act.unread")).to_have_count(2)
+        row = page.locator(f'#channels li[data-cid="{cid}"]')
+        mark_read = page.get_by_role("menuitem", name="Mark as read", exact=True)
+        row.click(button="right")
+        mark_read.click()
+        pw.expect(row.locator(".unread")).to_have_count(0)
+        pw.expect(page.locator("#activity .act.unread")).to_have_count(1)
+        assert next(c for c in reader.list_channels() if c["id"] == cid)["unread"] == 0
+        row.click(button="right")
+        pw.expect(page.get_by_role("menuitem", name="New group…", exact=True)).to_be_visible()
+        pw.expect(mark_read).to_have_count(0)
+        page.keyboard.press("Escape")
         # Touch menu is visible and lets another browser move channels without dragging.
         touch = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
         touch.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")

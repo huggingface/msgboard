@@ -5876,9 +5876,16 @@ document.addEventListener("pointerdown", (e) => {
 }, true);
 window.addEventListener("resize", positionSidebarMenu);
 document.querySelector(".nav-scroll").addEventListener("scroll", positionSidebarMenu, { passive: true });
+async function markChannelRead(c) {
+  try {
+    await api("POST", `/channels/${c.id}/read`, { body: { seq: c.last_seq } });
+    await refreshChannels(); activityRead(c.id, c.last_seq);
+  } catch (e) { alert("Could not mark as read: " + e.message); }
+}
 function channelMoveMenu(anchor, c) {
   const current = channelGroups().find((g) => g.channels.includes(c.id));
   openSidebarMenu(anchor, [
+    ...(c.unread && !(state.view === "chat" && state.current?.id === c.id) ? [["Mark as read", () => markChannelRead(c)]] : []),
     ...channelGroups().map((g) => [g.name, () => { if (!current || current.id !== g.id) moveChannel(c.id, g.id); }, current && current.id === g.id]),
     ["Channels (ungrouped)", () => { if (current) moveChannel(c.id, null); }, !current],
     ["New group…", () => editChannelGroup(null, c.id)],
