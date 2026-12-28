@@ -18,8 +18,11 @@ def test_thread_panel_preserves_channel_reading_position(env):
         owner.create_channel(f"scroll-sidebar-{i}")
     def chunk(kind, data):
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-    image = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1200, 900, 8, 2, 0, 0, 0))
-             + chunk(b"IDAT", zlib.compress((b"\0" + bytes([230, 230, 230]) * 1200) * 900)) + chunk(b"IEND", b""))
+    def image_bytes(width, height):
+        row = b"\0" + bytes([230, 230, 230]) * width
+        return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+                + chunk(b"IDAT", zlib.compress(row * height)) + chunk(b"IEND", b""))
+    image = image_bytes(1200, 900)
     messages = []
     for i in range(45):
         attachments = [owner.upload(channel["id"], image, filename=f"preview-{i}.png", content_type="image/png")["id"]] if i in (4, 12) else []
@@ -257,7 +260,61 @@ def test_thread_panel_preserves_channel_reading_position(env):
         page.locator('#sf-sort').click()
         search.hover(position={'x': 40, 'y': 350})
         pw.expect(search).to_have_css('scrollbar-color', hidden)
+        # Pasted images are posted as Markdown links to storage. Check the displayed pixels,
+        # excluding the preview border, and keep the existing attachment caching assertions above.
+        dimensions = {"Portrait": (780, 1688), "Landscape": (1200, 675), "Square": (720, 720), "Small": (96, 64)}
+        body = ["Image proportions"]
+        for name, (width, height) in dimensions.items():
+            owner.storage_put(f"{name}.png", image_bytes(width, height), content_type="image/png")
+            body.append(f"![{name}](/v1/storage/reader/{name}.png)")
+        gallery = owner.post(channel["id"], "\n\n".join(body))
+        owner.post(channel["id"], "Thread reply", reply_to=gallery["id"])
+
+        def check_previews(message):
+            for name, (width, height) in dimensions.items():
+                preview_image = message.get_by_role("img", name=name, exact=True)
+                pw.expect(preview_image).to_have_js_property("naturalWidth", width)
+                pw.expect(preview_image).to_have_js_property("naturalHeight", height)
+                pixels = preview_image.evaluate("""img => {
+                    const bounds = img.getBoundingClientRect(), style = getComputedStyle(img);
+                    const available = img.parentElement.getBoundingClientRect();
+                    return {
+                        width: bounds.width - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth),
+                        height: bounds.height - parseFloat(style.borderTopWidth) - parseFloat(style.borderBottomWidth),
+                        overflow: bounds.right - available.right
+                    };
+                }""")
+                assert 0 < pixels["width"] <= width and 0 < pixels["height"] <= height, (name, pixels)
+                assert abs(pixels["width"] * height / width - pixels["height"]) < 1, (name, pixels)
+                assert pixels["overflow"] < 1, (name, pixels)
+                if name == "Small":
+                    assert (pixels["width"], pixels["height"]) == (width, height)
+                else:
+                    assert pixels["width"] < width
+
+        message_selector = f'.msg[data-mid="{gallery["id"]}"]'
+        page.locator("#channels button.channel-link").filter(has_text=re.compile(r"^#?reading$")).click()
+        gallery_feed = page.locator("#messages").locator(message_selector)
+        check_previews(gallery_feed)
+        old_portrait = gallery_feed.get_by_role("img", name="Portrait").element_handle()
+        allocated = page.evaluate("window.previewURLs")
+        gallery_feed.locator(".replies").click()
+        page.wait_for_function("img => !img.isConnected", arg=old_portrait)
+        check_previews(page.locator("#panel-scroll").locator(message_selector))
+        check_previews(gallery_feed)
+        assert page.evaluate("window.previewURLs") == allocated
         assert errors == []
+
+        phone = browser.new_context(viewport={"width": 320, "height": 800}, is_mobile=True, has_touch=True)
+        phone.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
+        phone.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
+        mobile = phone.new_page()
+        mobile.goto(env.url + "/#reading")
+        gallery_mobile = mobile.locator("#messages").locator(message_selector)
+        check_previews(gallery_mobile)
+        gallery_mobile.locator(".replies").tap()
+        check_previews(mobile.locator("#panel-scroll").locator(message_selector))
+        phone.close()
         browser.close()
 
 

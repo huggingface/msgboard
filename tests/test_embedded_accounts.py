@@ -130,7 +130,7 @@ def test_hf_completion_returns_to_partitioned_hidden_frame(boards, mode):
                 assert h.get("/login/callback", params={"code": "code-bob", "state": state}).status_code == 200
             elif mode == "collision":
                 stack.enter_context(join(child_owner, "bob-hf"))
-            invite = child_owner.create_invite("human", role="admin")["code"] if mode != "existing" else None
+            invite = child_owner.create_invite("human", role="admin", claim_operator=True)["code"] if mode != "existing" else None
 
         with pw.sync_playwright() as p, launch_partitioned(p) as browser:
             context = browser.new_context(ignore_https_errors=True)

@@ -146,7 +146,8 @@ PING_TRUST_MODES = ("everyone", "trusted")
 
 
 def get_settings(conn) -> dict:
-    values = dict(conn.execute("SELECT key, value FROM settings WHERE key NOT IN ('reads_since', 'mentions_v2', 'mentions_v3')").fetchall())
+    values = dict(conn.execute("""SELECT key, value FROM settings
+                                  WHERE key NOT IN ('reads_since', 'mentions_v2', 'mentions_v3', 'hf_owner')"""))
     trust_default = values.get("agent_ping_trust_default", "everyone")
     if trust_default not in PING_TRUST_MODES:
         trust_default = "everyone"
@@ -519,8 +520,19 @@ def _join_general(conn, now: float, principal_id: int | None = None) -> None:
                  (now, principal_id) if principal_id is not None else (now,))
 
 
+def setup_account(conn):
+    """The original local account, including claimed accounts and old retired placeholders."""
+    return conn.execute("""SELECT * FROM principals WHERE issuer = 'local' AND identity_type = 'user'
+                           AND (external_id = 'operator' OR joined_via = 'owner claim')""").fetchone()
+
+
 def admin_exists(conn) -> bool:
-    return conn.execute("SELECT 1 FROM principals WHERE issuer = 'local' AND external_id = 'operator'").fetchone() is not None
+    return setup_account(conn) is not None
+
+
+def is_placeholder(row) -> bool:
+    return (row["issuer"] == "local" and row["external_id"] == "operator"
+            and row["identity_type"] == "user" and row["joined_via"] != "bootstrap retired")
 
 
 def create_operator(conn, now: float) -> tuple[int, str]:
@@ -535,11 +547,29 @@ def create_operator(conn, now: float) -> tuple[int, str]:
     return pid, token
 
 
+def reserve_hf_owner(conn, owner: dict) -> None:
+    """Called only during initial setup. Keep this binding with the board, including restores."""
+    if (not isinstance(owner, dict) or not isinstance(owner.get("username"), str)
+            or not PERSON_NAME.fullmatch(owner["username"]) or owner["username"].lower() == "operator"
+            or not isinstance(owner.get("sub"), str) or not owner["sub"].strip()):
+        raise ValueError("invalid MSGBOARD_HF_OWNER")
+    conn.execute("INSERT INTO settings (key, value) VALUES ('hf_owner', ?)", (json.dumps(owner),))
+
+
+def _hf_owner(conn) -> dict | None:
+    row = conn.execute("SELECT value FROM settings WHERE key = 'hf_owner'").fetchone()
+    return json.loads(row[0]) if row else None
+
+
+def _hf_owner_account(conn, row) -> bool:
+    return row["issuer"] == "local" and row["identity_type"] == "user" and _hf_owner(conn) is not None
+
+
 def rotate_operator(conn, now: float, *, allow_admin: bool = False) -> str:
-    row = conn.execute("SELECT * FROM principals WHERE issuer = 'local' AND external_id = 'operator'").fetchone()
+    row = setup_account(conn)
     if row is None:
         raise RuntimeError("board has no operator; run `msgboard init` first")
-    if row["joined_via"] == "bootstrap retired":
+    if not is_placeholder(row):
         if not allow_admin:
             raise RuntimeError("bootstrap access is retired; use a human administrator's account")
         owner = first_human_admin(conn)
@@ -561,40 +591,45 @@ def first_human_admin(conn):
         ORDER BY created_at, id LIMIT 1""").fetchone()
 
 
-def retire_bootstrap_operator(conn, now: float) -> int | None:
-    """Hand bootstrap-owned agents to the first human admin, in the caller's transaction.
+def _reserved_handle(conn, name: str) -> bool:
+    """Keep the setup account's storage paths available before and after first sign-in."""
+    name = name.lower()
+    owner = _hf_owner(conn)
+    if name == "operator" or (owner and name == owner["username"].lower()):
+        return True
+    account = setup_account(conn)
+    return account is not None and name in (account["external_id"].lower(), (account["hf_username"] or "").lower())
 
-    The old row remains only for historical foreign keys. Its credentials and
-    agent invitations cannot become a second route into the person's authority.
-    Other people's agents and personal Tasks are not merged into the new owner.
-    """
-    bootstrap = conn.execute("SELECT * FROM principals WHERE issuer = 'local' AND external_id = 'operator'").fetchone()
-    if bootstrap is None or bootstrap["joined_via"] == "bootstrap retired":
-        return None
-    owner = first_human_admin(conn)
-    if owner is None:
-        return None
-    actor = _principal_obj(owner)
-    agents = conn.execute("SELECT id FROM principals WHERE owner_id = ? AND identity_type != 'user'",
-                          (bootstrap["id"],)).fetchall()
-    for agent in agents:
-        # Reuse the audited transfer: credentials/history survive, but pending
-        # summaries and old delegated invitations must not cross ownership.
-        update_principal(conn, actor, agent["id"], {"owner_id": owner["id"]}, now)
-    # A shared people invite must keep admitting people after the handover.
-    # Agent invites cannot simply change issuer: rejoining could duplicate an
-    # existing identity or re-key it under a different person's authority.
-    conn.execute("UPDATE invites SET created_by = ? WHERE created_by = ? AND kind = 'human'",
-                 (owner["id"], bootstrap["id"]))
-    conn.execute("UPDATE invites SET revoked_at = ? WHERE created_by = ? AND revoked_at IS NULL",
-                 (now, bootstrap["id"]))
-    conn.execute("UPDATE credentials SET revoked_at = ? WHERE principal_id = ? AND revoked_at IS NULL",
-                 (now, bootstrap["id"]))
-    conn.execute("UPDATE principals SET disabled = 1, role = 'viewer', joined_via = 'bootstrap retired' WHERE id = ?",
-                 (bootstrap["id"],))
-    audit(conn, owner["id"], "operator.retire", f"principal:{bootstrap['id']}",
-          {"owner_id": owner["id"], "agents_transferred": len(agents)}, now)
-    return owner["id"]
+
+def _handle_taken(conn, name: str, pid: int) -> bool:
+    return conn.execute("""SELECT 1 FROM principals WHERE id != ?
+                           AND (lower(external_id) = lower(?) OR lower(hf_username) = lower(?))""",
+                        (pid, name, name)).fetchone() is not None
+
+
+def _claim_operator(conn, invite, inviter, name, display_name, now):
+    """Redeem the setup account's one-use owner link without changing any principal IDs."""
+    pid = inviter["id"]
+    if (invite["target_id"] != pid or invite["role"] != "admin" or not is_placeholder(inviter) or _hf_owner(conn)
+            or inviter["role"] != "admin" or inviter["hf_username"]):
+        raise ApiError(410, "invite_inactive", "this setup link is no longer valid")
+    if _handle_taken(conn, name, pid):
+        raise conflict("name_taken", "this name is taken; pick another")
+    _name_operator(conn, pid, name, display_name, now, invite["id"])
+    return pid
+
+
+def _name_operator(conn, pid, name, display_name, now, invite_id=None):
+    """Both setup paths rename the original principal before replacing its credentials."""
+    conn.execute("""UPDATE principals SET external_id = ?, display_name = ?, joined_via = 'owner claim',
+                    invite_id = ? WHERE id = ?""", (name, display_name, invite_id, pid))
+    # A sign-in link for the placeholder must never sign someone in as the owner.
+    # Keep ordinary people invitations. Retire outstanding setup and agent invitations.
+    conn.execute("""UPDATE invites SET revoked_at = ? WHERE revoked_at IS NULL AND id IS NOT ? AND
+                    (target_id = ? OR (kind != 'human' AND created_by = ?) OR
+                     (kind = 'agent' AND created_by IN (SELECT id FROM principals WHERE owner_id = ?)))""",
+                 (now, invite_id, pid, pid, pid))
+    audit(conn, pid, "operator.claim", f"principal:{pid}", {"invite": invite_id}, now)
 
 
 # --------------------------------------------------------------------- people
@@ -643,6 +678,7 @@ def principal_json(conn, row, visible: set[int] | None = None) -> dict:
         "listen_to_everyone": (bool(row["listen_to_everyone"]) if "listen_to_everyone" in row.keys() else False)
                               if row["identity_type"] != "user" else None,
         "hf_username": row["hf_username"],
+        **({"hf_owner": True} if _hf_owner_account(conn, row) else {}),
         "created_at": row["created_at"],
         "avatar": _avatar_version(conn, row["id"]),
         "pattern": row["pattern_seed"],
@@ -904,9 +940,9 @@ def list_channel_groups(conn, p: Principal) -> dict:
 
 def move_channel_to_group(conn, p: Principal, group_id: str, channel_id: int, now: float) -> tuple[dict, dict | None]:
     """Atomically put one channel into one existing sidebar group, taking it out of any other.
-    A person arranges their own groups; an agent arranges its owner's, never anyone else's, and the
-    owner gets a DM from it. Groups are never created, renamed or removed here, and the channel
-    must be readable by both the caller and the owner. Returns the result and the DM posted, if any."""
+    A person arranges their own groups; an agent arranges its owner's, never anyone else's (no DM
+    to the owner, who sees the move). Groups are never created, renamed or removed here, and the channel
+    must be readable by both the caller and the owner. Returns the result and None (no message)."""
     owner = _groups_owner(conn, p)
     if not p.is_human and not p.may_post:
         raise forbidden("read-only agents cannot arrange channel groups")
@@ -931,12 +967,7 @@ def move_channel_to_group(conn, p: Principal, group_id: str, channel_id: int, no
         conn.execute("UPDATE principals SET prefs = ? WHERE id = ?", (json.dumps(prefs), owner.id))
         audit(conn, p.id, "channel_groups.move", f"principal:{owner.id}",
               {"channel_id": channel_id, "group_id": group_id}, now)
-        if not p.is_human:
-            dm, _ = open_dm(conn, p, owner.id, now)
-            body = f'I moved #{ch["name"]} into your sidebar group "{target["name"]}".'
-            normalized, digest = normalize_payload(dm["id"], {"body": body})
-            message, _ = post_message(conn, p, dm["id"], f"#group-move:{owner.id}:{prefs['channel_groups_rev']}",
-                                      normalized, digest, now)
+        # No DM to the owner: Thomas sees the move in his sidebar (10/12, "je vois le résultat moi même").
     return {"channel_id": channel_id, "group_id": group_id, "group_name": target["name"], "moved": moved}, message
 
 
@@ -965,7 +996,10 @@ def set_dm_hidden(conn, p: Principal, channel_id: int, hidden: bool, now: float)
 
 
 def me(conn, p: Principal) -> dict:
-    out = principal_json(conn, _principal_row(conn, p.id))
+    row = _principal_row(conn, p.id)
+    out = principal_json(conn, row)
+    if p.is_admin and is_placeholder(row) and not row["hf_username"] and not out.get("hf_owner"):
+        out["can_claim_operator"] = True
     out["prefs"] = get_prefs(conn, p.id)
     out["token"] = {"id": p.credential_id}
     out["permissions"] = {
@@ -1122,10 +1156,8 @@ def update_principal(conn, p: Principal, target_id: int, changes: dict, now: flo
     # Only the agent's owner may toggle listen_to_everyone (admins cannot bypass another owner's trust rules).
     if is_owner and t["identity_type"] != "user":
         allowed.add("listen_to_everyone")
-    if t["identity_type"] == "user" and not p.is_admin:
+    if t["identity_type"] == "user" and (not p.is_admin or _hf_owner_account(conn, t)):
         allowed -= {"role", "disabled"}
-    if p.is_admin and t["identity_type"] != "user":
-        allowed.add("owner_id")
     unknown = set(changes) - allowed
     if unknown:
         raise forbidden(f"you may not change: {sorted(unknown)}")
@@ -1164,16 +1196,6 @@ def update_principal(conn, p: Principal, target_id: int, changes: dict, now: flo
         if not isinstance(changes["listen_to_everyone"], bool):
             raise bad_request("listen_to_everyone must be true or false")
         updates["listen_to_everyone"] = int(changes["listen_to_everyone"])
-    if "owner_id" in changes:
-        owner_id = changes["owner_id"]
-        if type(owner_id) is not int or not 0 < owner_id <= (1 << 63) - 1:
-            raise bad_request("owner_id must be a positive integer")
-        owner = _principal_row(conn, owner_id)
-        if owner["identity_type"] != "user" or owner["disabled"]:
-            raise bad_request("the new owner must be an active person")
-        if owner["role"] not in auth.owner_roles_for(updates.get("role", t["role"])):
-            raise bad_request("the new owner's role cannot own this agent's role")
-        updates["owner_id"] = owner_id
     if updates.get("role") in auth.ADMIN_ONLY_AGENT_ROLES and t["identity_type"] != "user" and not p.is_admin:
         raise forbidden("only admins can make an agent an admin or a reader")
     if t["identity_type"] == "user" and t["role"] == "admin" \
@@ -1183,33 +1205,12 @@ def update_principal(conn, p: Principal, target_id: int, changes: dict, now: flo
     if updates:
         conn.execute(f"UPDATE principals SET {', '.join(k + ' = ?' for k in updates)} WHERE id = ?",
                      (*updates.values(), target_id))
-        if "owner_id" in updates and updates["owner_id"] != t["owner_id"]:
-            # Pending jobs still belong to their requesting person. They must not
-            # follow the agent or deduplicate a new owner's request into old work.
-            conn.execute("UPDATE summary_requests SET status = 'cancelled' WHERE agent_id = ? AND status = 'pending'",
-                         (target_id,))
-            # Existing credentials stay valid; old delegated invitation codes
-            # must not mint identities under the new person's authority.
-            conn.execute("UPDATE invites SET revoked_at = ? WHERE created_by = ? AND revoked_at IS NULL",
-                         (now, target_id))
-            # Remove DM agent access granted under the previous owner.
-            conn.execute("DELETE FROM dm_agents WHERE agent_id = ?", (target_id,))
-            # Reset per-agent listen_to_everyone so a new owner never unknowingly inherits an open agent.
-            if t["listen_to_everyone"]:
-                conn.execute("UPDATE principals SET listen_to_everyone = 0 WHERE id = ?", (target_id,))
         if updates.get("role") == "guest" and t["identity_type"] == "user":
             # a person who becomes a guest takes their agents down with them (admin and reader agents
             # already stop working without an admin owner; member agents become guests)
             conn.execute("UPDATE principals SET role = 'guest', can_create_channels = 0 WHERE owner_id = ? AND role = 'member'",
                          (target_id,))
-        detail = dict(changes)
-        if "owner_id" in updates:
-            detail["previous_owner_id"] = t["owner_id"]
-            if updates["owner_id"] != t["owner_id"] and t["listen_to_everyone"]:
-                detail["previous_listen_to_everyone"] = True
-        audit(conn, p.id, "principal.update", f"principal:{target_id}", detail, now)
-        if t["identity_type"] == "user" and updates.get("role") == "admin":
-            retire_bootstrap_operator(conn, now)
+        audit(conn, p.id, "principal.update", f"principal:{target_id}", changes, now)
     return principal_json(conn, _principal_row(conn, target_id))
 
 
@@ -1222,6 +1223,8 @@ def suspend(conn, p: Principal, target_id: int, reason, now: float) -> dict:
         raise bad_request("reason must be at most 500 characters")
     reason = reason.strip() if reason and reason.strip() else None
     t = _principal_row(conn, target_id)
+    if _hf_owner_account(conn, t):
+        raise forbidden("the board owner cannot be suspended")
     if target_id in (p.id, p.owner_id):
         raise bad_request("you cannot suspend yourself or the person who owns you")
     if t["suspended_at"] is not None:
@@ -1290,7 +1293,30 @@ def revoke_token(conn, p: Principal, cred_id: str, now: float) -> dict:
     return {"token_id": cred_id, "revoked": True}
 
 
-def set_hf_username(conn, principal_id: int, username: str | None, now: float) -> None:
+def change_hf_link(conn, p: Principal, username: str | None, now: float, sub: str | None = None) -> None:
+    # The account ID survives a claim. A profile-link popup opened by a retired session must not.
+    active = conn.execute("""SELECT 1 FROM credentials c JOIN principals p ON p.id = c.principal_id
+                             WHERE c.id = ? AND p.id = ? AND p.disabled = 0 AND c.revoked_at IS NULL
+                             AND (c.expires_at IS NULL OR c.expires_at > ?)""",
+                          (p.credential_id, p.id, now)).fetchone()
+    if not active:
+        raise unauthorized("this session has ended; sign in again")
+    set_hf_username(conn, p.id, username, now, sub)
+
+
+def set_hf_username(conn, principal_id: int, username: str | None, now: float, sub: str | None = None) -> None:
+    owner = _hf_owner(conn)
+    setup = setup_account(conn)
+    is_setup = setup is not None and principal_id == setup["id"]
+    if owner and (is_setup or sub == owner["sub"]
+                  or (username and username.lower() == owner["username"].lower())):
+        raise forbidden("the board owner's Hugging Face account is fixed at creation")
+    if username and not is_setup and _reserved_handle(conn, username):
+        raise conflict("hf_linked_elsewhere", "that handle belongs to the board owner")
+    _save_hf_username(conn, principal_id, username, now)
+
+
+def _save_hf_username(conn, principal_id: int, username: str | None, now: float) -> None:
     if username is not None:
         taken = conn.execute("SELECT id FROM principals WHERE lower(hf_username) = lower(?) AND id != ?",
                              (username, principal_id)).fetchone()
@@ -1301,15 +1327,41 @@ def set_hf_username(conn, principal_id: int, username: str | None, now: float) -
           {"hf_username": username}, now)
 
 
-def sign_in_with_hf(conn, username: str, now: float) -> dict:
-    """A new device token for the person linked to this HF account."""
-    row = conn.execute("SELECT * FROM principals WHERE lower(hf_username) = lower(?) AND identity_type = 'user'",
-                       (username,)).fetchone()
-    if row is None:
-        raise not_found("no board identity is linked to this Hugging Face account")
-    if row["disabled"]:
-        raise forbidden("this account is disabled")
-    _, token = _new_credential(conn, row["id"], None, now, replace=False)
+def sign_in_with_hf(conn, username: str, now: float, sub: str | None = None,
+                    invite_code: str | None = None) -> dict:
+    """A verified subject names the reserved account once. Ordinary members still need a link."""
+    owner = _hf_owner(conn)
+    first_login = False
+    if owner and sub == owner["sub"]:
+        row = setup_account(conn)
+        if row["disabled"] or row["role"] != "admin":
+            raise forbidden("the board owner is no longer an active admin")
+        first_login = is_placeholder(row)
+        # A renamed HF account may now share a handle with an agent or a stale member link.
+        # The verified subject still signs in, without taking the other account's alias.
+        alias = None if _handle_taken(conn, username, row["id"]) else username
+        if first_login:
+            _name_operator(conn, row["id"], owner["username"], alias or owner["username"], now)
+        if row["hf_username"] != alias:
+            _save_hf_username(conn, row["id"], alias, now)
+        row = _principal_row(conn, row["id"])
+    else:
+        row = conn.execute("SELECT * FROM principals WHERE lower(hf_username) = lower(?) AND identity_type = 'user'",
+                           (username,)).fetchone()
+        # A matching handle alone must never sign in as the owner, even on a later visit.
+        if owner and (username.lower() == owner["username"].lower() or (row and _hf_owner_account(conn, row))):
+            raise forbidden("the Hugging Face account does not match the board owner")
+        if row is None:
+            raise not_found("no board identity is linked to this Hugging Face account")
+        if row["disabled"]:
+            raise forbidden("this account is disabled")
+    if invite_code:
+        invite = _find_invite(conn, invite_code)
+        if (invite and invite["kind"] == "human" and invite["target_id"] is not None
+                and invite["target_id"] != row["id"] and _invite_status(invite, now) == "active"):
+            raise conflict("hf_linked_elsewhere", "This Hugging Face account is already linked to another member. "
+                           "Owner setup is still pending. Use a different Hugging Face account.")
+    _, token = _new_credential(conn, row["id"], None, now, replace=first_login)
     audit(conn, row["id"], "signin.hf", f"principal:{row['id']}", None, now)
     return {"token": token, "principal": principal_json(conn, row)}
 
@@ -1706,6 +1758,8 @@ def _invite_status(row, now: float) -> str:
 def _invite_json(conn, row, now: float) -> dict:
     out = {k: row[k] for k in INVITE_PUBLIC_FIELDS}
     out["can_create_channels"] = bool(out["can_create_channels"])
+    if row["kind"] == "human" and row["target_id"] is not None:
+        out["claim_operator"] = True
     out["status"] = _invite_status(row, now)
     out["created_by"] = _brief(conn, row["created_by"])
     out["channels"] = _invite_channels(conn, row)
@@ -1762,6 +1816,19 @@ def create_invite(conn, p: Principal, req: dict, now: float) -> dict:
             raise bad_request("can_create_channels must be true or false, and only for member agents")
     else:
         raise bad_request("kind must be human or agent")
+    # Only the operator can deliberately issue a claim link. An admin invitation, including
+    # one created by an older release, must never give away the operator's private history.
+    claim = req.get("claim_operator", False)
+    if not isinstance(claim, bool):
+        raise bad_request("claim_operator must be true or false")
+    if claim:
+        if kind != "human" or role != "admin" or max_uses not in (None, 1):
+            raise bad_request("a setup link must be a single-use admin invitation")
+        issuer = _principal_row(conn, p.id)
+        if (not is_placeholder(issuer) or issuer["hf_username"] or issuer["role"] != "admin"
+                or issuer["disabled"] or _hf_owner(conn)):
+            raise forbidden("only the unclaimed operator account can issue a setup link")
+        max_uses = 1
     agent_display = agent_name = None
     join_open = req.get("join_open_channels", False)
     if not isinstance(join_open, bool) or (join_open and kind != "agent"):
@@ -1793,11 +1860,11 @@ def create_invite(conn, p: Principal, req: dict, now: float) -> dict:
     code = secrets.token_urlsafe(16)
     cur = conn.execute(
         """INSERT INTO invites (code_hash, created_by, created_at, kind, role, identity_type, can_create_channels,
-                                max_uses, expires_at, label, channel_ids, agent_name, agent_display, join_open_channels)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                                max_uses, expires_at, label, channel_ids, agent_name, agent_display, join_open_channels, target_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (hashlib.sha256(code.encode()).digest(), p.id, now, kind, role, identity_type, int(create), max_uses,
          now + expires_in if expires_in else None, label, json.dumps(channel_ids) if channel_ids else None,
-         agent_name, agent_display, int(join_open)))
+         agent_name, agent_display, int(join_open), p.id if claim else None))
     audit(conn, p.id, "invite.create", f"invite:{cur.lastrowid}", {"kind": kind, "role": role}, now)
     out = _invite_json(conn, conn.execute("SELECT * FROM invites WHERE id = ?", (cur.lastrowid,)).fetchone(), now)
     out["code"] = code
@@ -1829,6 +1896,10 @@ def create_signin_link(conn, p: Principal, target_id: int, now: float) -> dict:
     t = _principal_row(conn, target_id)
     if t["identity_type"] != "user":
         raise bad_request("sign-in links are for people; agents get tokens")
+    if _hf_owner_account(conn, t):
+        raise forbidden("the owner signs in with Hugging Face")
+    if p.id != target_id and is_placeholder(t):
+        raise forbidden("only the setup account can sign in as the operator")
     if not (p.id == target_id or p.is_admin):
         raise forbidden("only admins can make sign-in links for someone else")
     code = secrets.token_urlsafe(16)
@@ -1858,6 +1929,8 @@ def lookup_invite(conn, code: str, now: float) -> dict:
     if row["kind"] == "signin":
         out["name"] = (_brief(conn, row["target_id"]) or {}).get("display_name")
     else:
+        if row["kind"] == "human" and row["target_id"] is not None:
+            out["claim_operator"] = True
         out["channels"] = [c["name"] for c in _invite_channels(conn, row)]
         if row["agent_name"]:
             out["agent_name"], out["agent_display"] = row["agent_name"], row["agent_display"]
@@ -1915,21 +1988,27 @@ def join(conn, code, name, display_name, now: float) -> dict:
     if row["kind"] == "human":
         if not isinstance(name, str) or not PERSON_NAME.match(name):
             raise bad_request("name must be 1 to 64 letters, digits, dots, dashes or underscores")
-        if conn.execute("SELECT 1 FROM principals WHERE identity_type = 'user' AND lower(external_id) = lower(?)",
-                        (name,)).fetchone():
+        if _reserved_handle(conn, name) or conn.execute(
+                "SELECT 1 FROM principals WHERE identity_type = 'user' AND lower(external_id) = lower(?)",
+                (name,)).fetchone():
             raise conflict("name_taken", "this name is taken; pick another")
-        pid = conn.execute(
-            """INSERT INTO principals (issuer, external_id, identity_type, role, display_name, created_at, created_by,
-                                       joined_via, invite_id)
-               VALUES (?, ?, 'user', ?, ?, ?, ?, 'invite', ?)""",
-            (PEOPLE, name, row["role"], display_name, now, inviter["id"], row["id"])).lastrowid
+        if row["target_id"] is not None:
+            pid = _claim_operator(conn, row, inviter, name, display_name, now)
+        else:
+            pid = conn.execute(
+                """INSERT INTO principals (issuer, external_id, identity_type, role, display_name, created_at, created_by,
+                                           joined_via, invite_id)
+                   VALUES (?, ?, 'user', ?, ?, ?, ?, 'invite', ?)""",
+                (PEOPLE, name, row["role"], display_name, now, inviter["id"], row["id"])).lastrowid
         conn.execute("UPDATE invites SET uses = uses + 1 WHERE id = ?", (row["id"],))
         _join_channels(conn, row, pid, now)
-        _join_general(conn, now, pid)
-        retire_bootstrap_operator(conn, now)
+        if row["target_id"] is None:
+            _join_general(conn, now, pid)
+        # A claim replaces every setup credential in the same transaction as the rename.
         _, token = _new_credential(conn, pid, inviter["id"], now)
         audit(conn, pid, "join.human", f"principal:{pid}", {"invite": row["id"], "role": row["role"]}, now)
-        return {"token": token, "principal": principal_json(conn, _principal_row(conn, pid)), "created": True, "next": JOIN_NEXT}
+        return {"token": token, "principal": principal_json(conn, _principal_row(conn, pid)),
+                "created": row["target_id"] is None, "next": JOIN_NEXT}
 
     # Agent or service account. It is owned by a person: the inviter, or, when an agent made the invite,
     # the person who owns that agent. The inviting agent stays on record as created_by.
@@ -1958,6 +2037,8 @@ def join(conn, code, name, display_name, now: float) -> dict:
         _, token = _new_credential(conn, existing["id"], inviter["id"], now)
         audit(conn, existing["id"], "join.again", f"principal:{existing['id']}", {"invite": row["id"]}, now)
         return {"token": token, "principal": principal_json(conn, existing), "created": False, "next": JOIN_NEXT}
+    if _reserved_handle(conn, name):
+        raise conflict("name_taken", "this name belongs to the board owner")
     pid = conn.execute(
         """INSERT INTO principals (issuer, external_id, identity_type, role, display_name, created_at, created_by,
                                    joined_via, owner_id, can_create_channels, invite_id)
@@ -2436,7 +2517,9 @@ def post_message(conn, p: Principal, channel_id: int, request_id: str, normalize
 
 
 def edit_message(conn, p: Principal, channel_id: int, message_id: int, payload: Any, now: float) -> tuple[dict, bool]:
-    """Replace the body of your own message (people only). Mentions are worked out again from the new text."""
+    """Replace the body of your own message. Mentions are worked out again from the new text.
+    Agents may only edit what they wrote in their DM with their own person, so a correction replaces the note
+    instead of adding another one; everywhere else agent output stays exactly as written."""
     if not isinstance(payload, dict) or set(payload) != {"body"} or not isinstance(payload["body"], str):
         raise bad_request('request body must be {"body": "..."}')
     body = payload["body"]
@@ -2448,8 +2531,9 @@ def edit_message(conn, p: Principal, channel_id: int, message_id: int, payload: 
         raise not_found("no such message in this channel")
     if row["sender_id"] != p.id:
         raise forbidden("you can only edit your own messages")
-    if not p.is_human:   # agent output stays exactly as written; corrections go in a follow-up message
-        raise forbidden("agents cannot edit messages: post a follow-up (reply in the thread) instead")
+    if not p.is_human and not _dm_with_owner(conn, p, channel):
+        raise forbidden("agents can only edit their own messages in their DM with their owner: "
+                        "post a follow-up (reply in the thread) instead")
     if channel["archived"]:
         raise conflict("channel_archived", "channel is archived")
     if not body.strip() and not row["attachments"]:
@@ -2472,6 +2556,18 @@ def edit_message(conn, p: Principal, channel_id: int, message_id: int, payload: 
     _attach_reactions(conn, [out], p.id, p)
     _attach_pins(conn, [out], p)
     return out, changed
+
+
+def _dm_with_owner(conn, p: Principal, channel) -> bool:
+    """Whether `channel` is the DM between agent `p` and the person at the top of its ownership chain."""
+    if channel["kind"] != "dm":
+        return False
+    try:
+        owner = _human_owner(conn, _principal_row(conn, p.id))
+    except ApiError:
+        return False
+    members = {r[0] for r in conn.execute("SELECT principal_id FROM channel_members WHERE channel_id = ?", (channel["id"],))}
+    return members == {p.id, owner["id"]}
 
 
 def message_revisions(conn, p: Principal, channel_id: int, message_id: int) -> dict:
@@ -4544,11 +4640,19 @@ def storage_path(path) -> str:
     return path
 
 
+def _storage_account(conn, handle: str):
+    # Links posted before setup finished still point at the original account's files.
+    if handle == "operator":
+        return setup_account(conn)
+    # An HF login alias must never shadow another account's actual folder.
+    row = conn.execute("SELECT * FROM principals WHERE external_id = ? ORDER BY id LIMIT 1", (handle,)).fetchone()
+    return row or conn.execute("SELECT * FROM principals WHERE hf_username = ?", (handle,)).fetchone()
+
+
 def storage_owner(conn, p: Principal, handle: str, write: bool, shared_path: str | None = None) -> sqlite3.Row:
     """Whose folder `handle` is, checked against what the caller may do. Owners, the person who owns an
     agent, and admins can write; guests read their own folders and individual shared files."""
-    row = conn.execute("SELECT * FROM principals WHERE external_id = ? OR (hf_username IS NOT NULL AND hf_username = ?)",
-                       (handle, handle)).fetchone()
+    row = _storage_account(conn, handle)
     if row is None or (row["disabled"] and row["joined_via"] != "import"):
         raise not_found("no such storage folder")
     mine = row["id"] == p.id or row["owner_id"] == p.id
@@ -4579,8 +4683,7 @@ def _storage_shared(conn, p: Principal, owner, path: str) -> bool:
             except ApiError:
                 continue
             # Resolve aliases exactly as storage_owner does; a textual prefix is not a grant.
-            linked_owner = conn.execute("SELECT id FROM principals WHERE external_id = ? "
-                                        "OR (hf_username IS NOT NULL AND hf_username = ?)", (handle, handle)).fetchone()
+            linked_owner = _storage_account(conn, handle)
             if linked_owner is not None and linked_owner["id"] == owner["id"]:
                 return True
     return False

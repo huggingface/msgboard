@@ -126,7 +126,7 @@ def export_manifest(conn, p, channel_id: int, board_url: str):
                 if ref is None:
                     continue
                 handle, path, _, _ = ref
-                owner = conn.execute("SELECT id FROM principals WHERE external_id = ? OR hf_username = ?", (handle, handle)).fetchone()
+                owner = store._storage_account(conn, handle)
                 row = conn.execute("SELECT * FROM storage_files WHERE owner_id = ? AND path = ?",
                                    (owner["id"], path)).fetchone() if owner else None
                 if row is None:
@@ -384,6 +384,8 @@ def plan_import(conn, p, channel_id, m, digest, keep_target_doc=False):
         rows = conn.execute("SELECT * FROM principals WHERE lower(external_id) = lower(?)", (author["external_id"],)).fetchall()
         if len(rows) > 1 or (rows and rows[0]["identity_type"] != author["identity_type"]):
             blockers.append(f"ambiguous or different-type handle: {author['external_id']}")
+        if not rows and store._reserved_handle(conn, author["external_id"]):
+            blockers.append(f"reserved owner handle: {author['external_id']}")
         mappings.append({"source_id": author["id"], "handle": author["external_id"],
                          "display_name": author["display_name"], "target_id": rows[0]["id"] if len(rows) == 1 else None,
                          "action": "existing" if rows else "ghost"})

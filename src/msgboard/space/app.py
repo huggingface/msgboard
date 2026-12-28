@@ -2,6 +2,7 @@
 
 Environment (Space secrets/variables):
   MSGBOARD_OPERATOR_TOKEN    secret; the operator (admin) board token
+  MSGBOARD_HF_OWNER         optional secret from deploy(), applied once when the database is created
   HF_TOKEN                   secret; write access to the replica bucket
   MSGBOARD_REPLICA           hf://buckets/<ns>/<bucket>[/<prefix>]
   MSGBOARD_SNAPSHOT_INTERVAL seconds between snapshots (default 15)
@@ -54,9 +55,12 @@ def ensure_board(data_dir: Path, operator_token: str) -> None:
         now = time.time()
         if not store.admin_exists(conn):
             store.create_operator(conn, now)
-        store.retire_bootstrap_operator(conn, now)
-        bootstrap = conn.execute("SELECT * FROM principals WHERE issuer='local' AND external_id='operator'").fetchone()
-        if bootstrap["joined_via"] == "bootstrap retired":
+            # Existing databases (including restored snapshots) own their identity. Never
+            # re-read a deployment setting to decide who can sign in to an existing board.
+            if "MSGBOARD_HF_OWNER" in os.environ:
+                store.reserve_hf_owner(conn, json.loads(os.environ["MSGBOARD_HF_OWNER"]))
+        bootstrap = store.setup_account(conn)
+        if not store.is_placeholder(bootstrap):
             conn.execute("COMMIT")
             return
         pid = bootstrap["id"]

@@ -48,7 +48,8 @@ def _resolve_space_id(space_id: str, *, token: str | None = None) -> str:
 
 
 def deploy(space_id: str, *, token: str | None = None, operator_token: str | None = None,
-           bucket_id: str | None = None, private: bool | None = None, title: str | None = None) -> Deployment:
+           bucket_id: str | None = None, private: bool | None = None, title: str | None = None,
+           owner: str | None = None) -> Deployment:
     """Create or update the board Space `space_id` and return a `Deployment`.
 
     `space_id` is "namespace/name" or a bare name for the logged-in account. A missing Space is
@@ -56,6 +57,10 @@ def deploy(space_id: str, *, token: str | None = None, operator_token: str | Non
     An existing Space is reused, and keeps its visibility, only if its card has the `msgboard` tag
     that deploy() puts there. Any other Space raises DeployError without being changed, including one
     left by a first deploy() that failed before its upload: delete that one and deploy again.
+
+    On creation, owner="username" reserves the setup account for that Hugging Face user.
+    The first verified HF login names that account and retires the setup token. Omit owner
+    on redeploy. A Space or bucket that already exists cannot be given a new owner here.
 
     A reused board keeps its bucket, the one its MSGBOARD_REPLICA names. A new board's is `bucket_id`,
     else "<space_id>-bucket", or -2, -3 ... if that exists, so it never restores the snapshots a
@@ -109,6 +114,8 @@ def deploy(space_id: str, *, token: str | None = None, operator_token: str | Non
         info = None
     variables: dict[str, str] = {}
     if info is not None:
+        if owner is not None:
+            raise DeployError("owner is only set when creating a board. Omit owner to update an existing Space.")
         if TAG not in (info.tags or []):
             raise DeployError(f"{space_id} exists but is not a msgboard board (no {TAG!r} tag in its card), so it "
                               "was left alone; choose another Space ID")
@@ -131,10 +138,14 @@ def deploy(space_id: str, *, token: str | None = None, operator_token: str | Non
     if bucket is not None and not bucket.private:
         raise DeployError(f"bucket {bucket_id} is public; a board's bucket must be private, because its "
                           "snapshots hold every message, token hash and invite")
+    secrets = {"MSGBOARD_OPERATOR_TOKEN": operator_token, "HF_TOKEN": token}
+    if owner is not None:
+        if bucket is not None:
+            raise DeployError("a board with a new owner needs a new bucket to avoid restoring an existing board")
+        secrets["MSGBOARD_HF_OWNER"] = _resolve_owner(api, owner)
     dist = _distribution()
     files = _space_files(space_id, dist, title)
 
-    secrets = {"MSGBOARD_OPERATOR_TOKEN": operator_token, "HF_TOKEN": token}
     wanted = {"MSGBOARD_REPLICA": f"hf://buckets/{bucket_id}", "MSGBOARD_SNAPSHOT_INTERVAL": SNAPSHOT_INTERVAL}
     created = info is None
     if created:  # secrets and variables come with the Space; nothing runs before the first commit
@@ -143,7 +154,7 @@ def deploy(space_id: str, *, token: str | None = None, operator_token: str | Non
                         space_secrets=[{"key": k, "value": v} for k, v in secrets.items()],
                         space_variables=[{"key": k, "value": v} for k, v in wanted.items()])
     if bucket is None:
-        api.create_bucket(bucket_id, private=True, exist_ok=True)
+        api.create_bucket(bucket_id, private=True, exist_ok=owner is None)
     if not created:  # each of these restarts the board
         for key, value in secrets.items():
             api.add_space_secret(space_id, key, value)
@@ -159,6 +170,25 @@ def deploy(space_id: str, *, token: str | None = None, operator_token: str | Non
     return Deployment(space_id=space_id, url=(info.host or f"https://{info.subdomain}.hf.space").rstrip("/"),
                       bucket_id=bucket_id, created=created, private=bool(info.private), commit=commit.oid,
                       operator_token=operator_token if generated else None)
+
+
+def _resolve_owner(api, owner: str) -> str:
+    """Look up the HF user before creating any resources. Keep the immutable ID across renames."""
+    from huggingface_hub.errors import HfHubHTTPError
+
+    name = owner.removeprefix("@") if isinstance(owner, str) else ""
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}", name) or name.lower() == "operator":
+        raise DeployError("owner must be a Hugging Face username other than the reserved name 'operator'")
+    try:
+        user = api.get_user_overview(name, token=False)
+    except HfHubHTTPError as exc:
+        raise DeployError(f"could not verify Hugging Face user @{name}") from exc
+    # The Hub exposes the user's ID as _id on the public profile and sub in OAuth userinfo.
+    subject = getattr(user, "_id", None)
+    if (user.user_type != "user" or user.username.lower() != name.lower()
+            or not isinstance(subject, str) or not subject.strip()):
+        raise DeployError(f"could not verify Hugging Face user @{name}")
+    return json.dumps({"username": user.username, "sub": subject})
 
 
 def _hf_token(token: str | None) -> str:

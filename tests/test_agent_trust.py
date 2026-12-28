@@ -262,16 +262,11 @@ def test_ping_trust_permissions_privacy_validation_and_lifecycle(env):
     assert alice.ping_trust()["trusted_users"] == []
     env.op.unsuspend(bob_id["id"])
 
-    # 6. Admin ownership transfer switches to new owner's trust rules AND resets listen_to_everyone=False.
+    # Ownership is fixed. A rejected transfer leaves the owner's trust choices intact.
     alice.update_identity(a1_id["id"], listen_to_everyone=True)
+    assert _status(env.op.update_identity, a1_id["id"], owner_id=carol_id["id"]) == 403
+    assert a1.me()["owner"]["id"] == alice_id["id"]
     assert a1.me()["listen_to_everyone"] is True
-    carol.set_ping_trust(mode="trusted")
-    transferred = env.op.update_identity(a1_id["id"], owner_id=carol_id["id"])
-    assert transferred["owner"]["id"] == carol_id["id"]
-    assert transferred["listen_to_everyone"] is False
-    # Old owner Alice is no longer trusted by Carol; new owner Carol is.
-    assert alice.post(pub["id"], "@alice-bot after transfer")["mentions"] == []
-    assert [m["id"] for m in carol.post(pub["id"], "@alice-bot new owner")["mentions"]] == [a1_id["id"]]
 
 
 def test_ping_trust_legacy_unowned_agent_and_v36_migration(tmp_path):

@@ -56,7 +56,7 @@ def test_people_and_their_agents_move_channels_only_in_the_owners_groups(env):
     assert groups_of(thomas) == {"work": [robots], "later": [papers]}
     assert prefs["theme"] == "paper" and prefs["channel_groups_rev"] == rev + 2
     dm = thomas.open_dm(bot_id["id"])
-    assert dm_bodies(thomas, dm) == ['I moved #robots into your sidebar group "Work".']
+    assert dm_bodies(thomas, dm) == []   # no notice: the owner sees the move in the sidebar
 
     # Another person's agent has no way to name Thomas: it only ever reaches its own owner.
     assert alibot.channel_groups() == [{"id": "work", "name": "Work"}]
@@ -65,11 +65,10 @@ def test_people_and_their_agents_move_channels_only_in_the_owners_groups(env):
     assert groups_of(thomas) == {"work": [robots], "later": [papers]}
     fails(404, alibot.move_channel_to_group, misc, "later")              # Thomas's group is not Alice's
 
-    # A transferred agent keeps no hold on its former owner's groups.
-    env.op.update_identity(bot_id["id"], owner_id=alice_id["id"])
-    assert bot.channel_groups() == [{"id": "work", "name": "Work"}]
-    bot.move_channel_to_group(papers, "work")
-    assert groups_of(alice) == {"work": [misc, papers]}
+    # An admin cannot redirect this agent to someone else's groups.
+    fails(403, lambda: env.op.update_identity(bot_id["id"], owner_id=alice_id["id"]))
+    assert bot.channel_groups() == [{"id": "work", "name": "Work"}, {"id": "later", "name": "Later"}]
+    assert groups_of(alice) == {"work": [misc]}
     assert groups_of(thomas) == {"work": [robots], "later": [papers]}
 
 
@@ -89,7 +88,7 @@ def test_a_third_party_asking_an_agent_cannot_widen_what_the_server_allows(env):
     fails(403, bot.move_channel_to_group, alice_only, "inbox")           # Thomas cannot read it
     fails(404, bot.move_channel_to_group, shared, "alice-group")         # no group is ever created
     assert groups_of(thomas) == {"inbox": [shared]}
-    assert dm_bodies(thomas, thomas.open_dm(bot_id["id"])) == ['I moved #shared into your sidebar group "Inbox".']
+    assert dm_bodies(thomas, thomas.open_dm(bot_id["id"])) == []
 
 
 def test_refused_moves_change_nothing(env):
