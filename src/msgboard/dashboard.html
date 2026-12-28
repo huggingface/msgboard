@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>msgboard</title>
 <link rel="icon" type="image/png" sizes="32x32" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAACKElEQVR42t1WPc6qQBT9ZoZfMUMEV2DjOkzchq2dMdGKxMbawoLEDbgMLdyGhTUVKhhQA5n7ismbIMIHz5/mTcfkcs7ce869M6jVav18c+GfL6+vE0jZD4TQR0ABoJggSZLPnFqSCggQQrZtv58EAIRhKJKQOHSSJLZt73Y70zQB4DUa/mMURb1ez/M8RVEAIJ9Bs9l8MwNN07Lny2sAAPwg/5qE+DEnZN5FAjcIAsZYTRqEEKUU/V2lBCI6CIJ+v+/7vizLWc8VBqdpSindbre2bVf0gViMsf1+f7lcatZH1/U0TasbLSuU4zhxHGNc3OqEEFEKxpimaWXukArl0nXdcZzXbFpNgBC63W6r1SqOY0JITgMAUFV1OBw2Go2y7q0u0fV6nc/nYRiWVXwwGFBK67RkMQHGuNPpPLtIeIYQ8so0FUWglG42mzKDIoQsy6o5faXnbuSJt9vt+jM5u5Pbl3JCZVsxG8oYy5Xl+fh8J6e2lBuzCCGOq6qqoihZ9CiKfu9qMU0fZBOXvrgPCCG+789ms9FoxPtTkiTXdReLhWEYjLHK0h2PRxH2kIHneRzufD7zOZGmqaZpruuOx2PDME6nUx3nyLJcrAGvCVeCEMJnAEfntvm9RNV3srABADDGMMbL5XI6nVqWxTc/+WwxTXO9Xk8mk3fQH0TOui1Jkm63ezgcAABj/DJ6MQHnuN/viqII1374ZcdHZn1VX9Hgfej/5fH7BwrjOa5vwgegAAAAAElFTkSuQmCC">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' fill='%23111'/><path d='M8 12h48v30H28l-11 11V42H8z' fill='%23fff'/><path d='M16 20h32v5H16zM16 29h20v5H16z' fill='%23111'/></svg>">
@@ -8317,7 +8317,8 @@ async function showInViewer(view = "render") {
   try { blob = typed(await getBlob(id, info), info); } catch (e) { if (current()) noPreview(esc(e.message)); return; }
   if (!current()) return;
   const url = kind === "image" || kind === "pdf" || (kind === "html" && view === "render") ? URL.createObjectURL(blob) : null; if (url) viewer.urls.push(url);
-  viewer.sheetUrl = url;
+  // A new tab does not inherit the preview sandbox. Only pass PDFs and raster images to the sheet.
+  if (kind === "pdf" || /^image\/(png|jpeg|gif|webp|bmp|avif|x-icon)$/.test(blob.type)) viewer.sheetUrl = url;
   if (kind === "image") {
     $("viewer").classList.add("img-mode");
     body.classList.add("center"); body.innerHTML = `<img alt="${esc(info.filename || "")}" src="${url}" title="Click to zoom">`;
@@ -13819,13 +13820,15 @@ if (window.visualViewport) {
     if (!editing()) base[w] = h;
     // Only while typing: Safari/Chrome iOS can keep a short visual viewport for a while after the keyboard closes.
     const open = editing() && (base[w] - h > 100 || innerHeight - h > 100);
-    if (touch.matches && vv.scale <= 1.02 && open) {
+    // Only the board has its own scroll panes. The sign-in and invitation forms scroll the document.
+    const fitBoard = touch.matches && vv.scale <= 1.02 && !$("app").classList.contains("hidden");
+    if (fitBoard && open) {
       root.dataset.kbd = "1";
       root.style.setProperty("--vvh", Math.round(h) + "px");
       // iOS WebKit can shift visualViewport.offsetTop while scrolling/typing; snap back and pin to vv.offsetTop.
       if (scrollY || vv.offsetTop) scrollTo(0, 0);
       root.style.setProperty("--vvt", Math.max(0, Math.round(vv.offsetTop)) + "px");
-    } else if (touch.matches && vv.scale <= 1.02) {
+    } else if (fitBoard) {
       delete root.dataset.kbd;
       root.style.removeProperty("--vvt");
       // Chrome iOS can leave 100dvh stuck short after closing the keyboard in landscape; size to the live viewport.

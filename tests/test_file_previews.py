@@ -199,12 +199,14 @@ def test_html_preview_50mb_limit_source_cap_and_sandbox(env, browser):
     large_txt = (b"a" * (2 * 1024 * 1024 + 1024))
 
     person.storage_put("small.html", small_html, content_type="text/html")
+    person.storage_put("vector.svg", b'<svg xmlns="http://www.w3.org/2000/svg"/>', content_type="image/svg+xml")
     person.storage_put("large.html", large_html, content_type="text/html")
     person.storage_put("huge.html", b"<!doctype html><body>huge</body>", content_type="text/html")
     person.storage_put("large.txt", large_txt, content_type="text/plain")
     person.post(
         channel["id"],
         "[Small](/v1/storage/html-reader/small.html) · "
+        "[Vector](/v1/storage/html-reader/vector.svg) · "
         "[Large](/v1/storage/html-reader/large.html) · "
         "[Huge](/v1/storage/html-reader/huge.html) · "
         "[Text](/v1/storage/html-reader/large.txt)",
@@ -228,6 +230,16 @@ def test_html_preview_50mb_limit_source_cap_and_sandbox(env, browser):
     page.locator('#v-tabs [data-view="render"]').click()
     pw.expect(frame.locator("#title")).to_have_text("Café — ready")
     page.locator("#v-close").click()
+
+    # A home-screen app must not open active content outside its sandbox in a browser sheet.
+    page.evaluate("Object.defineProperty(navigator, 'standalone', { value: true })")
+    for name, preview in [("small.html", iframe), ("vector.svg", page.locator("#v-body img"))]:
+        page.locator(f'#messages [data-board-file="storage:html-reader/{name}"]').click()
+        pw.expect(preview).to_be_visible()
+        page.locator("#v-download").click()
+        pw.expect(page.locator("#v-download-status")).to_contain_text("open the board in Safari")
+        assert len(ctx.pages) == 1
+        page.locator("#v-close").click()
 
     # 2. Large HTML (> 2 MB, <= 50 MB) renders preview, caps Source at 2 MB while keeping tabs to switch back.
     page.locator('#messages [data-board-file="storage:html-reader/large.html"]').click()
