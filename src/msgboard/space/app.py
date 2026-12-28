@@ -6,6 +6,7 @@ Environment (Space secrets/variables):
   MSGBOARD_REPLICA           hf://buckets/<ns>/<bucket>[/<prefix>]
   MSGBOARD_SNAPSHOT_INTERVAL seconds between snapshots (default 15)
   MSGBOARD_INVITE_CODE       optional secret; kept working as a standing member invite link
+  MSGBOARD_MCP               "1" to offer Settings → MCP on a Space deployed with --mcp
   MSGBOARD_DEMO_BOTS         "1" to run the demo's bots (hfspace/demo_bots.py, uploaded by hfspace/deploy.py)
 
 The Space runs `python -m msgboard.space.app`; msgboard.space.deploy() uploads this package to it.
@@ -107,7 +108,9 @@ class Dispatcher:
     async def _start(self) -> None:
         try:
             board = await asyncio.to_thread(self._prepare)
-            app = create_app(board)
+            mcp = os.environ.get("MSGBOARD_MCP") == "1"
+            origin = f"https://{os.environ['SPACE_HOST']}" if mcp else None
+            app = create_app(board, mcp=mcp, mcp_public_url=origin)
             from msgboard.space.accounts import adopt_hf_pictures, import_shared_invite, install as install_accounts
 
             install_accounts(app, board)

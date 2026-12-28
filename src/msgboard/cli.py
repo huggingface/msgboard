@@ -1,4 +1,4 @@
-"""msgboard {init,serve,restore,backup,rotate-operator-token,demo,deploy-space}"""
+"""Run a board locally or deploy one to a Hugging Face Space."""
 
 import argparse
 import ipaddress
@@ -6,6 +6,7 @@ import os
 import signal
 import sys
 import time
+from importlib.util import find_spec
 from pathlib import Path
 
 from . import db as dbmod
@@ -173,9 +174,15 @@ def _is_loopback(host: str) -> bool:
 
 
 def cmd_serve(args) -> int:
-    from .server import AlreadyRunning, Board, NotInitialized
+    from .server import AlreadyRunning, Board, NotInitialized, create_app
 
     from .replicate import ReplicaDiverged
+
+    public_url = getattr(args, "mcp_public_url", None)
+    mcp = getattr(args, "mcp", False) or bool(public_url)
+    if mcp and (find_spec("msgboard.mcp") is None or find_spec("fastmcp") is None):
+        print("Install msgboard[mcp] to serve MCP.", file=sys.stderr)
+        return 2
 
     data_dir = Path(args.data_dir).expanduser()
     _warn_fs(data_dir)
@@ -208,7 +215,13 @@ def cmd_serve(args) -> int:
         print(f"warning: listening on {args.host}. Tokens travel in plain HTTP; "
               "put HTTPS in front of this outside isolated local development.", file=sys.stderr)
 
-    run_board(board, args.host, args.port, args.log_level)
+    try:
+        app = create_app(board, mcp=mcp, mcp_public_url=public_url)
+    except ValueError as exc:
+        board.close()
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    run_board(board, args.host, args.port, args.log_level, app=app)
     return 0
 
 
@@ -291,7 +304,7 @@ def cmd_deploy_space(args) -> int:
         # reactivate it; MSGBOARD_TOKEN can supply a current credential to --wait.
         operator = token_path.read_text().strip() if token_path.exists() else new_token()[1]
         result = deploy(space_id, operator_token=operator, bucket_id=args.bucket, private=args.private,
-                        title=args.title)
+                        title=args.title, mcp=args.mcp)
     except (DeployError, HfHubHTTPError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
@@ -337,6 +350,8 @@ def main(argv: list[str] | None = None) -> int:
                    help="snapshot target: hf://buckets/<ns>/<bucket>[/<prefix>] or a directory; "
                         "an empty data dir is restored from it first")
     p.add_argument("--snapshot-interval", type=float, default=10.0, help="seconds between snapshots")
+    p.add_argument("--mcp", action="store_true", help="add Settings → MCP and /mcp (requires msgboard[mcp])")
+    p.add_argument("--mcp-public-url", help="trusted HTTPS board root behind a reverse proxy (implies --mcp)")
     p.set_defaults(func=cmd_serve)
 
     p = sub.add_parser("restore", help="restore an empty data dir from a replica")
@@ -361,6 +376,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--port", type=int, default=0, help="0 picks a free port")
     p.set_defaults(func=cmd_demo)
 
+    if find_spec("msgboard.mcp") is not None:  # omitted from Space images without --mcp
+        from .mcp.cli import add_parser
+        add_parser(sub)
+
     p = sub.add_parser("deploy-space", help="create or update a board on a Hugging Face Space")
     p.add_argument("space_id", help="namespace/name, or a bare name for the logged-in account")
     p.add_argument("--bucket", default=None,
@@ -376,6 +395,8 @@ def main(argv: list[str] | None = None) -> int:
                         "default ~/.config/msgboard/spaces/<namespace>/<name>/operator.token")
     p.add_argument("--wait", type=float, nargs="?", const=600.0, default=None, metavar="SECONDS",
                    help="wait for the board to answer (default 600 s)")
+    p.add_argument("--mcp", action=argparse.BooleanOptionalAction, default=None,
+                   help="include optional MCP support (default: retain the current deployment setting)")
     p.set_defaults(func=cmd_deploy_space, private=None)
 
     args = parser.parse_args(argv)
