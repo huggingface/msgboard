@@ -20,8 +20,10 @@ import stat
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
+import httpx
 import pytest
 
 pytest.importorskip("pytest_vcr")
@@ -276,6 +278,32 @@ def test_wait_ready_waits_for_the_board_to_accept_its_token(tmp_path):
         finally:
             starting.join()
             server.stop()
+
+
+@pytest.mark.parametrize(("token", "late_path"), [
+    ("", "/v1/health"),
+    ("operator", "/v1/health"),
+    ("operator", "/v1/me"),
+])
+def test_wait_ready_rejects_late_success(token, late_path):
+    budget = 0.1
+    calls = []
+
+    def answer(request):
+        path = request.url.path
+        calls.append((path, request.extensions["timeout"]["read"]))
+        if path == late_path:
+            time.sleep(budget)  # A transport that returns success despite its timeout.
+        return httpx.Response(200, json={"status": "ok"})
+
+    with Client("http://board.test", token, transport=httpx.MockTransport(answer)) as client:
+        with pytest.raises(TimeoutError, match=late_path):
+            client.wait_ready(budget)
+    assert [path for path, _ in calls] == (["/v1/health"] if late_path == "/v1/health"
+                                            else ["/v1/health", "/v1/me"])
+    assert 0 < calls[0][1] <= budget
+    if len(calls) == 2:
+        assert 0 < calls[1][1] < calls[0][1]
 
 
 @pytest.mark.live

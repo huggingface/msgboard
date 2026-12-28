@@ -70,8 +70,8 @@ class Client:
 
     def wait_ready(self, timeout: float = 600.0, *, interval: float = 2.0) -> None:
         """Wait until the board serves: /v1/health says "ok" and, if this client has a token, the board
-        accepts it (/v1/me). Returns None once it does; raises TimeoutError after `timeout` seconds,
-        naming the last answer.
+        accepts it (/v1/me). Returns None for an answer received before the deadline; otherwise raises
+        TimeoutError naming the last answer. Each request uses at most the remaining timeout.
 
         Every other answer means "not yet": connection errors, a Space that is building or waking
         from sleep, the Space app's 503 or "starting" while it restores, and a 401 from a container
@@ -85,19 +85,28 @@ class Client:
         """
         deadline = time.monotonic() + timeout
         last = "no answer"
+
+        def remaining() -> float:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise TimeoutError(f"{self.base_url} not ready after {timeout:g} s; last: {last}")
+            return left
+
         while True:
             try:
-                resp = self._http.get("/v1/health")
+                resp = self._http.get("/v1/health", timeout=min(self.timeout, remaining()))
+                last = f"/v1/health answered {resp.status_code}"
                 status = _json_field(resp, "status")
                 if resp.status_code == 200 and status == "ok":
                     if not self.token:
+                        remaining()
                         return
-                    me = self._http.get("/v1/me")
-                    if me.status_code == 200:
-                        return
+                    me = self._http.get("/v1/me", timeout=min(self.timeout, remaining()))
                     last = f"/v1/me answered {me.status_code}"
+                    if me.status_code == 200:
+                        remaining()
+                        return
                 else:
-                    last = f"/v1/health answered {resp.status_code}"
                     if status:
                         last += f" {status!r}"
                     error = _json_field(resp, "error")  # the Space app's reason for not starting
@@ -105,10 +114,7 @@ class Client:
                         last += f" ({error})"
             except httpx.TransportError as exc:
                 last = f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise TimeoutError(f"{self.base_url} not ready after {timeout:g} s; last: {last}")
-            time.sleep(min(interval, remaining))
+            time.sleep(min(interval, remaining()))
 
     def __enter__(self):
         return self
