@@ -332,6 +332,16 @@ class Client:
     def update_settings(self, **changes) -> dict:
         return self._request("PATCH", "/settings", json=changes).json()
 
+    def mcp_settings(self) -> dict:
+        """The board's MCP policy, your ability to change it and the agent briefing."""
+        return self._request("GET", "/mcp/settings").json()
+
+    def update_mcp_settings(self, *, enabled: bool, read_only: bool, revision: int) -> dict:
+        """Human admins only. Supply the current revision returned by mcp_settings()."""
+        return self._request("PATCH", "/mcp/settings", json={
+            "enabled": enabled, "read_only": read_only, "revision": revision,
+        }).json()
+
     def ping_trust(self) -> dict:
         """Your own agent-ping trust setting (mode, effective_mode, board_default, trusted_users)."""
         return self._request("GET", "/me/ping-trust").json()
