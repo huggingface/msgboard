@@ -216,11 +216,11 @@ def test_dm_agent_security_boundaries_owner_transfer_admin_reader_and_guest(env)
     assert admin_bot.post(dm_id, "admin agent replying")["body"] == "admin agent replying"
     assert status(reader_bot.post, dm_id, "reader cannot post") == 403
 
-    # Transferring an agent to another owner revokes its DM access under the old owner.
+    # An admin cannot take over an agent that has access to another person's DM.
     _, _, carol = env.human("carol", role="admin")
-    env.op.update_identity(admin_bot_id["id"], owner_id=carol.me()["id"])
-    assert status(admin_bot.post, dm_id, "lost access after transfer") == 403
-    assert admin_bot_id["id"] not in [a["id"] for a in channel_info(alice, dm_id)["dm_agents"]]
+    assert status(env.op.update_identity, admin_bot_id["id"], owner_id=carol.me()["id"]) == 403
+    assert admin_bot_id["id"] in [a["id"] for a in channel_info(alice, dm_id)["dm_agents"]]
+    assert admin_bot.me()["owner"]["id"] == alice.me()["id"]
 
     # Human-to-agent DM does not allow adding other agents.
     _, _, helper = env.agent("helper", owner=bob)

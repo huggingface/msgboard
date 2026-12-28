@@ -235,7 +235,7 @@ def test_deploy_space_cli_keeps_the_operator_token_in_a_private_file(hf_token, s
     delete_after += [("space", space), ("bucket", f"{space}-bucket")]
     monkeypatch.setenv("HF_TOKEN", hf_token)
     monkeypatch.setenv("HOME", str(tmp_path))
-    assert main(["deploy-space", space, "--private"]) == 0
+    assert main(["deploy-space", space, "--private", "--owner", f"@{NAMESPACE}"]) == 0
     path = tmp_path / ".config/msgboard/spaces" / space / "operator.token"
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     token = path.read_text().strip()
@@ -243,12 +243,20 @@ def test_deploy_space_cli_keeps_the_operator_token_in_a_private_file(hf_token, s
     # package has changed since the cassette was recorded (an unchanged package skips the commit).
     assert main(["deploy-space", space, "--title", "board"]) == 0
     (repo,) = _bodies(sent, "/api/repos/create")
-    first = {s["key"]: s["value"] for s in repo["secrets"]}["MSGBOARD_OPERATOR_TOKEN"]
+    provisioned = {s["key"]: s["value"] for s in repo["secrets"]}
+    owner = json.loads(provisioned["MSGBOARD_HF_OWNER"])
+    assert owner["username"] == NAMESPACE and owner["sub"]
+    assert all(s["key"] != "MSGBOARD_HF_OWNER" for s in _bodies(sent, f"/api/spaces/{space}/secrets"))
+    first = provisioned["MSGBOARD_OPERATOR_TOKEN"]
     again = {s["key"]: s["value"] for s in _bodies(sent, f"/api/spaces/{space}/secrets")}["MSGBOARD_OPERATOR_TOKEN"]
     same = first == token and again == token
     assert same, "both runs install the saved token"
     leaked = token in capsys.readouterr().out
     assert not leaked, "the CLI printed the operator token"
+    sent.clear()
+    with pytest.raises(DeployError, match="only set when creating"):
+        deploy(space, token=hf_token, owner="another-user")
+    assert _writes(sent) == []
 
 
 def test_wait_ready_waits_for_the_board_to_accept_its_token(tmp_path):

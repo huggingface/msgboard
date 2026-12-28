@@ -32,11 +32,8 @@ def bootstrap(data_dir: Path, token: str) -> None:
         connection.execute("BEGIN IMMEDIATE")
         if not store.admin_exists(connection):
             store.create_operator(connection, time.time())
-        store.retire_bootstrap_operator(connection, time.time())
-        bootstrap = connection.execute(
-            "SELECT * FROM principals WHERE issuer='local' AND external_id='operator'"
-        ).fetchone()
-        if bootstrap["joined_via"] == "bootstrap retired":
+        bootstrap = store.setup_account(connection)
+        if not store.is_placeholder(bootstrap):
             connection.execute("COMMIT")
             return
         principal_id = bootstrap["id"]

@@ -35,7 +35,7 @@ class Env:
         # Most tests exercise a board already claimed by a real administrator.
         # The bootstrap credential is deliberately unusable after this join.
         with Client(self.url, bootstrap_token) as bootstrap:
-            invite = bootstrap.create_invite("human", role="admin")
+            invite = bootstrap.create_invite("human", role="admin", claim_operator=True)
         self.op = Client.join(self.url, invite["code"], "board-admin")
         self.operator_token = self.op.token
         self.admin_handle = self.op.me()["external_id"]

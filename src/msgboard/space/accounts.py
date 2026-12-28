@@ -20,6 +20,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from msgboard import store
+from msgboard.auth import Principal
 from msgboard.errors import ApiError
 from msgboard.server import Board
 
@@ -36,7 +37,7 @@ def _digest(value: str) -> str:
 class Login:
     created: float
     mode: str
-    target: int | str | None
+    target: Principal | str | None
     browser: str
     handoff: str | None = None
 
@@ -48,7 +49,7 @@ class Handoff:
     status: str = "waiting"
     result: dict | None = None
     error: str | None = None
-    principal: int | None = None  # bound by the authenticated initiating frame, never a caller-supplied id
+    principal: Principal | None = None  # bound by the authenticated initiating frame, never a caller-supplied id
 
 
 @dataclass
@@ -170,7 +171,7 @@ def install(app: FastAPI, board: Board) -> None:
     def browser_matches(request: Request, cookie: str, digest: str) -> bool:
         return secrets.compare_digest(_digest(request.cookies.get(cookie, "")), digest)
 
-    def start(mode: str, target: int | str | None, handoff: str | None = None):
+    def start(mode: str, target: Principal | str | None, handoff: str | None = None):
         prune(pending)
         state = secrets.token_urlsafe(24)
         browser = secrets.token_urlsafe(32)
@@ -349,22 +350,23 @@ location.replace("/");
                 raise ApiError(409, "login_started", "Sign-in is already bound or started. Please try again.")
             # The frame proves its identity here; only its popup can satisfy the separate
             # browser-cookie checks at embed/start and callback. No board token enters the popup.
-            entry.principal = p.id
+            entry.principal = p
             return JSONResponse({"embedded": True}, headers={"Cache-Control": "no-store"})
-        url, state, browser = start("link", p.id)
+        url, state, browser = start("link", p)
         return bind(JSONResponse({"url": url}, headers={"Cache-Control": "no-store"}), state, browser)
 
     @app.delete("/v1/me/hf-link")
     async def unlink(request: Request):
         p = await board.db.read(store.authenticate, _token(request), time.time())
-        await board.db.write(store.set_hf_username, p.id, None, time.time())
+        await board.db.write(store.change_hf_link, p, None, time.time())
         return {"hf_username": None}
 
-    async def hf_join(code: str, username: str, hf_name: str | None, state: str, login: Login) -> dict | str:
+    async def hf_join(code: str, username: str, hf_name: str | None, state: str, login: Login,
+                      sub: str | None) -> dict | str:
         """Sign in if this HF account is linked already (the invite stays unused), else join with it.
         Returns the join result, or where to send the person to pick another name."""
         try:
-            return await board.db.write(store.sign_in_with_hf, username, time.time())
+            return await board.db.write(store.sign_in_with_hf, username, time.time(), sub, code)
         except ApiError as exc:
             if exc.status != 404:
                 raise
@@ -419,8 +421,10 @@ location.replace("/");
         if not isinstance(info, dict):
             return failed("Sign-in failed", "Invalid Hugging Face profile.", 502)
         username = info.get("preferred_username")
-        if not username:
+        if not isinstance(username, str) or not username:
             return failed("Sign-in failed", "No username in the Hugging Face profile.", 502)
+        # Only the HF provider can attest an ID resolved by the Hub at deployment.
+        sub = info.get("sub") if provider == "https://huggingface.co" else None
         if handoff:
             # Cancellation/expiry may have happened while waiting for the provider.
             current = handoff_for(entry.handoff)
@@ -430,19 +434,19 @@ location.replace("/");
         mode, target = entry.mode, entry.target
         try:
             if mode == "link":
-                await board.db.write(store.set_hf_username, target, username, time.time())
-                await adopt_hf_picture(board, target, username)
+                await board.db.write(store.change_hf_link, target, username, time.time(), sub)
+                await adopt_hf_picture(board, target.id, username)
                 if entry.handoff:
-                    return completed({"linked": True, "principal_id": target, "hf_username": username}, entry.handoff)
+                    return completed({"linked": True, "principal_id": target.id, "hf_username": username}, entry.handoff)
                 return _page("Hugging Face account linked",
                              f"<p>You can now sign in as <b>@{html.escape(username)}</b> on any device.</p>"
                              '<p><a href="/">Back to the board</a></p>')
             if mode == "join":
-                result = await hf_join(target, username, info.get("name"), state, entry)
+                result = await hf_join(target, username, info.get("name"), state, entry, sub)
                 if isinstance(result, str):
                     return RedirectResponse(result, status_code=303)
             else:
-                result = await board.db.write(store.sign_in_with_hf, username, time.time())
+                result = await board.db.write(store.sign_in_with_hf, username, time.time(), sub)
             if result.get("principal", {}).get("id"):
                 await adopt_hf_picture(board, result["principal"]["id"], username)
         except ApiError as exc:

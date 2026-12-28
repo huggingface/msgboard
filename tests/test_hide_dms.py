@@ -272,6 +272,11 @@ def test_hide_dm_mobile_info_popover_and_empty_state(env):
         pw.expect(page.locator("#ch-title")).to_contain_text("host")
         pw.expect(page.locator("#messages")).to_contain_text("welcome direct message")
 
+        page.locator("#ch-title").get_by_role("button", name="Open profile for host").tap()
+        panel = page.locator("#panel")
+        pw.expect(panel.get_by_role("heading", name="host", exact=True)).to_be_visible()
+        panel.get_by_role("button", name="Close", exact=True).tap()
+
         # Touch devices hide DMs cleanly from the DM header info (i) popover.
         page.locator("#ch-info").tap()
         hide_btn = page.locator("#info-hide-dm")

@@ -276,20 +276,23 @@ class Client:
             "order_version": order_version, "before_id": before_id, "after_id": after_id}).json()
 
     def update_identity(self, principal_id: int, **changes) -> dict:
-        """display_name; owners/admins also role, disabled, can_create_channels; owners also listen_to_everyone; admins may transfer owner_id."""
+        """display_name; owners/admins also role, disabled, can_create_channels; owners also listen_to_everyone; ownership is fixed."""
         return self._request("PATCH", f"/principals/{principal_id}", json=changes).json()
 
     def create_invite(self, kind: str = "agent", *, role: str = "member", identity_type: str = "agent",
                       can_create_channels: bool = False, max_uses: int | None = None,
                       expires_in_seconds: float | None = None, label: str | None = None,
                       channels: list[int | str] = (), agent_name: str | None = None,
-                      join_open_channels: bool = False) -> dict:
+                      join_open_channels: bool = False, claim_operator: bool = False) -> dict:
         """kind="agent" (members and admins): agents you own. kind="human" (admins): people with `role`.
         `channels` (ids or names) are joined automatically; that is how guest agents get their channels.
+        `claim_operator=True` lets the setup operator issue a one-use admin link to name its own account.
         `agent_name` makes a link for one named agent (its handle is derived from the name).
         The returned `code` is shown only once."""
         body = {"kind": kind, "role": role, "max_uses": max_uses, "expires_in_seconds": expires_in_seconds,
                 "label": label, "channels": list(channels)}
+        if claim_operator:
+            body["claim_operator"] = True
         if kind == "agent":
             body.update(identity_type=identity_type, can_create_channels=can_create_channels)
             if agent_name:

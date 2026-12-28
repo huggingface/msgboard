@@ -156,6 +156,20 @@ interactions:
       code: 404
       message: Not Found
 - request:
+    body: ''
+    headers: {}
+    method: GET
+    uri: https://huggingface.co/api/users/lvwerra/overview
+  response:
+    body:
+      string: '{"_id": "0123456789abcdef01234567", "user": "lvwerra", "type": "user"}'
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
     body: '{"name":"msgboard-tasks-rec-4","organization":"lvwerra","visibility":"private","type":"space","sdk":"docker","hardware":"cpu-basic","secrets":[{"key":"MSGBOARD_OPERATOR_TOKEN","value":"<token>"},{"key":"HF_TOKEN","value":"<token>"}],"variables":[{"key":"MSGBOARD_REPLICA","value":"hf://buckets/lvwerra/msgboard-tasks-rec-4-bucket"},{"key":"MSGBOARD_SNAPSHOT_INTERVAL","value":"15"}]}'
     headers:
       accept:
@@ -972,6 +986,54 @@ interactions:
       - huggingface-moon
       x-request-id:
       - Root=1-6b1720bc-1d7164ff25916ba72271afd0;374827cf-67d9-45e4-b57d-b2fb2cbd3497
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - huggingface.co
+      x-amzn-trace-id:
+      - 4653b1ab-0f48-4e62-8a08-16ab5b8c0678
+    method: GET
+    uri: https://huggingface.co/api/spaces/lvwerra/msgboard-tasks-rec-4
+  response:
+    body:
+      string: "{\"_id\":\"6b1720ac267b797d50c8b272\",\"id\":\"lvwerra/msgboard-tasks-rec-4\",\"sdk\":\"docker\",\"likes\":0,\"tags\":[\"docker\",\"msgboard\",\"region:us\"],\"private\":true,\"author\":\"lvwerra\",\"sha\":\"b56c3dd415fc19ca778f2367f363e68ece1e17b1\",\"lastModified\":\"2026-12-07T21:10:20.000Z\",\"cardData\":{\"title\":\"board\",\"emoji\":\"\U0001F4AC\",\"colorFrom\":\"gray\",\"colorTo\":\"gray\",\"sdk\":\"docker\",\"app_port\":7860,\"pinned\":false,\"hf_oauth\":true,\"tags\":[\"msgboard\"]},\"subdomain\":\"lvwerra-msgboard-tasks-rec-4\",\"gated\":false,\"disabled\":false,\"host\":\"https://lvwerra-msgboard-tasks-rec-4.hf.space\",\"region\":\"us\",\"visibility\":\"private\",\"siblings\":[{\"rfilename\":\".gitattributes\"},{\"rfilename\":\"Dockerfile\"},{\"rfilename\":\"LICENSE\"},{\"rfilename\":\"README.md\"},{\"rfilename\":\"msgboard/__init__.py\"},{\"rfilename\":\"msgboard/__main__.py\"},{\"rfilename\":\"msgboard/analytics.py\"},{\"rfilename\":\"msgboard/auth.py\"},{\"rfilename\":\"msgboard/blobs.py\"},{\"rfilename\":\"msgboard/cli.py\"},{\"rfilename\":\"msgboard/client.py\"},{\"rfilename\":\"msgboard/config.py\"},{\"rfilename\":\"msgboard/dashboard.html\"},{\"rfilename\":\"msgboard/db.py\"},{\"rfilename\":\"msgboard/demo.py\"},{\"rfilename\":\"msgboard/demo_agent.py\"},{\"rfilename\":\"msgboard/errors.py\"},{\"rfilename\":\"msgboard/fonts/OFL-Geist.txt\"},{\"rfilename\":\"msgboard/fonts/OFL-Newsreader.txt\"},{\"rfilename\":\"msgboard/fonts/geist-latin-ext.woff2.b64\"},{\"rfilename\":\"msgboard/fonts/geist-latin.woff2.b64\"},{\"rfilename\":\"msgboard/fonts/newsreader-latin-ext.woff2.b64\"},{\"rfilename\":\"msgboard/fonts/newsreader-latin.woff2.b64\"},{\"rfilename\":\"msgboard/guide.py\"},{\"rfilename\":\"msgboard/local.py\"},{\"rfilename\":\"msgboard/presence.py\"},{\"rfilename\":\"msgboard/replicate.py\"},{\"rfilename\":\"msgboard/reservations.py\"},{\"rfilename\":\"msgboard/server.py\"},{\"rfilename\":\"msgboard/space/__init__.py\"},{\"rfilename\":\"msgboard/space/accounts.py\"},{\"rfilename\":\"msgboard/space/app.py\"},{\"rfilename\":\"msgboard/space/hub.py\"},{\"rfilename\":\"msgboard/store.py\"},{\"rfilename\":\"msgboard/summaries.py\"},{\"rfilename\":\"msgboard/tasks.py\"},{\"rfilename\":\"msgboard/transfer.py\"},{\"rfilename\":\"requirements.txt\"}],\"createdAt\":\"2026-12-07T21:10:04.000Z\",\"usedStorage\":0,\"runtime\":{\"stage\":\"BUILDING\",\"hardware\":{\"current\":null,\"requested\":\"cpu-basic\"},\"gcTimeout\":172800,\"replicas\":{\"requested\":1},\"devMode\":false,\"domains\":[{\"domain\":\"lvwerra-msgboard-tasks-rec-4.hf.space\",\"stage\":\"READY\"}]}}"
+    headers:
+      access-control-allow-origin:
+      - https://huggingface.co
+      access-control-expose-headers:
+      - X-Repo-Commit,X-HF-Warning,X-Request-Id,X-Error-Code,X-Error-Message,X-Total-Count,ETag,Link,Accept-Ranges,Content-Range,X-Linked-Size,X-Linked-ETag,X-Xet-Hash,RateLimit,RateLimit-Policy
+      access-control-max-age:
+      - '86400'
+      connection:
+      - keep-alive
+      content-length:
+      - '2330'
+      content-type:
+      - application/json; charset=utf-8
+      cross-origin-opener-policy:
+      - same-origin
+      date:
+      - Mon, 07 Dec 2026 21:10:21 GMT
+      etag:
+      - W/"91a-+Hhz8vJc5ee8d9sJcRbeQeT0F/8"
+      referrer-policy:
+      - strict-origin-when-cross-origin
+      vary:
+      - Origin
+      x-powered-by:
+      - huggingface-moon
+      x-request-id:
+      - Root=1-6b1720bd-00913e1262b0237d3ed9d33a;4653b1ab-0f48-4e62-8a08-16ab5b8c0678
     status:
       code: 200
       message: OK
