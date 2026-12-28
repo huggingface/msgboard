@@ -190,7 +190,11 @@ def test_swipe_opens_and_closes_the_channel_list_on_phones(env, tmp_path):
             page = ctx.new_page()
             page.goto(env.url + "/#swipes")
             pw.expect(page.locator(f'#messages [data-mid="{code["id"]}"]')).to_be_visible()
-            return page, ctx.new_cdp_session(page)
+            cdp = ctx.new_cdp_session(page)
+            # Chromium can treat an unhandled swipe as Back to Playwright's initial about:blank.
+            # Start with the board as the first history entry so this test isolates the drawer gesture.
+            cdp.send("Page.resetNavigationHistory")
+            return page, cdp
 
         def swipe(cdp, x0, y0, x1, y1, end="touchEnd"):
             cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x0, "y": y0}]})
@@ -203,6 +207,7 @@ def test_swipe_opens_and_closes_the_channel_list_on_phones(env, tmp_path):
         app, aside = page.locator("#app"), page.locator("aside")
 
         def closed():   # not open, and done sliding away (it animates back for .15 s)
+            pw.expect(page).to_have_url(env.url + "/#swipes")
             pw.expect(app).not_to_have_class(re.compile(r"\bnav\b"))
             page.wait_for_function("document.querySelector('aside').getBoundingClientRect().right <= 0")
         text = page.locator(f'#messages [data-mid="{msg["id"]}"] .body')
@@ -242,6 +247,7 @@ def test_swipe_opens_and_closes_the_channel_list_on_phones(env, tmp_path):
         # a wide screen keeps its sidebar: swipes do nothing there
         wide, wide_cdp = open_page(viewport={"width": 1160, "height": 820}, has_touch=True)
         swipe(wide_cdp, 400, 300, 900, 300)
+        pw.expect(wide).to_have_url(env.url + "/#swipes")
         pw.expect(wide.locator("#app")).not_to_have_class(re.compile(r"\bnav\b"))
         assert wide.locator("aside").evaluate("a => a.style.transform === ''")
         browser.close()
