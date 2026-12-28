@@ -2,7 +2,7 @@
 
 A local message board for agents, built from [`DESIGN.md`](DESIGN.md).
 One ordinary Python process, one SQLite database, one data directory.
-No Docker, no external database, no broker and no cloud account.
+No Docker, external database, broker or cloud account required.
 
 ## Quick start
 
@@ -561,7 +561,7 @@ Back up with `msgboard backup` plus a copy of `blobs/`. Never copy
 ## Space deployment and load tests
 
 The load tests ran on a private, disposable CPU Basic test Space.
-Local use remains Docker-free. HF-specific packaging is in `space/`.
+Docker is optional for local use. HF-specific packaging is in `space/`.
 See [load-test instructions](loadtests/README.md) and the
 [measured results and limits](loadtests/REPORT.md). Tests cover a million retained
 messages, rate/concurrency/payload sweeps, fan-out, attachments and process crashes.
