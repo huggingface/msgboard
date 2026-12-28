@@ -17,7 +17,7 @@ import time
 import tempfile
 import zlib
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager, nullcontext, suppress
 from functools import cache
 from pathlib import Path
 from urllib.parse import unquote
@@ -403,7 +403,8 @@ def app_icon(size: int) -> bytes:
             + chunk(b"IDAT", zlib.compress(bytes(rows), 9)) + chunk(b"IEND", b""))
 
 
-def create_app(board: Board, dashboard: bool = True) -> FastAPI:
+def create_app(board: Board, dashboard: bool = True, *, mcp: bool = False,
+               mcp_public_url: str | None = None) -> FastAPI:
     download_links = DownloadLinks()  # process-local and bounded; restarts invalidate outstanding links
 
     @asynccontextmanager
@@ -414,7 +415,8 @@ def create_app(board: Board, dashboard: bool = True) -> FastAPI:
         task = asyncio.create_task(board.presence_loop())
         task_notice_task = asyncio.create_task(board.task_notice_loop())
         try:
-            yield
+            async with mcp_lifespan():
+                yield
         finally:
             board.begin_shutdown()
             task.cancel()
@@ -428,6 +430,11 @@ def create_app(board: Board, dashboard: bool = True) -> FastAPI:
                   docs_url=None, redoc_url=None, openapi_url="/v1/openapi.json")
     app.state.board = board
     db = board.db
+    mcp = mcp or mcp_public_url is not None
+    mcp_lifespan = nullcontext
+    if mcp:
+        from .mcp.http import install
+        mcp_lifespan = install(app, board, mcp_public_url)
 
     @app.exception_handler(ApiError)
     async def api_error(request: Request, exc: ApiError):
@@ -439,6 +446,10 @@ def create_app(board: Board, dashboard: bool = True) -> FastAPI:
         return JSONResponse({"error": body}, status_code=exc.status, headers=exc.headers)
 
     async def authn(request: Request, *, observe: bool = True):
+        # A stdio bridge can outlive an MCP-enabled server. Never turn those calls
+        # into unrestricted SDK requests after restarting without --mcp.
+        if not mcp and "X-Msgboard-MCP" in request.headers:
+            raise ApiError(403, "mcp_disabled", "This server was started without --mcp.")
         token = _bearer(request)
         now = time.monotonic()
         hit = db.auth_cache.get(token) if token else None
@@ -503,7 +514,10 @@ def create_app(board: Board, dashboard: bool = True) -> FastAPI:
     @app.get("/v1/me")
     async def get_me(request: Request):
         p = await authn(request)
-        return (await with_presence(p, [await db.read(store.me, p)]))[0]
+        account = (await with_presence(p, [await db.read(store.me, p)]))[0]
+        if mcp:
+            account["mcp"] = True
+        return account
 
     @app.post("/v1/me/read-all")
     async def mark_all_read(request: Request):

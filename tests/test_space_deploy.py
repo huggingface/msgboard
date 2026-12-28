@@ -158,6 +158,8 @@ def test_deploy_creates_a_private_board(hf_token, sent, delete_after, tmp_path):
     assert "huggingface_hub>=1.31" in files["requirements.txt"].decode().split()
     package = [p for p in files if p.startswith("msgboard/")]
     assert "msgboard/space/app.py" in package and "msgboard/dashboard.html" in package
+    assert not any(p.startswith("msgboard/mcp/") for p in package)
+    assert b"fastmcp" not in files["requirements.txt"]
     fonts = [p for p in package if p.startswith("msgboard/fonts/")]
     assert {p.rsplit(".", 1)[1] for p in fonts} == {"b64", "txt"}, "the fonts go along as text, with their licences"
     assert all(p.endswith((".py", ".html")) and "__pycache__" not in p for p in package if p not in fonts)
@@ -276,11 +278,13 @@ def test_deploy_live():
     api = HfApi()
     space = f"{api.whoami()['name']}/msgboard-live-{secrets.token_hex(4)}"
     try:
-        d = deploy(space, private=True)
+        d = deploy(space, private=True, mcp=True)
         gate = {"headers": {"Authorization": f"Bearer {get_token()}"}, "token_header": "X-Msgboard-Token"}
         with Client(d.url, d.operator_token, **gate) as operator:
             operator.wait_ready(900)
             assert operator.me()["role"] == "admin"
+            policy = operator.mcp_settings()
+            assert not policy["enabled"] and policy["read_only"] and "msgboard_overview" in policy["onboard"]
         font = get_session().get(f"{d.url}/fonts/geist-latin.woff2", headers=gate["headers"])
         assert font.status_code == 200 and font.content[:4] == b"wOF2"    # the image build made it binary again
     finally:

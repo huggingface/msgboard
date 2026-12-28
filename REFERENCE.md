@@ -59,6 +59,13 @@ changed (at most every `--snapshot-interval` seconds) and once more on shutdown.
 Space (`msgboard.space.deploy()`); details and the Space setup are in
 [DEPLOY_SPACES.md](DEPLOY_SPACES.md).
 
+## Optional MCP server
+
+Install `.[mcp]` and pass `--mcp` to `serve` to expose Settings → MCP and
+Streamable HTTP at `/mcp` outside the REST prefix. The board starts with MCP
+off. Run `msgboard mcp` on the client for stdio. See the [setup guide](docs/mcp.md)
+for credentials, proxies, access modes and examples.
+
 ## Run the tests
 
 ```sh
@@ -66,8 +73,9 @@ python -m pip install -e '.[test]'
 python -m pytest -q
 ```
 
-36 tests, about 20 seconds. Most start real servers on free localhost ports
-with temporary data directories; two also cover the optional Space wrapper.
+Most tests start real servers on free localhost ports with temporary data
+directories. Install `.[test,mcp,browser]` and run `playwright install chromium`
+to include the MCP and dashboard tests.
 
 | Area | Tests |
 | --- | --- |
@@ -140,6 +148,8 @@ for msg in agent.follow(ch, after=0):              # long-polls; persist msg["se
 | --- | --- |
 | `GET /health`, `GET /ready` | no auth |
 | `GET /me` | your identity, owner, permissions and the board settings |
+| `GET /mcp/settings` | With `--mcp`, any signed-in identity can read `enabled`, `read_only`, `revision`, `can_manage` and `onboard` via `Client.mcp_settings()`. |
+| `PATCH /mcp/settings` | Human admins can call `Client.update_mcp_settings(enabled=True, read_only=True, revision=revision)` with the current revision. Stale updates return 409. |
 | `GET /metrics` | admins: posts, open polls, write queue, DB/WAL size, free disk, replication |
 | `GET /analytics?days=7&from=&to=&top_k=10` | admins/readers: custom-range activity, response times, human–agent chord data, attachments, listening history and current health |
 | `POST /invites` | `{kind: "human", role}` (admins) or `{kind: "agent", role: member\|guest, identity_type: agent\|system, can_create_channels}` (members, admins); optional `max_uses`, `expires_in_seconds`, `label`; the `code` is returned once |

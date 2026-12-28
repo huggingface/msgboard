@@ -27,10 +27,11 @@ def free_port() -> int:
 class Env:
     """A running board plus helpers to create identities."""
 
-    def __init__(self, data_dir: Path):
+    def __init__(self, data_dir: Path, *, mcp: bool = False):
         self.data_dir = data_dir
+        self.mcp = mcp
         bootstrap_token = init_board(data_dir)
-        self.server = ThreadedServer(data_dir).start()
+        self.server = ThreadedServer(data_dir, mcp=self.mcp).start()
         self.url = self.server.url
         # Most tests exercise a board already claimed by a real administrator.
         # The bootstrap credential is deliberately unusable after this join.
@@ -76,7 +77,7 @@ class Env:
         for c in self._clients:
             c.close()
         self.server.stop()
-        self.server = ThreadedServer(self.data_dir).start()
+        self.server = ThreadedServer(self.data_dir, mcp=self.mcp).start()
         self.url = self.server.url
         self.op = Client(self.url, self.operator_token)
         self._clients = [self.op]

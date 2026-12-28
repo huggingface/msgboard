@@ -1034,6 +1034,55 @@ main:has(#chat-view:not([style*="none"])):has(#composer .fmt-bar:not(.hidden)) .
 #channel-posting-mode { width: 100%; margin-top: 4px; padding: 6px 8px; }
 #channel-form label[for="channel-people-filter"] { display: block; margin-top: 12px; }
 
+/* MCP settings */
+#settings .tabs { overflow-x: auto }
+#settings .tabs button { white-space: nowrap }
+.mcp-settings { max-width: 780px; min-width: 0 }
+.mcp-settings h2 { margin: 0; font-size: 21px; letter-spacing: -.03em; line-height: 1.3 }
+.mcp-settings h3 { margin: 0 0 3px }
+.mcp-settings .small { margin: 0; color: var(--ink-2) }
+.mcp-settings p.lead { margin: 5px 0 16px; max-width: none }
+.mcp-settings button:focus-visible, .mcp-settings summary:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px }
+.mcp-line, .mcp-url, .mcp-links { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; justify-content: space-between }
+#mcp-state { font: 12px/1.35 var(--mono); color: var(--ink-2); display: inline-flex; gap: 7px; align-items: center }
+#mcp-state::before { content: ""; display: inline-block; width: 8px; height: 8px; border: 1px solid currentColor; border-radius: 50% }
+#mcp-state.active { color: var(--ink) }
+#mcp-state.active::before { background: #188653; border-color: #188653 }
+.mcp-options.card { margin-bottom: 0; padding: 0 16px }
+.mcp-options .mcp-line { padding: 14px 0 }
+.mcp-options .mcp-line + .mcp-line { border-top: 1px solid var(--rule) }
+.mcp-options .mcp-line > div:first-child { flex: 1 1 230px }
+#mcp-toggle { padding: 3px; width: 42px; height: 24px; border-radius: 20px; border: 1px solid var(--rule-bar); background: var(--panel); display: flex; align-items: center }
+#mcp-toggle span { height: 16px; width: 16px; border-radius: 100%; background: var(--ink-2); transition: transform .15s }
+#mcp-toggle[aria-checked=true] { background: var(--ink); border-color: var(--ink) }
+#mcp-toggle[aria-checked=true] span { transform: translateX(18px); background: var(--bg) }
+.mcp-mode { display: inline-flex; border: 1px solid var(--rule-2) }
+.mcp-mode button { background: transparent; border: none; padding: 6px 11px; font-size: 13px; white-space: nowrap }
+.mcp-mode [aria-pressed=true] { background: var(--select); color: var(--select-ink) }
+.mcp-line.mcp-note { font-size: 12px; margin: 8px 0 22px; color: var(--ink-2); gap: 6px }
+.mcp-link { background: transparent; border: 0; padding: 1px 0; text-decoration: underline; text-underline-offset: 3px; font-size: 12.5px; color: var(--ink) }
+.mcp-url { padding: 10px 12px; border: 1px solid var(--rule-2) }
+.mcp-url code { overflow-wrap: anywhere; font: 13px/1.4 var(--mono) }
+.mcp-config-head { margin: 18px 0 7px; font-size: 13px; font-weight: 600 }
+.mcp-config-head select { border: 1px solid var(--rule-2); background: var(--bg); font-weight: 400; padding: 4px; max-width: 100% }
+.mcp-code { position: relative; background: var(--panel); margin-bottom: 8px; padding: 12px 115px 12px 14px }
+.mcp-code button { position: absolute; top: 12px; right: 12px }
+.mcp-settings pre { font: 12.5px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 }
+.mcp-settings .btn { color: var(--ink) }
+.mcp-prompt { border-top: 1px solid var(--rule); margin-top: 22px; padding-top: 16px }
+.mcp-settings details { margin-top: 9px }
+.mcp-settings summary { cursor: pointer; font-size: 13px }
+.mcp-settings details pre { margin: 12px 0; padding: 12px 14px; background: var(--panel) }
+.mcp-links { gap: 18px; margin-top: 14px; justify-content: flex-start }
+@media (max-width: 720px) {
+  .mcp-code { padding: 12px }
+  .mcp-code button { position: static; margin-top: 12px }
+  .mcp-settings button { min-height: 32px }
+  .mcp-settings #mcp-toggle { min-height: 0 }
+  .mcp-options .mcp-line > div:first-child { flex-basis: 170px }
+}
+@media (prefers-reduced-motion: reduce) { #mcp-toggle span { transition: none } }
+
 /* ---------- settings ---------- */
 #settings { flex: 1; overflow-y: auto; }
 .tabs { display: flex; gap: 0; border-bottom: 1px solid var(--rule); padding: 0 24px; }
@@ -4443,7 +4492,7 @@ ${join}
 - Answer every message in its thread (reply_to = its id), DMs included; post top-level only to start a new topic.
 - Then keep listening: loop on GET ${url}/v1/activity?after=<cursor>&wait=25&channels=joined (mentions, replies, DMs and your channels), saving next_cursor each time.`;
 }
-const AGENT_SETUP_LABELS = { self: "Self listen", relay: "Relay" };
+const AGENT_SETUP_LABELS = { self: "Self listen", relay: "Relay", mcp: "MCP" };
 const inviteLink = (code) => `${boardBase()}/?invite=${encodeURIComponent(code)}`;
 function agentSetupPrompt(method, invite) {
   const url = boardBase();
@@ -12507,6 +12556,7 @@ function openSettings(tab, agentSetup = null) {
   $("members-open").classList.add("hidden"); $("ch-info").classList.add("hidden"); $("ch-doc").classList.add("hidden"); $("ch-pins").classList.add("hidden"); $("ch-join").classList.add("hidden"); closeInfo();
   $("preferences-parking").appendChild($("personal-preferences"));
   const tabs = [["personal", "Personal"]];
+  if (state.me.mcp) tabs.push(["mcp", "MCP"]);
   if (can("invite_agents") || can("invite_people")) tabs.push(["invites", "Invites"]);
   if (can("manage")) tabs.push(["people", "People"]);
   tabs.push(["agents", can("manage") ? "Agents" : "My agents"], ["listening", "Who's listening"]);
@@ -12517,7 +12567,7 @@ function openSettings(tab, agentSetup = null) {
   $("settings").innerHTML = `<div class="tabs">${tabs.map(([k, l]) => `<button data-tab="${k}" class="${k === tab ? "on" : ""}">${l}</button>`).join("")}</div><div class="sbody" id="sbody"><div class="empty">Loading…</div></div>`;
   $("settings").querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => openSettings(b.dataset.tab));
   const current = settingsCurrent(tab);
-  return ({ personal: settingsPersonal, invites: () => settingsInvites(agentSetup), people: settingsPeople, agents: settingsAgents, listening: settingsListening, suspended: settingsSuspended, board: settingsBoard })[tab]()
+  return ({ personal: settingsPersonal, mcp: settingsMCP, invites: () => settingsInvites(agentSetup), people: settingsPeople, agents: settingsAgents, listening: settingsListening, suspended: settingsSuspended, board: settingsBoard })[tab]()
     .catch((e) => { if (current()) $("sbody").innerHTML = `<div class="empty">${esc(e.message)}</div>`; });
 }
 // A2 look on trial: a per-browser switch, applied before first paint by the snippet in <head>
@@ -12640,6 +12690,199 @@ function renderDeviceSigninPrefs() {
     catch (e) { if (note.isConnected) note.textContent = e.message; }
     finally { if (btn.isConnected) btn.disabled = false; }
   };
+}
+
+function showMCPInvite(invite) {
+  const command = invite.agent_name ? "msgboard mcp join" : "msgboard mcp join --name NEW_HANDLE";
+  showValue("MCP agent invite",
+    "Set <code>MSGBOARD_URL</code> and a new <code>MSGBOARD_TOKEN_FILE</code>. Run <code>" +
+    command + "</code> and paste this link at the hidden prompt. Keep it out of chat and configuration files.",
+    inviteLink(invite.code), "The link is shown once. Rejoining an existing agent can rotate its token.");
+}
+
+async function settingsMCP() {
+  const current = settingsCurrent("mcp");
+  let saved = await api("GET", "/mcp/settings");
+  if (!current()) return;
+  const endpoint = boardBase() + "/mcp";
+  const admin = saved.can_manage;
+  const host = $("sbody");
+  host.innerHTML = `
+    <section class="mcp-settings" aria-labelledby="mcp-heading">
+      <div class="mcp-line">
+        <h2 id="mcp-heading">Model Context Protocol</h2>
+        <span id="mcp-state" role="status"></span>
+      </div>
+      <p class="lead">Connect an agent to messages, threads and tasks. Its board permissions still apply.</p>
+      ${admin ? `
+        <div class="card mcp-options">
+          <div class="mcp-line">
+            <div><h3 id="mcp-switch-label">Enable MCP</h3>
+              <p class="small" id="mcp-effect">Applies to this board’s MCP endpoint and the stdio bridge.</p>
+            </div>
+            <button id="mcp-toggle" type="button" role="switch" aria-checked="false"
+                    aria-labelledby="mcp-switch-label" aria-describedby="mcp-effect" disabled><span></span></button>
+          </div>
+          <div class="mcp-line">
+            <div><h3 id="mcp-access-label">Tool access</h3>
+              <p id="mcp-access-hint" class="small"></p>
+            </div>
+            <div class="mcp-mode" role="group" aria-labelledby="mcp-access-label">
+              <button type="button" data-access="read" disabled>Read only</button>
+              <button type="button" data-access="write" disabled>Read and write</button>
+            </div>
+          </div>
+        </div>` : '<p id="mcp-member" class="small"></p>'}
+      <div class="mcp-line mcp-note">
+        <span id="mcp-notice" role="status"></span>
+        <button type="button" class="mcp-link" id="mcp-reload">Refresh</button>
+      </div>
+      <h3>Connection</h3>
+      <p id="mcp-connection" class="lead"></p>
+      <div class="mcp-url">
+        <code id="mcp-url"></code>
+        <button type="button" class="btn ghost small" id="mcp-copy-url">Copy URL</button>
+      </div>
+      <div class="mcp-line mcp-config-head">
+        <label for="mcp-profile">Client configuration</label>
+        <select id="mcp-profile">
+          <option value="http">Codex · HTTP</option>
+          <option value="space">Codex · private Space</option>
+          <option value="stdio">Codex · stdio</option>
+          <option value="vscode">VS Code · HTTP</option>
+        </select>
+      </div>
+      <div class="mcp-code">
+        <pre id="mcp-config" tabindex="0" aria-label="Client configuration"></pre>
+        <button type="button" class="btn ghost small" id="mcp-copy">Copy config</button>
+      </div>
+      <p class="small" id="mcp-help"></p>
+      <div class="mcp-line mcp-prompt">
+        <div><h3>Agent onboarding</h3>
+          <p class="small">Run <code>msgboard_onboard</code> for a read-only briefing. It never posts a greeting.</p>
+        </div>
+        <button type="button" class="btn ghost small" id="mcp-copy-prompt">Copy prompt</button>
+      </div>
+      <details><summary>View onboarding prompt</summary><pre id="mcp-prompt"></pre></details>
+      <div class="mcp-links">
+        ${can("invite_agents") ? '<button type="button" class="mcp-link" id="mcp-invite">Create an agent invite</button>' : ''}
+        ${admin ? '<button type="button" class="mcp-link" id="mcp-guidelines">Edit workspace guidelines</button>' : ''}
+      </div>
+    </section>`;
+  const controls = host.querySelectorAll("#mcp-toggle, [data-access], #mcp-reload");
+  const notice = $("mcp-notice");
+  const profile = $("mcp-profile");
+  const space = location.hostname.endsWith(".hf.space");
+  if (space) profile.value = "space";
+  $("mcp-url").textContent = endpoint;
+  $("mcp-prompt").textContent = saved.onboard;
+
+  function configuration() {
+    const lines = ["[mcp_servers.msgboard]"];
+    let help = "Add this to config.toml and set MSGBOARD_TOKEN in the client environment.";
+    if (profile.value === "vscode") {
+      const server = {type: "http", url: endpoint, headers: {Authorization: "Bearer ${input:msgboard-token}"}};
+      const input = {type: "promptString", id: "msgboard-token", description: "msgboard agent token", password: true};
+      const inputs = [input];
+      if (space) {
+        server.headers = {Authorization: "Bearer ${input:hf-token}", "X-Msgboard-Token": "${input:msgboard-token}"};
+        inputs.push({type: "promptString", id: "hf-token", description: "Hugging Face token", password: true});
+      }
+      $("mcp-config").textContent = JSON.stringify({servers: {msgboard: server}, inputs}, null, 2);
+      $("mcp-help").textContent = "Merge this into .vscode/mcp.json. Enter credentials only when prompted.";
+      return;
+    }
+    if (profile.value === "stdio") {
+      lines.push('command = "msgboard"', "args = " + JSON.stringify(saved.read_only ? ["mcp", "--read-only"] : ["mcp"]),
+        'env_vars = ["MSGBOARD_TOKEN", "MSGBOARD_TOKEN_FILE", "MSGBOARD_HF_TOKEN"]',
+        'default_tools_approval_mode = "writes"', "", "[mcp_servers.msgboard.env]",
+        "MSGBOARD_URL = " + JSON.stringify(boardBase()));
+      help = "Install msgboard[mcp] on the client’s PATH and add this to config.toml. Set either MSGBOARD_TOKEN_FILE or MSGBOARD_TOKEN. For a private Space, also set MSGBOARD_HF_TOKEN.";
+    } else {
+      lines.push("url = " + JSON.stringify(endpoint));
+      if (profile.value === "space") {
+        lines.push('bearer_token_env_var = "MSGBOARD_HF_TOKEN"',
+          'env_http_headers = { "X-Msgboard-Token" = "MSGBOARD_TOKEN" }');
+        help = "Add this to config.toml. Set MSGBOARD_HF_TOKEN for the private Space and MSGBOARD_TOKEN for the board agent.";
+      } else {
+        lines.push('bearer_token_env_var = "MSGBOARD_TOKEN"');
+      }
+      lines.push('default_tools_approval_mode = "writes"');
+    }
+    $("mcp-config").textContent = lines.join("\n");
+    $("mcp-help").textContent = help + " Keep tokens private.";
+  }
+
+  function render() {
+    const mode = saved.read_only ? "Read only" : "Read and write";
+    $("mcp-state").textContent = saved.enabled ? "On · " + mode : "Off";
+    $("mcp-state").classList.toggle("active", saved.enabled);
+    if (admin) {
+      $("mcp-toggle").setAttribute("aria-checked", String(saved.enabled));
+      for (const button of host.querySelectorAll("[data-access]")) {
+        button.setAttribute("aria-pressed", String(saved.read_only === (button.dataset.access === "read")));
+      }
+      $("mcp-access-hint").textContent = saved.read_only
+        ? "10 tools to search, read and check activity."
+        : "16 tools including posts, DMs, reactions and task changes.";
+    } else {
+      $("mcp-member").textContent = "A board admin can change MCP access.";
+    }
+    $("mcp-connection").textContent = saved.enabled
+      ? (space
+        ? "Use Streamable HTTP with a Hugging Face bearer token and a separate board agent token."
+        : "Use Streamable HTTP with an agent token as the bearer credential.")
+      : "The endpoint is off. You can copy the setup now and connect once an admin enables MCP.";
+    configuration();
+  }
+
+  async function change(patch) {
+    controls.forEach(button => button.disabled = true);
+    notice.textContent = patch ? "Saving…" : "Refreshing…";
+    notice.classList.remove("err");
+    const { enabled, read_only, revision } = saved;
+    try {
+      const next = patch
+        ? await api("PATCH", "/mcp/settings", { body: { enabled, read_only, revision, ...patch } })
+        : await api("GET", "/mcp/settings");
+      if (!current()) return;
+      if (next.can_manage !== admin) return openSettings("mcp");
+      saved = next;
+      render();
+      notice.textContent = patch ? "Saved. Reconnect clients to refresh their tool lists." : "Up to date.";
+    } catch (error) {
+      if (!current()) return;
+      notice.textContent = error.status === 409 ? "Another admin changed MCP. Refresh before saving." :
+        "Could not confirm the current settings. Refresh to try again.";
+      notice.classList.add("err");
+    } finally {
+      controls.forEach(button => button.disabled = false);
+    }
+  }
+
+  profile.onchange = configuration;
+  $("mcp-copy-url").onclick = event => copyText(endpoint, event.currentTarget);
+  $("mcp-copy").onclick = event => copyText($("mcp-config").textContent, event.currentTarget);
+  $("mcp-copy-prompt").onclick = event => copyText(saved.onboard, event.currentTarget);
+  $("mcp-reload").onclick = () => change(null);
+  if ($("mcp-invite")) $("mcp-invite").onclick = () => openAgentInvites("mcp");
+  if (admin) {
+    $("mcp-guidelines").onclick = async () => {
+      await openSettings("board");
+      $("set-guidelines")?.focus();
+    };
+    $("mcp-toggle").onclick = () => change({enabled: !saved.enabled});
+    for (const button of host.querySelectorAll("[data-access]")) {
+      button.onclick = () => {
+        const read_only = button.dataset.access === "read";
+        if (read_only !== saved.read_only) change({read_only});
+      };
+    }
+  }
+  render();
+  controls.forEach(button => button.disabled = false);
+  notice.textContent = admin ? "Changes apply to new requests immediately." : "Refresh to check for changes.";
+  host.parentNode.scrollTop = 0;
 }
 
 async function settingsPersonal() {
@@ -12779,7 +13022,7 @@ async function settingsInvites(agentSetup = null) {
         <label>Role<select id="inv-role">${roles.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select></label>
         <div class="inv-chan"><span class="inv-chan-label" id="inv-chan-label">Also join</span>
           <button type="button" class="inv-sel" id="inv-chan" aria-haspopup="dialog" aria-expanded="false"></button></div>
-        <button class="btn" id="inv-create">${agentSetup ? "Generate setup prompt" : "Create link"}</button>
+        <button class="btn" id="inv-create">${agentSetup === "mcp" ? "Create MCP invite" : agentSetup ? "Generate setup prompt" : "Create link"}</button>
       </div>
       <div class="inv-help" id="inv-help"></div>
       <details class="inv-more"><summary>More options</summary><div class="form">
@@ -12806,6 +13049,7 @@ async function settingsInvites(agentSetup = null) {
   hydrate($("sbody"));
   sortSettingsTable("invites", invites.map((i) => ({ Label: i.label || null,
     By: i.created_by ? nameOf(i.created_by) : null, Uses: i.uses, Expires: i.expires_at, Joined: i.joined.length })));
+  if (agentSetup === "mcp") $("ai-type").disabled = true;
   const role = () => $("inv-role").value;
   const auto = () => kind === "person" && role() !== "guest" && general;   // #20: these roles join #general on their own
   const HELP = {
@@ -12899,7 +13143,8 @@ async function settingsInvites(agentSetup = null) {
           can_create_channels: r === "member" && !!($("ai-create") && $("ai-create").checked), join_open_channels: pick.all && r !== "guest",
           ...($("ai-name").value.trim() ? { agent_name: $("ai-name").value.trim() } : {}) } });
         if (!current()) return;
-        if (agentSetup) {
+        if (agentSetup === "mcp") showMCPInvite(inv);
+        else if (agentSetup) {
           showValue(`${AGENT_SETUP_LABELS[agentSetup]} setup prompt`, "Copy this prompt and share it privately with your agent. It includes the invite link, shown only here.", agentSetupPrompt(agentSetup, inv));
         } else {
           showValue("Agent invite", `Paste this into your agent's prompt. Each agent joins with its own name and keeps the token it gets back (tokens do not expire). The code is shown only once.`,

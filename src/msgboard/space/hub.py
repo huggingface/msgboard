@@ -48,7 +48,8 @@ def _resolve_space_id(space_id: str, *, token: str | None = None) -> str:
 
 
 def deploy(space_id: str, *, token: str | None = None, operator_token: str | None = None,
-           bucket_id: str | None = None, private: bool | None = None, title: str | None = None) -> Deployment:
+           bucket_id: str | None = None, private: bool | None = None, title: str | None = None,
+           mcp: bool | None = None) -> Deployment:
     """Create or update the board Space `space_id` and return a `Deployment`.
 
     `space_id` is "namespace/name" or a bare name for the logged-in account. A missing Space is
@@ -64,6 +65,9 @@ def deploy(space_id: str, *, token: str | None = None, operator_token: str | Non
     restart a board against an empty bucket: a `bucket_id` other than the board's, a MSGBOARD_REPLICA
     that isn't the hf://buckets/<namespace>/<bucket> deploy() set, or a bucket that is missing
     (deleted or not visible to this token). All checks run before the first write.
+
+    Pass mcp=True to include the optional MCP dependencies and Settings tab. Board admins
+    enable access separately. Leaving mcp unset preserves the choice on redeploy.
 
     The Space gets the secrets MSGBOARD_OPERATOR_TOKEN (`operator_token`, from
     `msgboard.auth.new_token()`; the app installs it only while bootstrap access is active) and HF_TOKEN
@@ -132,10 +136,14 @@ def deploy(space_id: str, *, token: str | None = None, operator_token: str | Non
         raise DeployError(f"bucket {bucket_id} is public; a board's bucket must be private, because its "
                           "snapshots hold every message, token hash and invite")
     dist = _distribution()
-    files = _space_files(space_id, dist, title)
+    if mcp is None:
+        mcp = variables.get("MSGBOARD_MCP") == "1"
+    files = _space_files(space_id, dist, title, mcp=mcp)
 
     secrets = {"MSGBOARD_OPERATOR_TOKEN": operator_token, "HF_TOKEN": token}
     wanted = {"MSGBOARD_REPLICA": f"hf://buckets/{bucket_id}", "MSGBOARD_SNAPSHOT_INTERVAL": SNAPSHOT_INTERVAL}
+    if mcp or "MSGBOARD_MCP" in variables:
+        wanted["MSGBOARD_MCP"] = "1" if mcp else "0"
     created = info is None
     if created:  # secrets and variables come with the Space; nothing runs before the first commit
         api.create_repo(space_id, repo_type="space", private=private, space_sdk="docker",
@@ -228,7 +236,7 @@ def _distribution():
                           "or pip install -e . in a checkout)") from None
 
 
-def _space_files(space_id: str, dist, title: str | None = None) -> dict[str, bytes]:
+def _space_files(space_id: str, dist, title: str | None = None, *, mcp: bool = False) -> dict[str, bytes]:
     """The Space repo's files by path: card, Dockerfile, requirements.txt, LICENSE and the package."""
     # A JSON string is a quoted YAML string, so `true`, `null`, `2024`, ':' or '#' stay the title as written.
     # ensure_ascii=False keeps an emoji whole (YAML reads JSON's surrogate pair as two lone halves). YAML
@@ -237,13 +245,17 @@ def _space_files(space_id: str, dist, title: str | None = None) -> dict[str, byt
                    json.dumps(title or space_id.split("/")[1], ensure_ascii=False))
     card = (_HERE / "README.md").read_text().replace("title: msgboard\n", f"title: {title}\n", 1)
     files = {"README.md": card.encode(), "Dockerfile": (_HERE / "Dockerfile").read_bytes(),
-             "requirements.txt": _requirements(dist).encode(), "LICENSE": _license(dist)}
+             "requirements.txt": _requirements(dist, mcp=mcp).encode(), "LICENSE": _license(dist)}
     # An allowlist, so stray files in an editable install's src/msgboard (a test board's token, say)
     # never reach a public Space. Keep it in step with [tool.setuptools.package-data] in pyproject.toml.
     for path in sorted(_PACKAGE.rglob("*")):
         rel = path.relative_to(_PACKAGE)
+        if rel.parts[0] == "mcp" and not mcp:
+            continue
         # the themes' fonts and their licence texts live in fonts/ and nowhere else
         wanted = path.suffix in (".py", ".html") or (rel.parts[0] == "fonts" and path.suffix in (".woff2", ".txt"))
+        if rel.as_posix() == "mcp/onboard.md":
+            wanted = True
         if (wanted and "__pycache__" not in path.parts and path.is_file()
                 and path.resolve().is_relative_to(_PACKAGE)):  # no symlinks out of the package
             files["msgboard/" + rel.as_posix()] = path.read_bytes()
@@ -254,9 +266,16 @@ def _space_files(space_id: str, dist, title: str | None = None) -> dict[str, byt
     return files
 
 
-def _requirements(dist) -> str:
-    """Runtime requirements only; optional extras are left out."""
-    return "\n".join(req.strip() for req in dist.requires or [] if "extra" not in req.partition(";")[2]) + "\n"
+def _requirements(dist, *, mcp: bool = False) -> str:
+    """Include the MCP extra on request, never the test or browser extras."""
+    runtime = []
+    for requirement in dist.requires or []:
+        base, _, marker = requirement.partition(";")
+        if "extra" not in marker:
+            runtime.append(requirement.strip())
+        elif mcp and marker.strip() == 'extra == "mcp"':
+            runtime.append(base.strip())
+    return "\n".join(runtime) + "\n"
 
 
 def _license(dist) -> bytes:
