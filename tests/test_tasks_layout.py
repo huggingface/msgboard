@@ -318,6 +318,48 @@ def test_thread_panel_preserves_channel_reading_position(env):
         browser.close()
 
 
+def test_tasks_with_choices_are_answered_from_the_list(env):
+    _, token, owner = env.human("reader", role="admin")
+    channel = owner.create_channel("decisions")
+    _, _, agent = env.agent("helper", owner=owner, channels=["decisions"])
+    options = [{"id": "keep", "label": "Keep station 7"}, {"id": "drop", "label": "Leave it out"}]
+    plain, noted = (agent.put_task(key, f"Question {key}", channel_id=channel["id"], options=options) for key in ("plain", "noted"))
+    with pw.sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
+        context = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+        context.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto(env.url + "/#tasks")
+        row = page.locator(f'.tasks-row[data-qid="{plain["id"]}"]')
+        send = row.get_by_role("button", name="Send")
+        pw.expect(row.get_by_role("button", name="Keep station 7")).to_be_visible()
+        pw.expect(send).to_have_count(0)                    # nothing chosen, nothing to send
+        row.get_by_role("button", name="Keep station 7").tap()
+        row.get_by_role("button", name="Leave it out").tap()
+        assert not page.evaluate("document.documentElement.scrollWidth>innerWidth")
+        assert owner.read(channel["id"])["messages"] == []   # a choice alone posts nothing
+        send.tap()
+        pw.expect(row).to_have_count(0)
+        assert [m["body"] for m in owner.read(channel["id"])["messages"]] == ["Leave it out"]
+
+        # A note started in the item is part of the answer: Send shows it instead of leaving it out.
+        row = page.locator(f'.tasks-row[data-qid="{noted["id"]}"]')
+        note = page.locator("#tasks-answer-composer textarea")
+        row.locator("[data-tasks-open]").tap()
+        note.fill("until Friday")
+        page.locator("#tasks-item-options").get_by_text("Keep station 7").tap()
+        page.locator("#tasks-item-close").tap()
+        pw.expect(row.get_by_role("button", name="Keep station 7")).to_have_attribute("aria-pressed", "true")
+        row.get_by_role("button", name="Send").tap()
+        pw.expect(note).to_have_value("until Friday")
+        pw.expect(page.locator("#tasks-item-options input:checked")).to_have_value("keep")
+        assert len(owner.read(channel["id"])["messages"]) == 1
+        assert errors == []
+        browser.close()
+
+
 def test_tasks_sidebar_history_drafts_attention_and_personal_settings(env, tmp_path):
     _, token, owner = env.human("task-owner", role="admin")
     channel = owner.create_channel("tasks-ui")

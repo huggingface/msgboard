@@ -1296,7 +1296,7 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 #tasks-sort { display: flex; justify-content: flex-end; gap: 6px; padding-bottom: 12px; border-bottom: 1px solid var(--rule); }
 #tasks-sort button { border: 1px solid var(--rule-2); padding: 5px 10px; font-size: 11px; min-height: 28px; background: transparent; }
 #tasks-sort button.on { color: var(--select-ink, var(--bg)); background: var(--select, var(--ink)); border-color: var(--select, var(--ink)); }
-.tasks-row { display: flex; gap: 12px; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--rule); }
+.tasks-row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--rule); }
 .tasks-row.drag-before { box-shadow: inset 0 2px var(--ink); }
 .tasks-row.drag-after { box-shadow: inset 0 -2px var(--ink); }
 .tasks-row[draggable=true] { cursor: grab; }
@@ -1313,6 +1313,12 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
 .tasks-icon { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; background: transparent; border: 1px solid var(--rule-2); color: var(--ink-2); }
 .tasks-icon:hover { color: var(--ink); border-color: var(--ink); }
 .tasks-icon svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.3; }
+.tasks-answers { display: flex; flex-wrap: wrap; gap: 6px; flex-basis: 100%; }
+.tasks-answers button { min-height: 28px; padding: 4px 10px; font-size: 12px; text-align: left; overflow-wrap: anywhere; }
+.tasks-answers [data-tasks-choice] { background: transparent; border: 1px solid var(--rule-2); }
+.tasks-answers [aria-pressed=true] { background: var(--hover); border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.tasks-answers .tasks-send { margin-left: auto; }
+@media (pointer: coarse) { .tasks-answers button { min-height: 36px; } }
 .tasks-summary { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 14px; font-size: 11px; color: var(--ink-3); }
 .tasks-summary label { display: flex; align-items: center; gap: 7px; }
 .tasks-summary input { margin: 0; }
@@ -9028,6 +9034,35 @@ function tasksActions(item, row = false) {
   return `<div class="tasks-actions"><button class="tasks-icon" data-tasks-action="done" data-qid="${esc(item.id)}" title="Done" aria-label="Mark ${row ? esc(item.title) + " " : "item "}done"${disabled}>${tasksCheck}</button>` +
     `<button class="tasks-icon" data-tasks-action="dismiss" data-qid="${esc(item.id)}" title="Dismiss" aria-label="Dismiss ${row ? esc(item.title) : "item"}"${disabled}>${tasksCross}</button></div>`;
 }
+// Choices made in the list and in the open item are the same draft, kept until the answer is sent.
+function tasksChoices(item) {
+  let ids; try { ids = JSON.parse(store.get(tasksChoiceKey(item.id)) || "[]"); } catch { ids = []; }
+  const chosen = item.options.map((o) => o.id).filter((id) => Array.isArray(ids) && ids.includes(id));
+  return item.multiple ? chosen : chosen.slice(0, 1);
+}
+function tasksAnswersHTML(item) {
+  if (item.state !== "open" || !item.options?.length || item.options.length > 5 || !can("post") ||
+      item.destination_unavailable || item.channel?.archived || postingRestriction(item.channel)) return "";
+  const chosen = tasksChoices(item), disabled = tasksState.busy.has(item.id) ? " disabled" : "";
+  return `<div class="tasks-answers" role="group" aria-label="Answers to ${esc(item.title)}">` +
+    item.options.map((o) => `<button data-tasks-choice="${esc(o.id)}" aria-pressed="${chosen.includes(o.id)}"${disabled}>${esc(o.label)}</button>`).join("") +
+    `<button class="btn tasks-send${chosen.length ? "" : " hidden"}" title="${esc(tasksDestination(item))}"${disabled}>Send</button></div>`;
+}
+function tasksAnswerInList(button) {
+  const box = button.closest(".tasks-answers"), item = tasksState.items.find((i) => String(i.id) === box.closest(".tasks-row").dataset.qid);
+  if (!item) return;
+  let chosen = tasksChoices(item);
+  if (button.matches(".tasks-send")) {
+    const draft = tasksDraftKey(item.id);   // a note started in the item belongs to the answer: show it before sending
+    if (draftOf(draft) || store.get("draft-files:" + draft)) return tasksOpenItem(item.id, button);
+    return tasksFinish(item.id, "answer", { body: "", option_ids: chosen });
+  }
+  const id = button.dataset.tasksChoice;
+  chosen = chosen.includes(id) ? chosen.filter((c) => c !== id) : item.multiple ? [...chosen, id] : [id];
+  store.set(tasksChoiceKey(item.id), JSON.stringify(chosen));
+  box.querySelectorAll("[data-tasks-choice]").forEach((b) => b.setAttribute("aria-pressed", chosen.includes(b.dataset.tasksChoice)));
+  box.querySelector(".tasks-send").classList.toggle("hidden", !chosen.length);
+}
 function leaveTasks() {
   tasksCancelTouch(); tasksDragged = null; tasksClearDrop();
   if (tasksState.dmSession && !tasksState.dmHidden) tasksState.dmSession.scroll = $("tasks-dm-history").scrollTop;
@@ -9188,7 +9223,7 @@ function tasksRenderList() {
   tasksSeenObserver.disconnect();
   box.innerHTML = q.items.map((i) => `<article class="tasks-row${i.state !== "open" ? " closed" : ""}" data-qid="${esc(i.id)}" data-unread="${!!i.unread}" draggable="${q.sort === "manual" && i.state === "open"}">
     <button class="tasks-row-open" data-tasks-open="${esc(i.id)}" aria-haspopup="dialog"${q.sort === "manual" && i.state === "open" ? ' title="Hold and drag to reorder · Alt+↑/↓ with keyboard" aria-description="Hold and drag to reorder, or press Alt plus Arrow Up or Arrow Down."' : ""}><span class="tasks-row-title">${i.state !== "open" ? `<span class="tasks-row-mark" role="img" aria-label="${i.closed_reason === "dismissed" ? "Dismissed" : "Completed"}">${i.closed_reason === "dismissed" ? tasksCross : tasksCheck}</span>` : i.unread ? `<span class="tasks-new-dot" aria-label="New task"></span>` : ""}${esc(i.title)}</span>
-    <span class="tasks-row-meta">${i.channel ? `<span>${esc(tasksChannelLabel(i.channel))}</span><span>·</span>` : ""}<span${inactiveState(i.agent) ? ' class="inactive-name"' : ""}>${esc(displayNameOf(i.agent))}</span><span>·</span><time title="${esc(fmtDate(i.created_at) + " " + fmtTime(i.created_at))}">${esc(ago(i.created_at))}</time></span></button>${tasksActions(i, true)}</article>`).join("") || `<div class="empty">No open tasks.</div>`;
+    <span class="tasks-row-meta">${i.channel ? `<span>${esc(tasksChannelLabel(i.channel))}</span><span>·</span>` : ""}<span${inactiveState(i.agent) ? ' class="inactive-name"' : ""}>${esc(displayNameOf(i.agent))}</span><span>·</span><time title="${esc(fmtDate(i.created_at) + " " + fmtTime(i.created_at))}">${esc(ago(i.created_at))}</time></span></button>${tasksActions(i, true)}${tasksAnswersHTML(i)}</article>`).join("") || `<div class="empty">No open tasks.</div>`;
   tasksObserveRows();
   if (focusId) { const b = [...box.querySelectorAll("[data-tasks-open]")].find((b) => b.dataset.tasksOpen === focusId); if (b) b.focus({ preventScroll: true }); }
 }
@@ -9204,6 +9239,7 @@ $("tasks-show-archived").onchange = (e) => { tasksState.archived = e.target.chec
 $("tasks-list").onclick = (e) => {
   const action = e.target.closest("[data-tasks-action]");
   if (action) return tasksFinish(action.dataset.qid, action.dataset.tasksAction);
+  const answer = e.target.closest(".tasks-answers button"); if (answer) return tasksAnswerInList(answer);
   const b = e.target.closest("[data-tasks-open]"); if (b) tasksOpenItem(b.dataset.tasksOpen, b);
 };
 let tasksDragged = null, tasksTouch = null, tasksIgnoreClickUntil = 0;
@@ -9236,7 +9272,7 @@ function tasksMarkDrop(row, y) {
 }
 $("tasks-list").addEventListener("dragstart", (e) => {
   const row = e.target.closest(".tasks-row[draggable=true]");
-  if (e.target.closest(".tasks-actions") || tasksTouch || tasksState.movePending) { e.preventDefault(); return; }
+  if (e.target.closest(".tasks-actions, .tasks-answers") || tasksTouch || tasksState.movePending) { e.preventDefault(); return; }
   if (!row || tasksState.sort !== "manual" || hasFiles(e)) return;
   tasksDragged = row.dataset.qid;
   e.dataTransfer.setData("application/x-msgboard-tasks", tasksDragged); e.dataTransfer.effectAllowed = "move";
@@ -9267,7 +9303,7 @@ $("tasks-list").addEventListener("keydown", (e) => {
 $("tasks-list").addEventListener("touchstart", (e) => {
   tasksCancelTouch();
   const row = e.target.closest(".tasks-row[draggable=true]");
-  if (!row || e.target.closest(".tasks-actions") || e.touches.length !== 1 || tasksState.sort !== "manual" || tasksState.movePending) return;
+  if (!row || e.target.closest(".tasks-actions, .tasks-answers") || e.touches.length !== 1 || tasksState.sort !== "manual" || tasksState.movePending) return;
   const touch = e.touches[0];
   const gesture = tasksTouch = { id: row.dataset.qid, row, identifier: touch.identifier, x: touch.clientX, y: touch.clientY, active: false, target: null, before: false, timer: null };
   gesture.timer = setTimeout(() => {
@@ -9438,19 +9474,21 @@ $("tasks-item-options").onchange = () => {
   const open = tasksState.open; if (!open) return;
   open.choices = [...$("tasks-item-options").querySelectorAll("input:checked")].map((n) => n.value);
   store.set(tasksChoiceKey(open.item.id), JSON.stringify(open.choices));
+  tasksRenderList();
 };
 $("tasks-restore").onclick = () => { if (tasksState.open) tasksFinish(tasksState.open.item.id, "restore"); };
-async function tasksFinish(id, action) {
+async function tasksFinish(id, action, answer = {}) {
   const q = tasksState, item = q.open && String(q.open.item.id) === String(id) ? q.open.item : q.items.find((i) => String(i.id) === String(id));
   if (!item || q.busy.has(item.id)) return;
   q.busy.add(item.id); tasksRenderList(); if (q.open && q.open.item.id === item.id) $("tasks-item-actions").innerHTML = tasksActions(item);
   try {
-    const key = uid(), payload = { action, version: item.version };
+    const key = uid(), payload = { action, version: item.version, ...answer };
     for (let attempt = 0; ; attempt++) {
       try { await api("POST", `/tasks/items/${encodeURIComponent(item.id)}/actions`, { body: payload, headers: { "Idempotency-Key": key } }); break; }
       catch (e) { if (attempt >= 3 || (e.status && e.status < 500 && e.status !== 429)) throw e; await sleep(Math.min(500 * 2 ** attempt, 4000)); }
     }
     if (q.open && q.open.item.id === item.id) tasksCloseItem();
+    if (action === "answer") { store.del(tasksChoiceKey(item.id)); tasksRefreshDm(); }
     $("tasks-error").classList.add("hidden"); if (state.view === "tasks") await tasksRefresh(); else refreshTasksBadge();
   } catch (e) {
     tasksError(e.status === 409 ? "This item changed. It has been refreshed; review it and try again." : e, !!q.open && q.open.item.id === item.id);
