@@ -17,8 +17,7 @@ from msgboard.client import Client
 from msgboard.server import Board, create_app
 from msgboard.space import accounts
 
-from .conftest import free_port, init_board
-from .test_file_previews import _serve_pinned_cdn
+from .conftest import CDN, free_port, init_board, serve_cdn
 from .test_space_accounts import fake_provider
 
 pw = pytest.importorskip("playwright.sync_api")
@@ -136,11 +135,8 @@ def test_hf_completion_returns_to_partitioned_hidden_frame(boards, mode):
             context = browser.new_context(ignore_https_errors=True)
             context.add_init_script("if (location.origin === " + json.dumps(host) + ") localStorage.setItem('msgboard:token', " + json.dumps(host_owner.token) + ");")
             context.add_init_script("if (window.top === window) { window.boardMessages=[]; addEventListener('message', e=>window.boardMessages.push(e.data)); }")
+            context.route(CDN, serve_cdn)
             page = context.new_page()
-            _serve_pinned_cdn(page)
-            # Popup pages need the same pinned renderer for the name-conflict form.
-            context.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
-            context.on("page", _serve_pinned_cdn)
             reads = []
             page.on("request", lambda r: reads.append(r.url) if r.method == "POST" and r.url.endswith("/read")
                     and r.frame != page.main_frame else None)
@@ -249,8 +245,8 @@ def test_profile_link_returns_to_authenticated_partitioned_frame(boards):
             context = browser.new_context(ignore_https_errors=True)
             context.add_init_script("if (location.origin === " + json.dumps(host) + ") localStorage.setItem('msgboard:token', " + json.dumps(owner.token) + ");")
             context.add_init_script("if (window.top === window) {window.boardMessages=[]; addEventListener('message',e=>boardMessages.push(e.data));}")
+            context.route(CDN, serve_cdn)
             page = context.new_page()
-            _serve_pinned_cdn(page)
             page.goto(host + "/#general")
             page.wait_for_function("o => boardHello.has(o)", arg=child_origin)
             page.locator(f'#board-tabs [data-board="{child_origin}"]').click()
@@ -287,7 +283,6 @@ def test_profile_link_returns_to_authenticated_partitioned_frame(boards):
             for secret in (reader.token, proof):
                 assert page.evaluate("t => boardMessages.every(d => !JSON.stringify(d).includes(t))", secret)
             separate = context.new_page()
-            _serve_pinned_cdn(separate)
             separate.goto(child_origin)
             pw.expect(separate.locator("#hf-button")).to_be_visible()
             assert separate.evaluate("!localStorage.getItem('msgboard:token')")

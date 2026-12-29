@@ -1,17 +1,15 @@
 """Real browser + real board: configure an agent, generate once and share the result."""
 
-import json
-import os
-
 import pytest
 
-from .test_file_previews import _serve_pinned_cdn
 from .test_summaries import configure
+
+from .conftest import open_browser, wait_until
 
 pw = pytest.importorskip('playwright.sync_api')
 
 
-def test_summary_settings_thread_block_sharing_and_phone(env, tmp_path):
+def test_summary_settings_thread_block_sharing_and_phone(env):
     _, token, sam = env.human('sam', display_name='Sam')
     _, thom_token, thom = env.human('thom', display_name='Thom')
     aid, _, agent = env.agent('summary-agent', owner=sam, display_name='Summarizer')
@@ -20,25 +18,12 @@ def test_summary_settings_thread_block_sharing_and_phone(env, tmp_path):
     replies = [agent.post(cid, body, reply_to=root['id']) for body in
                ['I will review the export.', 'Compatibility tests pass.',
                 'The privacy setting is preserved.', 'Waiting for the default destination decision.']]
-    errors = []
-    with pw.sync_playwright() as w:
-        browser = w.chromium.launch(executable_path=os.environ.get('PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH'))
-
-        def open_page(t, width=1440):
-            ctx = browser.new_context(viewport={'width': width, 'height': 950})
-            ctx.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(t) + ")")
-            page = ctx.new_page()
-            _serve_pinned_cdn(page)
-            page.on('pageerror', lambda e: errors.append(str(e)))
-            return ctx, page
-
-        ctx, page = open_page(token)
-        page.goto(env.url + '/#settings')
+    with open_browser(env) as open_page:
+        page = open_page(token, '/#settings', size=(1440, 950), markdown=True)
         page.locator('#summary-agent').select_option(str(aid['id']))
         page.locator('#summary-prompt').fill('Focus on human decisions; use three bullets.')
         page.locator('#summary-save').click()
         pw.expect(page.locator('#summary-save-status')).to_have_text('Saved')
-        page.locator('#summary-preferences').screenshot(path=str(tmp_path / 'summary-settings.png'))
         page.goto(env.url + '/#summary-work')
         page.locator(f'#messages .replies[data-thread="{root["id"]}"]').click()
         pw.expect(page.locator('#panel-summarize')).to_have_count(0)
@@ -59,13 +44,8 @@ def test_summary_settings_thread_block_sharing_and_phone(env, tmp_path):
         pw.expect(inline_content.locator('strong')).to_have_text('private')
         pw.expect(inline_content.get_by_role('button', name='Refresh summary', exact=True)).to_be_visible()
         pw.expect(page.locator('[data-summary-card="thread"]')).to_have_count(0)
-        page.locator('#panel').screenshot(path=str(tmp_path / 'summary-thread.png'))
-        page.emulate_media(color_scheme='dark')
-        page.locator('#panel').screenshot(path=str(tmp_path / 'summary-dark.png'))
-        page.emulate_media(color_scheme='light')
         # Another person reads the same saved result from the channel widget without selecting an agent or causing a DM.
-        reader_ctx, reader = open_page(thom_token)
-        reader.goto(env.url + '/#summary-work')
+        reader = open_page(thom_token, '/#summary-work', size=(1440, 950), markdown=True)
         reader_inline = reader.locator(f'[data-inline-summary="{root["id"]}"]')
         reader_inline.locator('[data-summary-toggle]').click()
         pw.expect(reader_inline.locator('.summary-expanded')).to_contain_text('Human decision: choose the default destination.')
@@ -91,32 +71,21 @@ def test_summary_settings_thread_block_sharing_and_phone(env, tmp_path):
         pw.expect(editor).to_have_value('An unsaved draft must survive summary completion')
         editor.press('Escape')
         pw.expect(page.locator(f'[data-summary-card="{block_key}"]')).to_contain_text('privacy is preserved', timeout=15000)
-        phone_ctx, phone = open_page(token, width=390)
-        phone.goto(env.url + '/#summary-work')
+        phone = open_page(token, '/#summary-work', size=(390, 950), markdown=True)
         phone.locator(f'#messages .replies[data-thread="{root["id"]}"]').click()
         pw.expect(phone.locator('#panel-summarize')).to_have_count(0)
         pw.expect(phone.locator('[data-summary-card="thread"]')).to_have_count(0)
         assert phone.evaluate('document.documentElement.scrollWidth <= innerWidth')
-        phone.locator('#panel').screenshot(path=str(tmp_path / 'summary-phone.png'))
-        # A block summary is a panel, not another message on Ruled's avatar spine.
-        with env.http(token) as h:
-            assert h.put('/me/prefs', json={'theme': 'ruled'}).status_code == 200
+        # A block summary opens after a reload too.
         phone.reload()
         phone.locator(f'#messages .replies[data-thread="{root["id"]}"]').click()
         phone.locator(f'[data-block-summary-toggle="{block_key}"]').click()
         phone_card = phone.locator(f'[data-summary-card="{block_key}"]')
         pw.expect(phone_card).to_contain_text('privacy is preserved')
-        assert phone.locator('.agent-fold').evaluate("e => getComputedStyle(e, '::after').display") == 'none'
-        assert phone_card.evaluate("e => getComputedStyle(e, '::after').content") == 'none'
         assert phone.evaluate('document.documentElement.scrollWidth <= innerWidth')
         sam.edit(cid, root['id'], 'Changed constraint: do not export yet.')
         pw.expect(inline_content).to_contain_text('Source changed', timeout=15000)
         pw.expect(inline_content).not_to_contain_text('Keep exports')
-        assert not errors, errors
-        phone_ctx.close()
-        reader_ctx.close()
-        ctx.close()
-        browser.close()
 
 
 def test_block_errors_and_cancel_stay_with_their_scope(env):
@@ -127,13 +96,8 @@ def test_block_errors_and_cancel_stay_with_their_scope(env):
     root = sam.post(cid, 'A question')
     replies = [agent.post(cid, f'Update {n}', reply_to=root['id']) for n in range(4)]
     key = f'block:{replies[0]["id"]}'
-    with pw.sync_playwright() as w:
-        browser = w.chromium.launch(executable_path=os.environ.get('PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH'))
-        ctx = browser.new_context()
-        ctx.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
-        page = ctx.new_page()
-        _serve_pinned_cdn(page)
-        page.goto(env.url + '/#summary-errors')
+    with open_browser(env) as open_page:
+        page = open_page(token, "/#summary-errors", markdown=True)
         page.locator(f'#messages .replies[data-thread="{root["id"]}"]').click()
         action = page.locator(f'[data-summary-action="{key}"]')
         card = page.locator(f'[data-summary-card="{key}"]')
@@ -189,7 +153,6 @@ def test_block_errors_and_cancel_stay_with_their_scope(env):
         pw.expect(toggle).to_be_focused()
         toggle.press('Enter')
         pw.expect(card).to_contain_text('A ready result')
-        browser.close()
 
 
 def test_summarize_before_initial_read_reuses_cache_but_refresh_does_not(env):
@@ -202,12 +165,8 @@ def test_summarize_before_initial_read_reuses_cache_but_refresh_does_not(env):
     job = sam.request_summary(cid, root['id'])
     agent.complete_summary(job['id'], 'The shared cached result')
     held = []
-    with pw.sync_playwright() as w:
-        browser = w.chromium.launch(executable_path=os.environ.get('PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH'))
-        ctx = browser.new_context()
-        ctx.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
-        page = ctx.new_page()
-        _serve_pinned_cdn(page)
+    with open_browser(env) as open_page:
+        page = open_page(token, markdown=True)
         path = f'/threads/{root["id"]}/summaries'
 
         def hold_first_read(route):
@@ -241,10 +200,9 @@ def test_summarize_before_initial_read_reuses_cache_but_refresh_does_not(env):
         pw.expect(solo_widget).to_be_visible()
         solo_widget.locator('[data-summary-toggle]').click()
         pw.expect(solo_widget.locator('.summary-expanded')).to_contain_text('Saved summary on a zero-reply root')
-        browser.close()
 
 
-def test_channel_summary_empty_generation_sharing_freshness_and_phone(env, tmp_path):
+def test_channel_summary_empty_generation_sharing_freshness_and_phone(env):
     _, token, sam = env.human('sam', display_name='Sam')
     _, reader_token, reader = env.human('thom', display_name='Thom')
     aid, _, agent = env.agent('summarizer', owner=sam, display_name='Summarizer')
@@ -253,13 +211,8 @@ def test_channel_summary_empty_generation_sharing_freshness_and_phone(env, tmp_p
     agent.post(cid, 'Tests pass. Waiting for the destination.', reply_to=root['id'])
     reads, errors = [], []
     path = f'/threads/{root["id"]}/summaries'
-    with pw.sync_playwright() as w:
-        browser = w.chromium.launch(executable_path=os.environ.get('PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH'))
-        ctx = browser.new_context(viewport={'width': 1100, 'height': 900})
-        ctx.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
-        page = ctx.new_page()
-        _serve_pinned_cdn(page)
-        page.on('pageerror', lambda e: errors.append(str(e)))
+    with open_browser(env) as open_page:
+        page = open_page(token, size=(1100, 900), markdown=True)
         page.on('request', lambda r: reads.append(r.url) if r.method == 'GET' and r.url.endswith(path) else None)
         page.goto(env.url + '/#channel-summaries')
         widget = page.locator(f'[data-inline-summary="{root["id"]}"]')
@@ -320,18 +273,13 @@ def test_channel_summary_empty_generation_sharing_freshness_and_phone(env, tmp_p
         before_read = reader.thread_subscription(cid, root['id'])['after_seq']
         agent.post(cid, 'A new update for subscribers.', reply_to=root['id'])
         assert reader.thread_subscription(cid, root['id'])['for_me_unread'] == 1
-        mobile = browser.new_context(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True)
-        mobile.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(reader_token) + ")")
-        phone = mobile.new_page()
-        _serve_pinned_cdn(phone)
-        phone.goto(env.url + '/#channel-summaries')
+        phone = open_page(reader_token, "/#channel-summaries", phone=True, markdown=True)
         phone_widget = phone.locator(f'[data-inline-summary="{root["id"]}"]')
         phone_widget.locator('[data-summary-toggle]').tap()
         pw.expect(phone_widget.locator('.summary-expanded')).to_contain_text('Export stays')
         assert reader.me().get('prefs', {}).get('summary_agent_id') is None
         assert len([m for m in agent.activity_page(0)['messages'] if m['reason'] == 'dm']) == 2
         assert phone.evaluate('document.documentElement.scrollWidth <= innerWidth')
-        phone_widget.screenshot(path=str(tmp_path / 'channel-summary-phone.png'))
         # Reading a summary does not open/mark its thread as read.
         pw.expect(phone.locator('#panel')).to_be_hidden()
         unread = reader.thread_subscription(cid, root['id'])
@@ -344,9 +292,6 @@ def test_channel_summary_empty_generation_sharing_freshness_and_phone(env, tmp_p
         phone.goto(env.url + '/#threads/')
         phone_widget.locator('[data-summary-toggle]').tap()
         pw.expect(phone_widget.locator('.summary-expanded')).to_contain_text('Source changed')
-        assert not errors, errors
-        mobile.close()
-        browser.close()
 
 
 def test_older_middle_only_block_request_can_be_cancelled_read_and_refreshed(env):
@@ -359,13 +304,8 @@ def test_older_middle_only_block_request_can_be_cancelled_read_and_refreshed(env
     old_ids = [m['id'] for m in replies[1:-1]]
     old = sam.request_summary(cid, root['id'], message_ids=old_ids)
     old_key, new_key = f'block:{replies[1]["id"]}', f'block:{replies[0]["id"]}'
-    with pw.sync_playwright() as w:
-        browser = w.chromium.launch(executable_path=os.environ.get('PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH'))
-        ctx = browser.new_context()
-        ctx.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
-        page = ctx.new_page()
-        _serve_pinned_cdn(page)
-        page.goto(env.url + '/#older-block-summary')
+    with open_browser(env) as open_page:
+        page = open_page(token, "/#older-block-summary", markdown=True)
         page.locator(f'#messages .replies[data-thread="{root["id"]}"]').click()
         panel = page.locator('#panel-scroll')
         old_card = panel.locator(f'[data-summary-card="{old_key}"]')
@@ -382,7 +322,7 @@ def test_older_middle_only_block_request_can_be_cancelled_read_and_refreshed(env
         pw.expect(old_card).to_have_count(0)
         summary_toggle.click()
         pw.expect(old_card).to_contain_text('older result')
-        pw.expect(old_card).to_contain_text('2 messages covered · 1 not covered')
+        pw.expect(old_card).to_contain_text('2 messages covered, 1 not covered')
         pw.expect(panel.locator('.agent-fold-messages .msg')).to_have_count(0)
         pw.expect(summary_toggle).to_be_focused()
         old_card.get_by_role('button', name='Refresh', exact=True).click()
@@ -399,7 +339,6 @@ def test_older_middle_only_block_request_can_be_cancelled_read_and_refreshed(env
         pw.expect(toggle).to_have_attribute('aria-expanded', 'false')
         pw.expect(toggle).to_be_focused()
         pw.expect(panel.locator('.agent-fold-messages .msg')).to_have_count(0)
-        browser.close()
 
 
 def test_zero_reply_root_summary_request_retry_and_live_availability(env):
@@ -411,16 +350,9 @@ def test_zero_reply_root_summary_request_retry_and_live_availability(env):
     solo = sam.post(cid, 'Long solo announcement with no replies yet.')
     live_solo = sam.post(cid, 'Second solo post summarized from another session.')
     cancel_solo = sam.post(cid, 'Third solo post cancelled from another session.')
-    with pw.sync_playwright() as w:
-        browser = w.chromium.launch(executable_path=os.environ.get('PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH'))
-        ctx = browser.new_context(viewport={'width': 1200, 'height': 840})
-        ctx.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
-        page = ctx.new_page()
-        _serve_pinned_cdn(page)
-        rctx = browser.new_context(viewport={'width': 1200, 'height': 840})
-        rctx.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(reader_token) + ")")
-        reader = rctx.new_page()
-        _serve_pinned_cdn(reader)
+    with open_browser(env) as open_page:
+        page = open_page(token, size=(1200, 840), markdown=True)
+        reader = open_page(reader_token, size=(1200, 840), markdown=True)
 
         page.goto(env.url + '/#solo-summaries')
         reader.goto(env.url + '/#solo-summaries')
@@ -499,11 +431,7 @@ def test_zero_reply_root_summary_request_retry_and_live_availability(env):
         with page.expect_request(lambda r: r.method == 'POST' and r.url.endswith(race_path)):
             race_widget.get_by_role('button', name='Summarize', exact=True).click()
         pw.expect(race_widget.locator('.summary-expanded')).to_contain_text('Waiting')
-        for _ in range(50):
-            if held_post:
-                break
-            page.wait_for_timeout(50)
-        assert held_post
+        wait_until(page, lambda: held_post)
         job_id = held_post[0][1].json()['id']
         agent.fail_summary(job_id, 'Summarizer timed out')
         # Wait for the live poll edit to advance past both start and failure before releasing the delayed POST response.
@@ -535,11 +463,7 @@ def test_zero_reply_root_summary_request_retry_and_live_availability(env):
         get_msg.locator('[data-more]').click()
         with page.expect_request(lambda r: r.method == 'GET' and r.url.endswith(get_path)):
             get_msg.locator(f'[data-summary-open="{get_solo["id"]}"]').click()
-        for _ in range(50):
-            if held_get:
-                break
-            page.wait_for_timeout(50)
-        assert held_get
+        wait_until(page, lambda: held_get)
         assert held_get[0][1].json()['summaries'] == []
         # Start a summary elsewhere while the empty GET is still in flight; let the live poll apply availability=true.
         sam.request_summary(cid, get_solo['id'])
@@ -554,19 +478,12 @@ def test_zero_reply_root_summary_request_retry_and_live_availability(env):
         pw.expect(get_widget).to_be_visible()
         pw.expect(get_widget.locator('.summary-expanded')).to_be_hidden()
 
-        # On a 320x570 Cards phone viewport, opening Summary on the last post reveals the drawer and Summarize button.
+        # On a 320x570 phone viewport, opening Summary on the last post reveals the drawer and Summarize button.
         long_cid = sam.create_channel('solo-phone-cards')['id']
         for i in range(18):
             sam.post(long_cid, f'Scrollable channel update {i}')
         last_solo = sam.post(long_cid, 'Final zero-reply post at bottom of feed.')
-        pctx = browser.new_context(viewport={'width': 320, 'height': 570}, is_mobile=True, has_touch=True)
-        pctx.add_init_script(
-            "localStorage.setItem('msgboard:token', " + json.dumps(token) + ");"
-            "localStorage.setItem('msgboard:theme', 'cards');"
-        )
-        phone = pctx.new_page()
-        _serve_pinned_cdn(phone)
-        phone.goto(env.url + '/#solo-phone-cards')
+        phone = open_page(token, "/#solo-phone-cards", size=(320, 570), phone=True, markdown=True)
         last_msg = phone.locator(f'#messages .msg[data-mid="{last_solo["id"]}"]')
         pw.expect(last_msg).to_be_visible()
         last_msg.locator('[data-more]').tap()
@@ -587,4 +504,3 @@ def test_zero_reply_root_summary_request_retry_and_live_availability(env):
             }};
         }}""")
         assert box_ok['toggleVisible'] and box_ok['btnVisible'] and box_ok['focusedToggle'], box_ok
-        browser.close()

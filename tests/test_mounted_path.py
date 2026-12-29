@@ -1,8 +1,8 @@
-"""A board served under a path by a host app (Agent Manager's /board) hands out addresses that work."""
-
-import os
+"""A board served under a path by a launcher hands out addresses that work."""
 
 import pytest
+
+from .conftest import open_browser
 
 
 def test_guide_uses_forwarded_prefix_and_names_the_second_header(env):
@@ -25,10 +25,8 @@ def test_guide_uses_forwarded_prefix_and_names_the_second_header(env):
 
 def test_invite_text_follows_the_mounted_path(env):
     pw = pytest.importorskip("playwright.sync_api")
-    with pw.sync_playwright() as playwright:
-        browser = playwright.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
-        page = browser.new_page()
-        page.goto(env.url)
+    with open_browser(env) as open_page:
+        page = open_page(path="/")
         page.wait_for_function("typeof agentPrompt === 'function'")
         read = "() => ({ base: boardBase(), prompt: agentPrompt('c0de'), setup: agentSetupPrompt('self', { code: 'c0de' }), link: inviteLink('c0de') })"
         alone = page.evaluate(read)
@@ -42,4 +40,3 @@ def test_invite_text_follows_the_mounted_path(env):
             for text in (mounted["prompt"], mounted["setup"]):
                 assert f"{env.url}/board/v1/join" in text and f"GET {env.url}/board/v1/guide" in text
                 assert "X-Msgboard-Token: <token>" in text and f"{env.url}/v1/" not in text
-        browser.close()

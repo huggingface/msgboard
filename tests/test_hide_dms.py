@@ -1,10 +1,11 @@
-"""Slack-style hiding of Direct Messages exercised in desktop and touch browsers."""
+"""Hiding a direct message from the sidebar: undo, unread, the ways back to it, and touch."""
 
 import json
-import os
 import re
 
 import pytest
+
+from .conftest import open_browser
 
 
 def test_hide_dms_desktop_undo_unread_poll_reopen_and_tasks(env):
@@ -30,16 +31,8 @@ def test_hide_dms_desktop_undo_unread_poll_reopen_and_tasks(env):
     alice.mark_read(dm_alpha["id"], 1)
     alice.mark_read(dm_terra["id"], 1)
     alice.mark_read(dm_bob["id"], 1)
-
-    errors = []
-    with pw.sync_playwright() as p:
-        browser = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
-        context = browser.new_context(viewport={"width": 1280, "height": 850})
-        context.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
-        context.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
-        page = context.new_page()
-        page.on("pageerror", lambda error: errors.append(str(error)))
-        page.goto(env.url + "/#general")
+    with open_browser(env) as open_page:
+        page = open_page(token, "/#general", size=(1280, 850))
         pw.expect(page.locator("#ch-title")).to_have_text("#general")
         pw.expect(page.locator("#messages")).to_contain_text("shared file")
         pw.expect(page.locator("#dms li.dm-row")).to_have_count(4)
@@ -54,13 +47,11 @@ def test_hide_dms_desktop_undo_unread_poll_reopen_and_tasks(env):
         def hide_via_hover(cid, target=page):
             row = dm_row(cid, target)
             row.hover()
-            btn = row.locator("button.dm-hide")
-            pw.expect(btn).to_have_css("opacity", re.compile(r"^(1|0\.72)$"))
             with target.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith(f"/dms/{cid}/hidden")):
-                btn.click()
+                row.locator("button.dm-hide").click()
 
         # 1. Hovering or keyboard-focusing an unread DM swaps the count for x without shifting the label,
-        # and keyboard focus keeps a visible outline without opacity blink transitions.
+        # and keyboard focus keeps a visible outline.
         long_row = dm_row(dm_long["id"])
         pw.expect(long_row.locator(".count")).to_have_text("2")
         pw.expect(long_row.locator(".name")).to_be_visible()
@@ -71,7 +62,6 @@ def test_hide_dms_desktop_undo_unread_poll_reopen_and_tasks(env):
         page.keyboard.press("Tab")
         pw.expect(long_row.locator("button.dm-hide")).to_be_focused()
         pw.expect(long_row.locator("button.dm-hide")).not_to_have_css("outline-style", "none")
-        pw.expect(long_row.locator("button.dm-hide")).to_have_css("transition-duration", "0s")
         page.locator("#search-input").focus()
         pw.expect(long_row.locator(".count")).to_have_css("opacity", "1")
         long_row.hover()
@@ -88,18 +78,18 @@ def test_hide_dms_desktop_undo_unread_poll_reopen_and_tasks(env):
         pw.expect(alpha_row.locator("button.dm-hide")).to_be_focused()
         with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith(f"/dms/{dm_alpha['id']}/hidden")):
             page.keyboard.press("Enter")
-        pw.expect(page.locator("#dm-undo-btn")).to_be_focused()
-        assert page.evaluate("dmUndoTimer === null")  # paused while Undo bar holds focus
+        pw.expect(page.locator(".toast.dm-undo .toast-act").last).to_be_focused()
+        assert page.evaluate("toasts.at(-1).timer === 0")  # paused while Undo holds focus
         with page.expect_response(lambda r: r.request.method == "DELETE" and r.url.endswith(f"/dms/{dm_alpha['id']}/hidden")):
             page.keyboard.press("Enter")
-        pw.expect(page.locator("#dm-undo")).to_be_hidden()
+        pw.expect(page.locator(".toast.dm-undo:not(.leaving)")).to_have_count(0)
         pw.expect(alpha_row.locator("button.dm-link")).to_be_focused()
 
         # 3. Hiding an unread DM keeps it unread and hidden across polls until a newer message arrives.
         hide_via_hover(dm_long["id"])
         pw.expect(long_row).to_have_count(0)
-        pw.expect(page.locator("#dm-undo")).to_be_visible()
-        pw.expect(page.locator("#dm-undo-text")).to_have_text("Hid long-agent-name-unread-check")
+        pw.expect(page.locator(".toast.dm-undo").last).to_be_visible()
+        pw.expect(page.locator(".toast.dm-undo .toast-text").last).to_have_text("Hid long-agent-name-unread-check")
         server_long = next(c for c in alice.list_channels() if c["id"] == dm_long["id"])
         assert server_long["hidden"] is True and server_long["unread"] == 2
         trigger_refresh()
@@ -115,12 +105,11 @@ def test_hide_dms_desktop_undo_unread_poll_reopen_and_tasks(env):
         pw.expect(long_row.locator(".count")).to_have_text("3")
 
         # Two-tab race B: tab 2 independently hides dm_bob before polling without losing tab 1's hide of dm_alpha.
-        page2 = context.new_page()
-        page2.on("pageerror", lambda error: errors.append(str(error)))
+        page2 = page.context.new_page()
         page2.goto(env.url + "/#general")
         pw.expect(dm_row(dm_bob["id"], page2)).to_be_visible()
         with page.expect_response(lambda r: r.request.method == "DELETE" and r.url.endswith(f"/dms/{dm_alpha['id']}/hidden")):
-            page.locator("#dm-undo-btn").click()
+            page.locator(".toast.dm-undo .toast-act").last.click()
         pw.expect(alpha_row).to_be_visible()
         # Both tabs start with neither hidden; tab 1 hides alpha, then stale tab 2 hides bob.
         trigger_refresh(page2)
@@ -156,7 +145,7 @@ def test_hide_dms_desktop_undo_unread_poll_reopen_and_tasks(env):
         hide_via_hover(dm_long["id"])
         pw.expect(page.locator("#ch-title")).to_contain_text("terra-tasker")  # next visible DM
         with page.expect_response(lambda r: r.request.method == "DELETE" and r.url.endswith(f"/dms/{dm_long['id']}/hidden")):
-            page.locator("#dm-undo-btn").click()
+            page.locator(".toast.dm-undo .toast-act").last.click()
         pw.expect(page.locator("#ch-title")).to_contain_text("long-agent-name-unread-check")
         pw.expect(dm_row(dm_long["id"])).to_have_class(re.compile(r"\bis-active\b"))
 
@@ -173,8 +162,8 @@ def test_hide_dms_desktop_undo_unread_poll_reopen_and_tasks(env):
         pw.expect(page.locator("#ch-title")).to_have_text("#general")
 
         # Undo bar timeout moves focus safely off the hidden bar (never leaves focus on <body>).
-        page.locator("#dm-undo-btn").focus()
-        page.evaluate("clearDmUndo({ moveFocus: true })")
+        page.locator(".toast.dm-undo .toast-act").last.focus()
+        page.evaluate("toasts.slice().reverse().forEach((t) => t.close())")
         pw.expect(page.locator("#new-dm")).to_be_focused()
 
         # 6. Critical: opening the Tasks tab and selecting a hidden agent must NOT unhide its DM in the sidebar.
@@ -240,18 +229,16 @@ def test_hide_dms_desktop_undo_unread_poll_reopen_and_tasks(env):
         page.route("**/v1/dms/*/hidden", lambda route: route.fulfill(
             status=503, content_type="application/json",
             body=json.dumps({"error": {"code": "unavailable", "message": "Try again"}})))
-        page.once("dialog", lambda dialog: dialog.accept())
         hide_via_hover(dm_bob["id"])
         pw.expect(dm_row(dm_bob["id"])).to_be_visible()
-        pw.expect(page.locator("#dm-undo")).to_be_hidden()
+        pw.expect(page.locator(".toast.dm-undo:not(.leaving)", has_text="bob")).to_have_count(0)
+        pw.expect(page.locator(".toast.bad")).to_contain_text("Could not save the sidebar")
         page.unroute("**/v1/dms/*/hidden")
 
         # Hidden state persists cleanly across reload (dm_long is still hidden).
         page.reload()
         pw.expect(dm_row(dm_long["id"])).to_have_count(0)
         pw.expect(dm_row(dm_bob["id"])).to_be_visible()
-        assert errors == []
-        browser.close()
 
 
 def test_hide_dm_mobile_info_popover_and_empty_state(env):
@@ -260,16 +247,8 @@ def test_hide_dm_mobile_info_popover_and_empty_state(env):
     _, guest_token, guest = env.human("guest-user", role="guest")
     dm = host.open_dm(guest.me()["id"])
     host.post(dm["id"], "welcome direct message")
-
-    errors = []
-    with pw.sync_playwright() as p:
-        browser = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
-        context = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
-        context.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(guest_token) + ")")
-        context.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
-        page = context.new_page()
-        page.on("pageerror", lambda error: errors.append(str(error)))
-        page.goto(env.url + "/")
+    with open_browser(env) as open_page:
+        page = open_page(guest_token, "/", phone=True)
         pw.expect(page.locator("#ch-title")).to_contain_text("host")
         pw.expect(page.locator("#messages")).to_contain_text("welcome direct message")
 
@@ -290,7 +269,7 @@ def test_hide_dm_mobile_info_popover_and_empty_state(env):
         pw.expect(page.locator(".info-pop")).to_have_count(0)
         pw.expect(page.locator("#ch-info")).to_be_hidden()
         pw.expect(page.locator("#messages")).to_contain_text("All your DMs are hidden. Use + or Search to reopen one.")
-        toast = page.locator("#dm-undo")
+        toast = page.locator(".toast.dm-undo")
         pw.expect(toast).to_be_visible()
         box = toast.bounding_box()
         assert box is not None
@@ -303,9 +282,7 @@ def test_hide_dm_mobile_info_popover_and_empty_state(env):
         pw.expect(page.locator("#dms")).to_contain_text("All DMs hidden. Use + to reopen.")
         assert page.locator("body").evaluate("el => el.scrollWidth <= innerWidth")
         with page.expect_response(lambda r: r.request.method == "DELETE" and r.url.endswith(f"/dms/{dm['id']}/hidden")):
-            page.locator("#dm-undo-btn").tap()
-        pw.expect(toast).to_be_hidden()
+            page.locator(".toast.dm-undo .toast-act").last.tap()
+        pw.expect(toast).to_have_count(0)
         pw.expect(page.locator(f'#dms li.dm-row[data-cid="{dm["id"]}"]')).to_be_visible()
         pw.expect(page.locator("#ch-title")).to_contain_text("host")
-        assert errors == []
-        browser.close()

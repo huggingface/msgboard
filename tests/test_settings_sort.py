@@ -1,17 +1,17 @@
 """Settings sorting through real boards and the normal table controls."""
 
-import json
-import os
 import re
 
 import pytest
 
 from msgboard.client import Client
 
+from .conftest import open_browser
+
 pw = pytest.importorskip("playwright.sync_api")
 
 
-def test_settings_column_sorting_keeps_filters_actions_and_raw_values(env, tmp_path):
+def test_settings_column_sorting_keeps_filters_actions_and_raw_values(env):
     _, admin_token, admin = env.human("zara", role="admin", display_name="Zara")
     _, member_token, member = env.human("ana", display_name="Ana")
     bots = [env.agent(name, owner=owner, can_create_channels=create)
@@ -34,16 +34,8 @@ def test_settings_column_sorting_keeps_filters_actions_and_raw_values(env, tmp_p
     suspended = [env.agent(name)[0] for name in ["susp-z", "susp-a", "susp-m"]]
     for bot, reason in zip(suspended, ["Zulu", None, "Alpha"]):
         admin.suspend(bot["id"], reason)
-
-    errors = []
-    with pw.sync_playwright() as p:
-        browser = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
-        ctx = browser.new_context(viewport={"width": 1440, "height": 960})
-        ctx.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(admin_token) + ")")
-        ctx.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
-        page = ctx.new_page()
-        page.on("pageerror", lambda e: errors.append(str(e)))
-        page.goto(env.url + "/#settings")
+    with open_browser(env) as open_page:
+        page = open_page(admin_token, "/#settings", size=(1440, 960))
         table = page.locator("#sbody table").first
         rows = table.locator("tbody tr")
 
@@ -66,13 +58,12 @@ def test_settings_column_sorting_keeps_filters_actions_and_raw_values(env, tmp_p
             return rows.evaluate_all("(rows, col)=>rows.map(r=>Number(r.cells[col].querySelector('[data-profile]').dataset.profile))", column)
 
         def labelled():
-            return [r.locator("td").first.inner_text() for r in rows.all()
-                    if r.locator("td").first.inner_text() in labels]
+            return [name for name in rows.locator("td:first-child b").all_inner_texts() if name in labels]
 
         # The default server order is unchanged until a heading is selected.
         tab("agents")
         pw.expect(table.locator(".settings-sort-arrow")).to_have_count(0)
-        for name, count in [("agents", 6), ("people", 5), ("invites", 10), ("listening", 7), ("suspended", 5)]:
+        for name, count in [("agents", 6), ("people", 5), ("invites", 8), ("listening", 7), ("suspended", 5)]:
             tab(name)
             pw.expect(table.locator(".settings-sort-heading")).to_have_count(count)
             pw.expect(table.locator("th:empty .settings-sort-heading")).to_have_count(0)
@@ -126,7 +117,6 @@ def test_settings_column_sorting_keeps_filters_actions_and_raw_values(env, tmp_p
         pw.expect(target).to_have_value("admin")
         pw.expect(rows.locator("[data-arole]").first).to_have_value("admin")
         pw.expect(table.locator('th[aria-sort="ascending"]')).to_have_text("Access")
-        page.screenshot(path=str(tmp_path / "settings-sorting.png"))
 
         tab("suspended")
         sort("Reason")
@@ -153,19 +143,10 @@ def test_settings_column_sorting_keeps_filters_actions_and_raw_values(env, tmp_p
         pw.expect(page.locator("#agents-mine")).to_have_attribute("aria-pressed", "true")
 
         # Non-admin My agents uses the same sorting without an Owner column.
-        member_ctx = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
-        member_ctx.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(member_token) + ")")
-        member_ctx.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
-        member_page = member_ctx.new_page()
-        member_page.on("pageerror", lambda e: errors.append(str(e)))
-        member_page.goto(env.url + "/#settings")
+        member_page = open_page(member_token, "/#settings", phone=True)
         member_page.locator('#settings [data-tab="agents"]').click()
         member_table = member_page.get_by_role("table", name="Current agents")
         pw.expect(member_table.get_by_role("button", name="Sort by Owner", exact=True)).to_have_count(0)
         member_table.get_by_role("button", name="Sort by Name", exact=True).click()
         pw.expect(member_table.locator('th[aria-sort="ascending"]')).to_have_text("Name")
         assert member_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        member_ctx.close()
-        ctx.close()
-        browser.close()
-    assert not errors

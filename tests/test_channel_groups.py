@@ -1,13 +1,13 @@
 """Personal sidebar groups exercised in the real desktop and touch UI."""
 
-import json
-import os
 import re
 
 import pytest
 
+from .conftest import open_browser
 
-def test_channel_groups_desktop_touch_order_and_save_failures(env, tmp_path):
+
+def test_channel_groups_desktop_touch_order_and_save_failures(env):
     pw = pytest.importorskip("playwright.sync_api")
     _, token, reader = env.human("person-a")
     _, _, writer = env.human("person-b")
@@ -21,15 +21,8 @@ def test_channel_groups_desktop_touch_order_and_save_failures(env, tmp_path):
     # This layout test deliberately includes channels the reader has not joined.
     with env.http(token) as h:
         assert h.put("/me/prefs", json={"hide_unjoined": False}).status_code == 200
-    errors = []
-    with pw.sync_playwright() as p:
-        browser = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"),
-                                    args=["--host-resolver-rules=MAP msgboard.test 127.0.0.1", "--no-proxy-server"])
-        context = browser.new_context(viewport={"width": 1160, "height": 850})
-        context.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
-        context.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
-        page = context.new_page()
-        page.on("pageerror", lambda error: errors.append(str(error)))
+    with open_browser(env, args=["--host-resolver-rules=MAP msgboard.test 127.0.0.1", "--no-proxy-server"]) as open_page:
+        page = open_page(token, size=(1160, 850))
         # A real LAN-style HTTP origin has no secure-context randomUUID API.
         browser_url = env.url.replace("127.0.0.1", "msgboard.test")
         page.goto(browser_url + "/#general")
@@ -49,6 +42,7 @@ def test_channel_groups_desktop_touch_order_and_save_failures(env, tmp_path):
 
         def move(name, group):
             menu("Move " + name + " to group")
+            page.get_by_role("menuitem", name="Move to group", exact=True).click()
             with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/me/prefs")):
                 page.get_by_role("menuitem", name=group, exact=True).click()
 
@@ -66,6 +60,7 @@ def test_channel_groups_desktop_touch_order_and_save_failures(env, tmp_path):
         # Moving with the keyboard must leave focus at the visible destination.
         options = page.get_by_role("button", name="Move dev-runtime to group", exact=True)
         options.focus(); options.press("Enter")
+        page.keyboard.press("ArrowRight")
         page.get_by_role("menuitem", name="Engineering", exact=True).press("Enter")
         pw.expect(group.locator(".group-toggle")).to_be_focused()
         page.keyboard.press("Tab")
@@ -76,12 +71,10 @@ def test_channel_groups_desktop_touch_order_and_save_failures(env, tmp_path):
         page.locator(f'li[data-cid="{runtime}"]').drag_to(group.locator(".group-toggle"))
         pw.expect(group.locator(".group-toggle")).to_have_attribute("aria-expanded", "false")
         pw.expect(group.locator(".group-toggle .count")).to_have_text("2")
-        page.screenshot(path=str(tmp_path / "groups-collapsed.png"))
         group.locator(".group-toggle").click()
         source, target = page.locator(f'li[data-cid="{runtime}"]'), page.locator(f'li[data-cid="{cid}"]')
         source.drag_to(target, target_position={"x": 50, "y": 2})
         pw.expect(group.locator("li[data-cid]").first).to_have_attribute("data-cid", str(runtime))
-        page.screenshot(path=str(tmp_path / "groups-desktop.png"))
         # Native dragging also reorders entire groups.
         page.get_by_role("button", name="Research", exact=True).drag_to(group.locator(".group-head"), target_position={"x": 40, "y": 2})
         pw.expect(page.locator(".group-name").first).to_have_text("Research")
@@ -139,18 +132,14 @@ def test_channel_groups_desktop_touch_order_and_save_failures(env, tmp_path):
         page.reload()
         pw.expect(group.locator(".group-toggle")).to_have_attribute("aria-expanded", "true")
         # Touch menu is visible and lets another browser move channels without dragging.
-        touch = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
-        touch.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
-        touch.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
-        mobile = touch.new_page()
-        mobile.on("pageerror", lambda error: errors.append(str(error)))
+        mobile = open_page(token, phone=True)
         mobile.goto(browser_url + "/#general")
         mobile.locator("#menu").tap()
         options = mobile.get_by_role("button", name="Move papers to group", exact=True)
         pw.expect(options).to_have_css("opacity", "1")
         options.tap()
+        mobile.get_by_role("menuitem", name="Move to group", exact=True).tap()
         mobile.get_by_role("menuitem", name="Engineering", exact=True).tap()
-        mobile.screenshot(path=str(tmp_path / "groups-phone.png"))
         engineering = mobile.locator(".channel-group").filter(has=mobile.locator(".group-name", has_text="Engineering"))
         pw.expect(engineering.locator(f'li[data-cid="{papers}"]')).to_be_visible()
         mobile.get_by_role("button", name="Engineering group options", exact=True).tap()
@@ -168,29 +157,21 @@ def test_channel_groups_desktop_touch_order_and_save_failures(env, tmp_path):
         pw.expect(mobile.locator(f'#channels li[data-cid="{secret["id"]}"]')).to_have_count(0)
         pw.expect(mobile.locator("#dms li")).to_have_count(1)
         assert secret["id"] not in [c["id"] for c in reader.list_channels()]
-        assert not errors
-        browser.close()
 
 
-def test_swipe_opens_and_closes_the_channel_list_on_phones(env, tmp_path):
-    """Phones, like Slack: swipe right pulls the channel list in, swipe left puts it away. Short, vertical,
+def test_swipe_opens_and_closes_the_channel_list_on_phones(env):
+    """On phones a swipe right pulls the channel list in, swipe left puts it away. Short, vertical,
     cancelled swipes, swipes in places that already scroll sideways or edit text, and wide screens change nothing."""
     pw = pytest.importorskip("playwright.sync_api")
     _, token, owner = env.human("person-a")
     chan = owner.create_channel("swipes")
     msg = owner.post(chan["id"], "a message")
     code = owner.post(chan["id"], "```\n" + "wide " * 120 + "\n```")
-    with pw.sync_playwright() as p:
-        browser = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
-
-        def open_page(**kwargs):
-            ctx = browser.new_context(**kwargs)
-            ctx.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
-            ctx.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
-            page = ctx.new_page()
-            page.goto(env.url + "/#swipes")
+    with open_browser(env) as open_page:
+        def open_swipes(**options):
+            page = open_page(token, "/#swipes", **options)
             pw.expect(page.locator(f'#messages [data-mid="{code["id"]}"]')).to_be_visible()
-            cdp = ctx.new_cdp_session(page)
+            cdp = page.context.new_cdp_session(page)
             # Chromium can treat an unhandled swipe as Back to Playwright's initial about:blank.
             # Start with the board as the first history entry so this test isolates the drawer gesture.
             cdp.send("Page.resetNavigationHistory")
@@ -203,7 +184,7 @@ def test_swipe_opens_and_closes_the_channel_list_on_phones(env, tmp_path):
                     {"x": x0 + (x1 - x0) * i / 8, "y": y0 + (y1 - y0) * i / 8}]})
             cdp.send("Input.dispatchTouchEvent", {"type": end, "touchPoints": []})
 
-        page, cdp = open_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+        page, cdp = open_swipes(phone=True)
         app, aside = page.locator("#app"), page.locator("aside")
 
         def closed():   # not open, and done sliding away (it animates back for .15 s)
@@ -214,7 +195,6 @@ def test_swipe_opens_and_closes_the_channel_list_on_phones(env, tmp_path):
         y = text.bounding_box()["y"] + 5
         swipe(cdp, 40, y, 330, y)
         pw.expect(app).to_have_class(re.compile(r"\bnav\b"))
-        page.screenshot(path=str(tmp_path / "swipe-open.png"))
         swipe(cdp, 330, 400, 20, 400)
         closed()
         # nothing happens for: a short move, a mostly vertical one, a cancelled one (on empty space below the
@@ -245,15 +225,14 @@ def test_swipe_opens_and_closes_the_channel_list_on_phones(env, tmp_path):
         pw.expect(app).not_to_have_class(re.compile(r"\bnav\b"))
         pw.expect(page.locator("#panel")).to_have_class(re.compile(r"\bhidden\b"))   # no stray taps either
         # a wide screen keeps its sidebar: swipes do nothing there
-        wide, wide_cdp = open_page(viewport={"width": 1160, "height": 820}, has_touch=True)
+        wide, wide_cdp = open_swipes(size=(1160, 820), has_touch=True)
         swipe(wide_cdp, 400, 300, 900, 300)
         pw.expect(wide).to_have_url(env.url + "/#swipes")
         pw.expect(wide.locator("#app")).not_to_have_class(re.compile(r"\bnav\b"))
         assert wide.locator("aside").evaluate("a => a.style.transform === ''")
-        browser.close()
 
 
-def test_joined_only_sidebar_and_public_channel_browser(env, tmp_path):
+def test_joined_only_sidebar_and_public_channel_browser(env):
     pw = pytest.importorskip("playwright.sync_api")
     _, token, sam = env.human("sam")
     _, _, ana = env.human("ana")
@@ -271,20 +250,8 @@ def test_joined_only_sidebar_and_public_channel_browser(env, tmp_path):
               {"id": "later", "name": "Later", "channels": [named_browse["id"]]}]
     with env.http(token) as h:
         assert h.put("/me/prefs", json={"channel_groups": groups}).status_code == 200
-    errors = []
-    with pw.sync_playwright() as p:
-        browser = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
-
-        def new_page(credential, hash="browse/", **options):
-            ctx = browser.new_context(**options)
-            ctx.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(credential) + ")")
-            ctx.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
-            tab = ctx.new_page()
-            tab.on("pageerror", lambda err: errors.append(str(err)))
-            tab.goto(env.url + "/#" + hash)
-            return ctx, tab
-
-        ctx, page = new_page(token, "design", viewport={"width": 1100, "height": 800})
+    with open_browser(env) as open_page:
+        page = open_page(token, "/#design", size=(1100, 800))
         sidebar = page.locator("#channels")
         pw.expect(sidebar.locator(f'li[data-cid="{outside["id"]}"]')).to_have_count(0)
         page.locator("#settings-open").click()
@@ -312,7 +279,6 @@ def test_joined_only_sidebar_and_public_channel_browser(env, tmp_path):
         page.unroute("**/v1/me/prefs")
         page.reload()
         pw.expect(page.locator("#hide-unjoined")).to_be_checked()
-        page.screenshot(path=str(tmp_path / "joined-setting.png"))
         page.locator(f'[data-side-key="channel-{joined["id"]}"]').click()
         page.locator("#composer textarea").fill("Unsent design draft")
         page.locator("#browse-open").click()
@@ -347,13 +313,13 @@ def test_joined_only_sidebar_and_public_channel_browser(env, tmp_path):
         row.get_by_role("button", name="Join #browse", exact=True).focus()
         with page.expect_response(lambda r: r.request.method == "GET" and r.url.endswith("/v1/channels")):
             row.get_by_role("button", name="Join #browse", exact=True).press("Enter")
-        pw.expect(row.locator(".browse-status")).to_have_text("✓ Joined")
+        pw.expect(row.locator(".browse-status")).to_have_text("Joined")
         pw.expect(row.get_by_role("button", name="Preview #browse", exact=True)).to_be_focused()
         for route, response in held:
             route.fulfill(response=response)
         page.unroute("**/v1/channels")
         page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
-        pw.expect(row.locator(".browse-status")).to_have_text("✓ Joined")
+        pw.expect(row.locator(".browse-status")).to_have_text("Joined")
         pw.expect(sidebar.locator(f'li[data-cid="{named_browse["id"]}"]')).to_be_visible()
         # The reserved #browse/ route does not steal a real channel named browse.
         row.get_by_role("button", name="Preview #browse", exact=True).click()
@@ -370,19 +336,18 @@ def test_joined_only_sidebar_and_public_channel_browser(env, tmp_path):
         assert sam.me()["prefs"]["channel_groups"][0]["channels"] == groups[0]["channels"]
         # Another device gets the preference; phone browsing and joining use the same controls.
         ana.create_channel("support")
-        touch, mobile = new_page(token, viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+        mobile = open_page(token, "/#browse/", phone=True)
         pw.expect(mobile.locator("#ch-title")).to_have_text("Browse channels")
         mobile.get_by_role("button", name="Join #support", exact=True).tap()
-        pw.expect(mobile.locator('.browse-row').filter(has=mobile.get_by_role("button", name="Preview #support", exact=True)).locator(".browse-status")).to_have_text("✓ Joined")
+        pw.expect(mobile.locator('.browse-row').filter(has=mobile.get_by_role("button", name="Preview #support", exact=True)).locator(".browse-status")).to_have_text("Joined")
         mobile.locator("#browse-filter").fill("research")
         pw.expect(mobile.locator(".browse-row")).to_have_count(1)
-        mobile.screenshot(path=str(tmp_path / "browse-phone.png"))
         assert mobile.evaluate("document.documentElement.scrollWidth <= innerWidth")
         mobile.locator("#menu").tap()
         mobile.locator("#settings-open").tap()
         pw.expect(mobile.locator("#hide-unjoined")).to_be_checked()
         # Even an admin's directory contains public channels only; read-only users get no Join.
-        admin, admin_page = new_page(env.op.token)
+        admin_page = open_page(env.op.token, "/#browse/")
         pw.expect(admin_page.locator(".browse-row")).to_have_count(5)
         pw.expect(admin_page.get_by_role("button", name="Preview #secret", exact=True)).to_have_count(0)
         # An explicit admin opt-in still reveals observed private channels under the default.
@@ -400,13 +365,9 @@ def test_joined_only_sidebar_and_public_channel_browser(env, tmp_path):
         admin_page.locator("#show-private").uncheck()
         pw.expect(admin_sidebar.locator(f'li[data-cid="{secret["id"]}"]')).to_have_count(0)
         _, viewer_token, _ = env.human("viewer", role="viewer")
-        readonly, viewer_page = new_page(viewer_token)
+        viewer_page = open_page(viewer_token, "/#browse/")
         pw.expect(viewer_page.locator(".browse-row")).to_have_count(5)
         pw.expect(viewer_page.locator("[data-browse-join]")).to_have_count(0)
-        assert not errors
-        for context in [ctx, touch, admin, readonly]:
-            context.close()
-        browser.close()
 
 
 def test_stale_page_keeps_an_agents_move_and_picks_it_up(env):
@@ -419,15 +380,8 @@ def test_stale_page_keeps_an_agents_move_and_picks_it_up(env):
         assert h.put("/me/prefs", json={"channel_groups": [{"id": "eng", "name": "Engineering", "channels": []},
                                                            {"id": "res", "name": "Research", "channels": []}],
                                         "channel_order": [first, second, third, fourth]}).status_code == 200
-    errors = []
-    with pw.sync_playwright() as p:
-        browser = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
-        ctx = browser.new_context(viewport={"width": 1160, "height": 850})
-        ctx.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
-        ctx.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
-        page = ctx.new_page()
-        page.on("pageerror", lambda error: errors.append(str(error)))
-        page.goto(env.url + "/#first")
+    with open_browser(env) as open_page:
+        page = open_page(token, "/#first", size=(1160, 850))
         pw.expect(page.locator("#ch-title")).to_have_text("#first")
         research = page.locator('.channel-group[data-group-id="res"]')
         engineering = page.locator('.channel-group[data-group-id="eng"]')
@@ -438,6 +392,7 @@ def test_stale_page_keeps_an_agents_move_and_picks_it_up(env):
                                             "channel_groups_rev": prefs["channel_groups_rev"]}).status_code == 200
         # The page's save is refused as stale (409), then re-applied on top of both newer saves.
         page.get_by_role("button", name="Move second to group", exact=True).click()
+        page.get_by_role("menuitem", name="Move to group", exact=True).click()
         with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/me/prefs") and r.ok):
             page.get_by_role("menuitem", name="Engineering", exact=True).click()
         prefs = owner.me()["prefs"]
@@ -449,5 +404,3 @@ def test_stale_page_keeps_an_agents_move_and_picks_it_up(env):
         bot.move_channel_to_group(second, "res")
         page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
         pw.expect(research.locator(f'li[data-cid="{second}"]')).to_be_visible()
-        assert not errors
-        browser.close()

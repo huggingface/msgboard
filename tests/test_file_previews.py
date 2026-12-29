@@ -1,61 +1,26 @@
 """File previews use real storage, the shipped Markdown renderer, and native media."""
 
-import gzip
 import io
 import json
 import math
-import os
 import struct
 import wave
-from pathlib import Path
 
 import pytest
+
+from .conftest import wait_until
 
 pw = pytest.importorskip("playwright.sync_api")
 
 
-def _serve_pinned_cdn(page):
-    def serve(route):
-        path = Path(__file__).parent / "fixtures" / "cdn" / (route.request.url.rsplit("/", 1)[-1] + ".gz")
-        if path.exists():
-            route.fulfill(status=200, content_type="text/css" if path.name.endswith(".css.gz") else "application/javascript", body=gzip.decompress(path.read_bytes()))
-        else:
-            route.abort()
-    page.route("https://cdnjs.cloudflare.com/**", serve)
-
-
-@pytest.fixture(scope="module")
-def browser():
-    with pw.sync_playwright() as p:
-        b = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
-        yield b
-        b.close()
-
-
-def open_page(browser, env, token, *, markdown=True, phone=False):
-    ctx = browser.new_context(viewport={"width": 390 if phone else 1280, "height": 844},
-                              is_mobile=phone, has_touch=phone)
-    ctx.add_init_script("if (window === window.top) localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
-    page = ctx.new_page()
-    if markdown:
-        _serve_pinned_cdn(page)
-    else:
-        page.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
-    page.goto(env.url + "/#previews")
-    pw.expect(page.locator("#messages")).to_be_visible()
-    return ctx, page
-
-
-def test_markdown_preview_source_fallback_and_stale_opening(env, browser, tmp_path):
+def test_markdown_preview_source_fallback_and_stale_opening(env, open_page):
     _, token, person = env.human("reader")
     channel = person.create_channel("previews")
     source = '# Notes\n\n## Details\n\n**Ready** and `code`.\n\n| File | State |\n| --- | --- |\n| notes.md | ready |\n\n```python\nprint("hello")\n```\n\n<b>Literal HTML</b>\n'
     person.storage_put("notes.md", source.encode(), content_type="text/markdown")
     person.storage_put("delayed.markdown", b"# Second opening", content_type="text/plain")
     person.post(channel["id"], "[Notes](/v1/storage/reader/notes.md) · [Delayed](/v1/storage/reader/delayed.markdown)")
-    ctx, page = open_page(browser, env, token)
-    errors = []
-    page.on("pageerror", lambda e: errors.append(str(e)))
+    page = open_page(token, "/#previews", markdown=True)
     notes = page.locator('#messages [data-board-file="storage:reader/notes.md"]')
     notes.click()
     pw.expect(page.locator("#v-body article h2")).to_have_text("Notes")
@@ -63,7 +28,6 @@ def test_markdown_preview_source_fallback_and_stale_opening(env, browser, tmp_pa
     pw.expect(page.locator("#v-body article table td")).to_have_count(2)
     pw.expect(page.locator("#v-body article b")).to_have_count(0)
     pw.expect(page.locator("#v-body article")).to_contain_text("<b>Literal HTML</b>")
-    page.screenshot(path=str(tmp_path / "markdown-preview.png"))
     page.locator('#v-tabs [data-view="source"]').click()
     pw.expect(page.locator("#v-body .v-code")).to_contain_text("# Notes")
     pw.expect(page.locator("#v-body article")).to_have_count(0)
@@ -80,19 +44,14 @@ def test_markdown_preview_source_fallback_and_stale_opening(env, browser, tmp_pa
     page.route("**/v1/storage/reader/delayed.markdown?info=true", hold_first)
     page.locator('#messages [data-board-file="storage:reader/delayed.markdown"]').click()
     page.wait_for_function("document.querySelector('#v-name').textContent === 'Loading…'")
-    # Wait for the real request callback, rather than sleeping for its arrival.
-    with page.expect_response(lambda r: r.url.endswith("/v1/me")):
-        page.evaluate("fetch('v1/me', {headers:{Authorization:'Bearer '+localStorage.getItem('msgboard:token')}})")
-    assert held
+    wait_until(page, lambda: held)
     page.locator("#v-close").click()
     page.locator('#messages [data-board-file="storage:reader/delayed.markdown"]').click()
     pw.expect(page.locator("#v-body article h2")).to_have_text("Second opening")
     held[0].fulfill(status=503, content_type="application/json", body='{"error":{"message":"unavailable"}}')
     pw.expect(page.locator("#v-body article h2")).to_have_text("Second opening")
-    assert not errors
-    ctx.close()
     # A missing CDN leaves readable source, and mobile keeps the tabs within the viewer.
-    ctx, page = open_page(browser, env, token, markdown=False, phone=True)
+    page = open_page(token, "/#previews", phone=True)
     page.locator('#messages [data-board-file="storage:reader/notes.md"]').click()
     pw.expect(page.locator("#v-body")).to_contain_text("Markdown preview is unavailable. Showing source.")
     pw.expect(page.locator("#v-body .v-code")).to_contain_text("# Notes")
@@ -101,10 +60,9 @@ def test_markdown_preview_source_fallback_and_stale_opening(env, browser, tmp_pa
     notice = page.locator("#v-body > .v-empty").bounding_box()
     assert notice["y"] + notice["height"] <= page.locator("#v-body .v-code").bounding_box()["y"] + 1
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    ctx.close()
 
 
-def test_audio_native_play_seek_cleanup_and_late_links(env, browser, tmp_path):
+def test_audio_native_play_seek_cleanup_and_late_links(env, open_page):
     _, token, person = env.human("listener")
     channel = person.create_channel("previews")
     data = io.BytesIO()
@@ -117,10 +75,8 @@ def test_audio_native_play_seek_cleanup_and_late_links(env, browser, tmp_path):
     att = person.upload(channel["id"], data.getvalue(), filename="tone.wav", content_type="audio/wav")
     person.storage_put("recording", data.getvalue(), content_type="audio/wav")
     person.post(channel["id"], "[Audio](/v1/storage/listener/recording)", attachments=[att["id"]])
-    ctx, page = open_page(browser, env, token)
-    errors = []
-    page.on("pageerror", lambda e: errors.append(str(e)))
-    cdp = ctx.new_cdp_session(page)
+    page = open_page(token, "/#previews", markdown=True)
+    cdp = page.context.new_cdp_session(page)
     cdp.send("Network.enable")
     cdp.send("Network.emulateNetworkConditions", {"offline": False, "latency": 10,
                                                "downloadThroughput": 64000, "uploadThroughput": 1000000})
@@ -136,7 +92,6 @@ def test_audio_native_play_seek_cleanup_and_late_links(env, browser, tmp_path):
     page.wait_for_function("document.querySelector('audio').currentTime > 0.05")
     audio.evaluate("a => {a.currentTime=6;}")
     page.wait_for_function("document.querySelector('audio').currentTime >= 6")
-    page.screenshot(path=str(tmp_path / "audio-preview.png"))
     # A native control pause followed by a seek on an expired link must stay paused.
     audio.click(position={"x": 25, "y": 27})
     page.wait_for_function("document.querySelector('audio').paused")
@@ -161,25 +116,20 @@ def test_audio_native_play_seek_cleanup_and_late_links(env, browser, tmp_path):
     link = page.locator('#messages [data-board-file="storage:listener/recording"]')
     link.click()
     pw.expect(page.locator("#v-name")).to_have_text("recording")
-    with page.expect_response(lambda r: r.url.endswith("/v1/me")):
-        page.evaluate("fetch('v1/me', {headers:{Authorization:'Bearer '+localStorage.getItem('msgboard:token')}})")
-    assert held
+    wait_until(page, lambda: held)
     page.locator("#v-close").click()
     link.click()
     pw.expect(page.locator("#v-body audio")).to_be_visible()
     page.wait_for_function("document.querySelector('audio').duration === 120")
     held[0].fulfill(status=503, content_type="application/json", body='{"error":{"message":"unavailable"}}')
     pw.expect(page.locator("#v-body audio")).to_be_visible()
-    assert not errors
-    ctx.close()
-    ctx, page = open_page(browser, env, token, phone=True)
+    page = open_page(token, "/#previews", phone=True, markdown=True)
     page.locator('#messages [data-board-file="storage:listener/recording"]').click()
     pw.expect(page.locator("#v-body audio")).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    ctx.close()
 
 
-def test_media_gallery_spans_one_thread_in_display_order(env, browser):
+def test_media_gallery_spans_one_thread_in_display_order(env, open_page):
     _, token, person = env.human("reader")
     channel = person.create_channel("previews")
     image = b'<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="600"><rect width="1000" height="600" fill="#468"/></svg>'
@@ -205,7 +155,7 @@ def test_media_gallery_spans_one_thread_in_display_order(env, browser):
     reply = person.post(channel["id"], "[Recording](/v1/storage/reader/voice)", reply_to=message["id"])
     person.post(channel["id"], "![Later](/v1/storage/reader/follow-up.svg)", reply_to=reply["id"])
 
-    ctx, page = open_page(browser, env, token)
+    page = open_page(token, "/#previews", markdown=True)
     gallery = page.locator("#messages .msg", has_text="Gallery")
     preview = page.get_by_role("dialog", name="Attachment preview")
     prev = preview.get_by_role("button", name="Previous media item")
@@ -300,9 +250,8 @@ def test_media_gallery_spans_one_thread_in_display_order(env, browser):
     field.press("Escape")
     pw.expect(preview).to_be_hidden()
     pw.expect(thread).to_be_visible()
-    ctx.close()
 
-    ctx, phone = open_page(browser, env, token, phone=True)
+    phone = open_page(token, "/#previews", phone=True, markdown=True)
     phone.get_by_role("img", name="Overview", exact=True).tap()
     preview = phone.get_by_role("dialog", name="Attachment preview")
     next_image = preview.get_by_role("button", name="Next media item")
@@ -317,10 +266,9 @@ def test_media_gallery_spans_one_thread_in_display_order(env, browser):
     pw.expect(preview).to_contain_text("This file is not available.")
     next_image.tap()
     expect_image("detail.svg")
-    ctx.close()
 
 
-def test_html_preview_50mb_limit_source_cap_and_sandbox(env, browser):
+def test_html_preview_50mb_limit_source_cap_and_sandbox(env, open_page):
     _, token, person = env.human("html-reader")
     channel = person.create_channel("previews")
     small_html = (
@@ -353,9 +301,7 @@ def test_html_preview_50mb_limit_source_cap_and_sandbox(env, browser):
         "[Text](/v1/storage/html-reader/large.txt)",
     )
 
-    ctx, page = open_page(browser, env, token, markdown=False)
-    errors = []
-    page.on("pageerror", lambda e: errors.append(str(e)))
+    page = open_page(token, "/#previews")
 
     # 1. Small HTML renders in an opaque-origin sandboxed blob iframe with UTF-8 and working Source tab.
     page.locator('#messages [data-board-file="storage:html-reader/small.html"]').click()
@@ -379,7 +325,7 @@ def test_html_preview_50mb_limit_source_cap_and_sandbox(env, browser):
         pw.expect(preview).to_be_visible()
         page.locator("#v-download").click()
         pw.expect(page.locator("#v-download-status")).to_contain_text("open the board in Safari")
-        assert len(ctx.pages) == 1
+        assert len(page.context.pages) == 1
         page.locator("#v-close").click()
 
     # 2. Large HTML (> 2 MB, <= 50 MB) renders preview, caps Source at 2 MB while keeping tabs to switch back.
@@ -414,5 +360,3 @@ def test_html_preview_50mb_limit_source_cap_and_sandbox(env, browser):
     # 4. Plain text stays capped at 2 MB.
     page.locator('#messages [data-board-file="storage:html-reader/large.txt"]').click()
     pw.expect(page.locator("#v-body")).to_contain_text("Too large to preview")
-    assert not errors
-    ctx.close()

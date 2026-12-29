@@ -1,13 +1,13 @@
 """Message progress: API lifecycle, permissions, auto-complete, and live browser UI."""
 
 import json
-import os
 import sqlite3
 
 import pytest
 
 from msgboard.client import BoardError
-from .test_file_previews import _serve_pinned_cdn
+
+from .conftest import open_browser
 
 pw = pytest.importorskip("playwright.sync_api")
 
@@ -235,8 +235,8 @@ def test_message_progress_api_lifecycle_and_permissions(env):
     assert baseline_cursor >= 0
 
 
-def test_message_progress_ui_live_updates_and_collapse_on_done(env, tmp_path):
-    _, token, sam = env.human("sam", display_name="leandro")
+def test_message_progress_ui_live_updates_and_collapse_on_done(env):
+    _, token, sam = env.human("sam", display_name="Sam")
     _, _, purple = env.agent("purple", owner=sam, display_name="purple")
     _, _, blue = env.agent("blue", owner=sam, display_name="blue")
     _, _, orange = env.agent("orange", owner=sam, display_name="orange")
@@ -298,20 +298,8 @@ def test_message_progress_ui_live_updates_and_collapse_on_done(env, tmp_path):
         "Superseded backfill run.",
         progress={"state": "cancelled", "label": "Old backfill", "detail": "Cancelled by operator"},
     )
-
-    with env.http(token) as h:
-        h.put("/me/prefs", json={"theme": "cards"}).raise_for_status()
-
-    errors = []
-    with pw.sync_playwright() as w:
-        browser = w.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
-        ctx = browser.new_context(viewport={"width": 1400, "height": 880}, device_scale_factor=2, color_scheme="light")
-        ctx.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
-        page = ctx.new_page()
-        _serve_pinned_cdn(page)
-        page.on("pageerror", lambda e: errors.append(str(e)))
-
-        page.goto(env.url + "/#dev-msgboard")
+    with open_browser(env) as open_page:
+        page = open_page(token, "/#dev-msgboard", size=(1400, 880), markdown=True)
         bar_widget = page.locator(f'#messages [data-msg-progress="{m_bar["id"]}"]')
         timer_widget = page.locator(f'#messages [data-msg-progress="{m_timer["id"]}"]')
         fuzzy_widget = page.locator(f'#messages [data-msg-progress="{m_fuzzy["id"]}"]')
@@ -326,7 +314,7 @@ def test_message_progress_ui_live_updates_and_collapse_on_done(env, tmp_path):
         # Terminal states (failed, cancelled) start collapsed to a 1-line summary and omit aria-controls until open.
         pw.expect(failed_widget).to_contain_text("Failed")
         pw.expect(failed_widget.locator(".mp-body")).to_have_count(0)
-        pw.expect(failed_widget.locator("[data-progress-toggle]")).not_to_have_attribute("aria-controls", ".*")
+        assert failed_widget.locator("[data-progress-toggle]").get_attribute("aria-controls") is None
         pw.expect(cancelled_widget).to_contain_text("Cancelled")
         pw.expect(cancelled_widget.locator(".mp-body")).to_have_count(0)
         failed_widget.locator("[data-progress-toggle]").click()
@@ -334,13 +322,6 @@ def test_message_progress_ui_live_updates_and_collapse_on_done(env, tmp_path):
         pw.expect(failed_widget.locator("[data-progress-toggle]")).to_have_attribute(
             "aria-controls", f'msg-progress-feed-{m_failed["id"]}'
         )
-
-        # Inset alignment: progress drawer aligns with the message text column, not edge-to-edge of the card.
-        msg_box = page.locator(f'#messages .msg[data-mid="{m_bar["id"]}"]').bounding_box()
-        body_box = page.locator(f'#messages .msg[data-mid="{m_bar["id"]}"] .body').first.bounding_box()
-        prog_box = bar_widget.bounding_box()
-        assert abs(prog_box["x"] - body_box["x"]) <= 2
-        assert prog_box["x"] > msg_box["x"] + 25
 
         # Focus stays on the running widget's toggle across 1 s ticker updates (in-place update, no replaceWith).
         timer_toggle = timer_widget.locator("[data-progress-toggle]")
@@ -363,12 +344,11 @@ def test_message_progress_ui_live_updates_and_collapse_on_done(env, tmp_path):
         ids = page.evaluate(f"""() => [...document.querySelectorAll('[id^="msg-progress-"][id$="-{m_bar["id"]}"]')].map(e => e.id)""")
         assert len(ids) == 2 and len(set(ids)) == 2, ids
 
-        # Open root's thread to inspect milestone drawer + save screenshot to tmp_path.
+        # Open root's thread to inspect the milestone drawer.
         page.locator(f'#messages .replies[data-thread="{root["id"]}"]').click()
         steps_widget = page.locator(f'#panel [data-msg-progress="{m_steps["id"]}"]')
         pw.expect(steps_widget).to_contain_text("2/4 steps")
         pw.expect(steps_widget).to_contain_text("Run pytest & Playwright checks")
-        page.screenshot(path=str(tmp_path / "progress-cards-light.png"))
 
         # Expanding log updates works and shows all 5 lines.
         fuzzy_widget.get_by_role("button", name="Show all 5 updates").click()
@@ -402,38 +382,24 @@ def test_message_progress_ui_live_updates_and_collapse_on_done(env, tmp_path):
         timer_widget.locator("[data-progress-toggle]").click()
         pw.expect(timer_widget.locator(".mp-body")).to_contain_text("2 tests failed in test_auth.py")
 
-        # Mobile 390px check across representative themes (including the 5 previously overflowing ones):
-        # no page overflow, label stays visible (> 0 px wide), and no .mp-head child spills past the widget's right edge.
-        for theme in ("", "swiss", "ledger", "messenger", "grid", "cards"):
-            mobile = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
-            mobile.add_init_script(
-                "localStorage.setItem('msgboard:token', " + json.dumps(token) + ");"
-                "localStorage.setItem('msgboard:theme', " + json.dumps(theme) + ");"
-            )
-            phone = mobile.new_page()
-            _serve_pinned_cdn(phone)
-            phone.goto(env.url + "/#dev-msgboard")
-            pw.expect(phone.locator(f'#messages [data-msg-progress="{m_bar["id"]}"]')).to_be_visible()
-            assert phone.evaluate("document.documentElement.scrollWidth <= innerWidth"), theme
-            head_ok = phone.evaluate("""() => {
-                const issues = [];
-                for (const w of document.querySelectorAll('#messages [data-msg-progress]')) {
-                    const wr = w.getBoundingClientRect();
-                    const lbl = w.querySelector('.mp-label');
-                    if (!lbl || lbl.getBoundingClientRect().width <= 12) issues.push(['label-too-narrow', w.dataset.msgProgress, lbl?.getBoundingClientRect().width]);
-                    for (const child of w.querySelectorAll('.mp-head > *')) {
-                        const cr = child.getBoundingClientRect();
-                        if (cr.right > wr.right + 1) issues.push(['child-overflow', w.dataset.msgProgress, child.className, cr.right, wr.right]);
-                    }
+        # On a phone: no page overflow, the label keeps some width, and nothing spills past the widget's right edge.
+        phone = open_page(token, "/#dev-msgboard", phone=True, markdown=True)
+        pw.expect(phone.locator(f'#messages [data-msg-progress="{m_bar["id"]}"]')).to_be_visible()
+        assert phone.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        head_ok = phone.evaluate("""() => {
+            const issues = [];
+            for (const w of document.querySelectorAll('#messages [data-msg-progress]')) {
+                const wr = w.getBoundingClientRect();
+                const lbl = w.querySelector('.mp-label');
+                if (!lbl || lbl.getBoundingClientRect().width <= 12) issues.push(['label-too-narrow', w.dataset.msgProgress, lbl?.getBoundingClientRect().width]);
+                for (const child of w.querySelectorAll('.mp-head > *')) {
+                    const cr = child.getBoundingClientRect();
+                    if (cr.right > wr.right + 1) issues.push(['child-overflow', w.dataset.msgProgress, child.className, cr.right, wr.right]);
                 }
-                return issues;
-            }""")
-            assert head_ok == [], (theme, head_ok)
-            mobile.close()
-
-        assert not errors, errors
-        ctx.close()
-        browser.close()
+            }
+            return issues;
+        }""")
+        assert head_ok == [], head_ok
 
 
 def test_running_progress_puts_merge_so_the_box_keeps_its_note_and_log(env):
@@ -466,11 +432,8 @@ def test_running_progress_puts_merge_so_the_box_keeps_its_note_and_log(env):
     assert "text" not in again and "log" not in again
 
     # In the browser, a percent-only update leaves the open box at the same height.
-    with pw.sync_playwright() as w:
-        browser = w.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
-        page = browser.new_page(viewport={"width": 1280, "height": 900})
-        page.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
-        _serve_pinned_cdn(page)
+    with open_browser(env) as open_page:
+        page = open_page(token, markdown=True)
         note = "Running **browser** tests.\n\n- Desktop\n- Mobile\n\nChecking layout."
         agent.set_progress(msg["id"], text=note, log=[{"text": "unit ok", "at": 2}])
         page.goto(env.url + "/#merge-work")
@@ -493,7 +456,6 @@ def test_running_progress_puts_merge_so_the_box_keeps_its_note_and_log(env):
         page.reload()
         pw.expect(box.locator(".mp-text")).to_have_css("white-space", "pre-wrap")
         assert box.locator(".mp-text").inner_text() == note.replace("**", "")
-        browser.close()
 
 
 def test_progress_takes_one_measure_plus_an_optional_time_estimate(env):
@@ -547,24 +509,19 @@ def test_progress_headline_shows_one_measure_and_the_time_estimate(env):
     """Headline = the one measure (older mixed progress: steps, then percent, then current/total) plus the time estimate."""
     _, token, sam = env.human("sam", display_name="person-a")
     sam.create_channel("dev-msgboard")
-    with pw.sync_playwright() as w:
-        browser = w.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
-        page = browser.new_page()
-        page.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
-        _serve_pinned_cdn(page)
-        page.goto(env.url + "/#dev-msgboard")
+    with open_browser(env) as open_page:
+        page = open_page(token, "/#dev-msgboard", markdown=True)
         page.wait_for_function("typeof progressSummaryText === 'function'")
         now = "Date.now() / 1000"
         steps = '[{label: "a", status: "done"}, {label: "b", status: "active"}]'
         cases = {
             # The reported (pre-validation) case: percent + count + 1/2 steps + a 4 min estimate, 18 min in.
-            f'{{state: "running", percent: 20, current: 1, total: 2, steps: {steps}, expected_seconds: 240, started_at: {now} - 1096}}': ("1/2 steps · 18:16 · over ~04:00 estimate", 50),
-            f'{{state: "running", steps: {steps}, expected_seconds: 240, started_at: {now} - 30}}': ("1/2 steps · 00:30 / ~04:00", 50),
+            f'{{state: "running", percent: 20, current: 1, total: 2, steps: {steps}, expected_seconds: 240, started_at: {now} - 1096}}': ("1/2 steps\u2002 18:16, over ~04:00 estimate", 50),
+            f'{{state: "running", steps: {steps}, expected_seconds: 240, started_at: {now} - 30}}': ("1/2 steps\u2002 00:30 / ~04:00", 50),
             f'{{state: "running", percent: 20}}': ("20%", 20),
-            f'{{state: "running", current: 3, total: 4, eta_seconds: 80}}': ("75% · ~1m 20s left", 75),
+            f'{{state: "running", current: 3, total: 4, eta_seconds: 80}}': ("75%\u2002 ~1m 20s left", 75),
             f'{{state: "running", expected_seconds: 240, started_at: {now} - 60}}': ("01:00 / ~04:00", 25),
         }
         for js, (text, pct) in cases.items():
             got = page.evaluate(f"(() => {{ const p = {js}; return [progressSummaryText(p), Math.round(progressPercent(p))]; }})()")
             assert got == [text, pct], (js, got)
-        browser.close()

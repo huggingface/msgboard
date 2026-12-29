@@ -1,17 +1,16 @@
 """Long agent blocks fold in the real thread UI; boundaries, history and actions remain usable."""
 
-import json
-import os
 import re
 
 import pytest
 
-from .test_file_previews import _serve_pinned_cdn
+from .conftest import open_browser
+
 
 pw = pytest.importorskip("playwright.sync_api")
 
 
-def test_agent_runs_keyboard_links_live_updates_and_message_actions(env, tmp_path):
+def test_agent_runs_keyboard_links_live_updates_and_message_actions(env):
     _, token, sam = env.human("sam", role="admin", display_name="Sam")
     _, _, ana = env.human("ana", display_name="Ana")
     _, _, builder = env.agent("builder", owner=sam, display_name="Builder <A>")
@@ -41,18 +40,9 @@ def test_agent_runs_keyboard_links_live_updates_and_message_actions(env, tmp_pat
             assert r.status_code == 200
             return r.json()["messages"]
 
-    with env.http(token) as h:
-        assert h.put("/me/prefs", json={"theme": "ruled"}).status_code == 200
     messages_before = history()
-    errors = []
-    with pw.sync_playwright() as w:
-        browser = w.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
-        ctx = browser.new_context(viewport={"width": 1440, "height": 1000})
-        ctx.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
-        page = ctx.new_page()
-        _serve_pinned_cdn(page)
-        page.on("pageerror", lambda e: errors.append(str(e)))
-        page.goto(env.url + "/#folding")
+    with open_browser(env) as open_page:
+        page = open_page(token, "/#folding", size=(1440, 1000), markdown=True)
         page.locator(f'#messages .replies[data-thread="{root["id"]}"]').click()
         panel = page.locator("#panel-scroll")
         pw.expect(panel.locator(".agent-fold")).to_have_count(1)
@@ -69,31 +59,22 @@ def test_agent_runs_keyboard_links_live_updates_and_message_actions(env, tmp_pat
         pw.expect(first).to_contain_text("Builder <A>, Reviewer")
         pw.expect(first.locator("b")).to_have_count(1)  # display names stay literal
         assert [m["id"] for m in history()] == [m["id"] for m in messages_before]
-        assert panel.locator(".msg").first.evaluate("e=>getComputedStyle(e, '::after').content") == '""'
         pw.expect(first.locator('.agent-fold-avatars .avatar')).to_have_count(2)
-        pw.expect(first.locator('.agent-fold-chevron')).to_have_count(1)
-        assert first.locator('.agent-fold-avatars .avatar').evaluate_all(
-            "els=>els.every(e=>parseFloat(getComputedStyle(e).borderTopLeftRadius)<e.clientWidth/2)")
-        assert first.locator('..').bounding_box()['height'] <= 42
         group = panel.locator(f'[data-agent-fold-row="{a1["id"]}"]')
-        assert group.evaluate("e=>parseFloat(getComputedStyle(e).borderLeftWidth)") >= 1
         assert group.locator('.msg').count() == 0
         first.focus()
         first.press("Enter")
         pw.expect(first).to_have_count(0)
         pw.expect(first_label).to_be_focused()
-        pw.expect(first_label.locator('.agent-fold-chevron')).to_have_count(0)
         for m in [a1, a2, a3, a4]:
             pw.expect(panel.locator(f'.msg[data-mid="{m["id"]}"]')).to_be_visible()
         for m in [a1, a2, a3]:
             pw.expect(group.locator(f'.msg[data-mid="{m["id"]}"]')).to_be_visible()
-        for m in [a4]:
-            pw.expect(group.locator(f'.msg[data-mid="{m["id"]}"]')).to_have_count(0)
+        pw.expect(group.locator(f'.msg[data-mid="{a4["id"]}"]')).to_have_count(0)
         end = group.locator('[data-agent-fold-end]')
         pw.expect(end).to_be_visible()
         pw.expect(end).to_have_text('')  # icon only; the accessible name remains descriptive
         pw.expect(end).to_have_attribute('aria-label', re.compile(r'Hide 3 earlier agent replies'))
-        assert end.locator('svg').bounding_box()['x'] > end.bounding_box()['x'] + end.bounding_box()['width'] / 2
         first_label.press('Enter')  # the expanded heading is not a second collapse control
         pw.expect(end).to_be_visible()
         end.click()
@@ -103,8 +84,7 @@ def test_agent_runs_keyboard_links_live_updates_and_message_actions(env, tmp_pat
         # Four updates from just one agent fold, leaving only the latest visible.
         fourth = builder.post(cid, "Fourth update completes a long block", reply_to=root["id"])
         pw.expect(second).to_contain_text("3 earlier replies")
-        for m in [fourth]:
-            pw.expect(panel.locator(f'.msg[data-mid="{m["id"]}"]')).to_be_visible()
+        pw.expect(panel.locator(f'.msg[data-mid="{fourth["id"]}"]')).to_be_visible()
         for m in tail:
             pw.expect(panel.locator(f'.msg[data-mid="{m["id"]}"]')).to_have_count(0)
         pw.expect(first_label).to_be_focused()
@@ -117,8 +97,7 @@ def test_agent_runs_keyboard_links_live_updates_and_message_actions(env, tmp_pat
         end.press("Space")
         pw.expect(first).to_have_attribute("aria-expanded", "false")
         pw.expect(first).to_be_focused()
-        for m in [a4]:
-            pw.expect(panel.locator(f'.msg[data-mid="{m["id"]}"]')).to_be_visible()
+        pw.expect(panel.locator(f'.msg[data-mid="{a4["id"]}"]')).to_be_visible()
         # A link to the visible latest reply leaves the earlier messages collapsed.
         page.goto(env.url + f'/#msg/{a4["id"]}')
         pw.expect(first).to_have_attribute("aria-expanded", "false")
@@ -144,21 +123,11 @@ def test_agent_runs_keyboard_links_live_updates_and_message_actions(env, tmp_pat
         pw.expect(first).to_have_count(0)  # below four replies, everything is visible again
         for m in [a1, a3, a4]:
             pw.expect(panel.locator(f'.msg[data-mid="{m["id"]}"]')).to_be_visible()
-        for theme in ["grid", "ruled", "messenger"]:
-            with env.http(token) as h:
-                assert h.put("/me/prefs", json={"theme": theme}).status_code == 200
-            page.reload()
-            if page.locator("#panel").is_visible():
-                page.locator("#panel-close").click()
-            page.locator(f'#messages .replies[data-thread="{root["id"]}"]').click()
-            pw.expect(second).to_be_visible()
-            assert panel.evaluate("e=>e.scrollWidth<=e.clientWidth+1")
-        mobile = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
-        mobile.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
-        phone = mobile.new_page()
-        _serve_pinned_cdn(phone)
-        phone.on("pageerror", lambda e: errors.append(str(e)))
-        phone.goto(env.url + "/#folding")
+        page.reload()
+        page.locator(f'#messages .replies[data-thread="{root["id"]}"]').click()
+        pw.expect(second).to_be_visible()
+        assert panel.evaluate("e=>e.scrollWidth<=e.clientWidth+1")
+        phone = open_page(token, "/#folding", phone=True, markdown=True)
         phone.locator(f'#messages .replies[data-thread="{root["id"]}"]').tap()
         toggle = phone.locator(f'[data-agent-fold="{tail[0]["id"]}"]')
         toggle.tap()
@@ -166,11 +135,8 @@ def test_agent_runs_keyboard_links_live_updates_and_message_actions(env, tmp_pat
         pw.expect(phone.locator(f'#panel-scroll .msg[data-mid="{fourth["id"]}"]')).to_be_visible()
         phone.locator(f'[data-agent-fold-end="{tail[0]["id"]}"]').tap()
         pw.expect(toggle).to_be_focused()
-        for m in [fifth]:
-            pw.expect(phone.locator(f'#panel-scroll .msg[data-mid="{m["id"]}"]')).to_be_visible()
+        pw.expect(phone.locator(f'#panel-scroll .msg[data-mid="{fifth["id"]}"]')).to_be_visible()
         assert phone.evaluate("document.documentElement.scrollWidth<=innerWidth")
-        phone.screenshot(path=str(tmp_path / "folded-phone.png"))
-        mobile.close()
         field = page.locator("#panel-composer textarea")
         field.focus()
         field.press("ArrowUp")
@@ -188,9 +154,6 @@ def test_agent_runs_keyboard_links_live_updates_and_message_actions(env, tmp_pat
         pw.expect(second).to_have_count(0)
         for m in tail:
             pw.expect(panel.locator(f'.msg[data-mid="{m["id"]}"]')).to_be_visible()
-        assert not errors, errors
-        ctx.close()
-        browser.close()
 
 
 def test_summary_completion_keeps_the_reply_inside_an_expanded_group_in_view(env):
@@ -202,13 +165,8 @@ def test_summary_completion_keeps_the_reply_inside_an_expanded_group_in_view(env
                           reply_to=root['id']) for i in range(6)]
     with env.http(token) as h:
         h.put('/me/prefs', json={'summary_agent_id': aid['id']}).raise_for_status()
-    with pw.sync_playwright() as w:
-        browser = w.chromium.launch(executable_path=os.environ.get('PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH'))
-        ctx = browser.new_context(viewport={'width': 1280, 'height': 900})
-        ctx.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
-        page = ctx.new_page()
-        _serve_pinned_cdn(page)
-        page.goto(env.url + '/#long-agent-group')
+    with open_browser(env) as open_page:
+        page = open_page(token, "/#long-agent-group", markdown=True)
         page.locator(f'#messages .replies[data-thread="{root["id"]}"]').click()
         panel = page.locator('#panel-scroll')
         panel.locator(f'[data-summary-action="block:{replies[0]["id"]}"]').click()
@@ -221,4 +179,3 @@ def test_summary_completion_keeps_the_reply_inside_an_expanded_group_in_view(env
         agent.complete_summary(job['id'], '\n\n'.join(f'Result paragraph {i}. ' * 4 for i in range(10)))
         pw.expect(panel.locator(f'[data-summary-card="block:{replies[0]["id"]}"]')).to_contain_text('Result paragraph 0', timeout=15000)
         assert abs(reading.bounding_box()['y'] - before) < 2
-        browser.close()

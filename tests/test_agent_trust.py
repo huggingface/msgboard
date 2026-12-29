@@ -1,6 +1,5 @@
 """Optional directional trust rules for pinging agents (board default, personal override, agent override)."""
 
-import json
 import os
 import tempfile
 
@@ -8,6 +7,8 @@ import pytest
 
 from msgboard import db, store
 from msgboard.client import BoardError
+
+from .conftest import open_browser
 
 
 def _status(fn, *args, **kwargs):
@@ -313,7 +314,7 @@ def test_ping_trust_legacy_unowned_agent_and_v36_migration(tmp_path):
     c2.close()
 
 
-def test_agent_ping_trust_ui(env, tmp_path):
+def test_agent_ping_trust_ui(env):
     pw = pytest.importorskip("playwright.sync_api")
     ch = env.op.create_channel("general")
     alice_id, alice_tok, alice = env.human("alice", display_name="Alice")
@@ -321,22 +322,9 @@ def test_agent_ping_trust_ui(env, tmp_path):
     carol_id, _, _ = env.human("carol", display_name="Carol")
     bot_id, _, _ = env.agent("alice-bot", owner=alice, display_name="Alice Bot", channels=["general"])
     bob.post(ch["id"], "hello from bob")
-
-    errors = []
-    with pw.sync_playwright() as p:
-        browser = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
-
-        def open_as(token):
-            ctx = browser.new_context(viewport={"width": 1220, "height": 840})
-            ctx.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
-            ctx.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
-            page = ctx.new_page()
-            page.on("pageerror", lambda err: errors.append(str(err)))
-            return ctx, page
-
+    with open_browser(env) as open_page:
         # 1. Admin checks Settings -> Board default (Trust all -> Use trust rules -> Trust all).
-        op_ctx, op_page = open_as(env.op.token)
-        op_page.goto(env.url + "/#settings")
+        op_page = open_page(env.op.token, "/#settings", size=(1220, 840))
         op_page.locator('#settings [data-tab="board"]').click()
         ptd = op_page.locator("#set-ping-trust-default")
         pw.expect(ptd.locator('[data-ptd="everyone"]')).to_have_attribute("aria-checked", "true")
@@ -353,11 +341,9 @@ def test_agent_ping_trust_ui(env, tmp_path):
         op_page.locator('#settings [data-tab="board"]').click()
         op_page.locator('#set-ping-trust-default [data-ptd="everyone"]').click()
         pw.expect(op_page.locator('#set-ping-trust-default [data-ptd="everyone"]')).to_have_attribute("aria-checked", "true")
-        op_ctx.close()
 
         # 2. Alice on a Trust-all board: peer profile has NO Trust button; own profile has NO trust controls.
-        a_ctx, a_page = open_as(alice_tok)
-        a_page.goto(env.url + "/#general")
+        a_page = open_page(alice_tok, "/#general", size=(1220, 840))
         a_page.evaluate(f"openProfile({alice_id['id']})")
         pw.expect(a_page.locator("#panel-scroll h3")).to_have_text("Alice")
         pw.expect(a_page.locator("#prof-trust-toggle")).to_have_count(0)
@@ -404,6 +390,3 @@ def test_agent_ping_trust_ui(env, tmp_path):
         cb.check()
         pw.expect(cb).to_be_checked()
         assert env.op.people() and next(x for x in alice.people() if x["id"] == bot_id["id"])["listen_to_everyone"] is True
-        a_ctx.close()
-        browser.close()
-    assert errors == []

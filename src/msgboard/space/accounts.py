@@ -80,25 +80,27 @@ def _page(title: str, body: str, status: int = 200) -> HTMLResponse:
 <title>{html.escape(title)} - msgboard</title>
 <style>
 @font-face {{ font-family: Geist; src: url(/fonts/geist-latin.woff2); font-weight: 100 900; font-display: swap }}
-:root {{ --bg:#fafaf8; --ink:#111; --muted:#5f5f5b; --panel:#f1f1ee; --rule:#d6d6d2 }}
+@font-face {{ font-family: "Geist Mono"; src: url(/fonts/geist-mono-latin.woff2); font-weight: 100 900; font-display: swap }}
+*, ::before, ::after {{ box-sizing:border-box }}
+:root {{ color-scheme:light dark; --bg:#fff; --ink:#1b1b1b; --muted:#555; --fill:#0000000d }}
 @media (prefers-color-scheme: dark) {{
-  :root {{ --bg:#111110; --ink:#ededea; --muted:#a3a39e; --panel:#1a1a19; --rule:#2a2a28 }}
+  :root {{ --bg:#141414; --ink:#e8e8e8; --muted:#a8a8a8; --fill:#ffffff12 }}
 }}
 body {{ display:grid; place-items:center; min-height:100vh; margin:0; background:var(--bg);
-       color:var(--ink); font:15px/1.5 Geist,system-ui,sans-serif }}
-main {{ width:min(440px, 100% - 40px); border-top:2px solid; padding:18px 0 0; margin:24px 0 }}
-.label {{ font:11px ui-monospace,monospace; letter-spacing:.08em; color:var(--muted) }}
-h1 {{ font-size:28px; line-height:1.2; letter-spacing:-.025em; font-weight:620; margin:8px 0 }}
-p {{ color:var(--muted); margin:0 0 18px; text-wrap:balance }}
+       color:var(--ink); font:14px/1.5 Geist,system-ui,sans-serif }}
+main {{ width:min(320px, 100% - 40px); margin:24px 0 }}
+h1 {{ font-size:20px; line-height:28px; font-weight:500; margin:0 0 8px }}
+p {{ color:var(--muted); margin:0 0 16px; text-wrap:pretty }}
 a {{ color:inherit }}
-.code {{ background:var(--panel); border:1px solid var(--rule); text-align:center; margin:20px 0;
-         font:600 clamp(26px,8vw,34px)/1.4 ui-monospace,monospace; letter-spacing:.09em; padding:16px 0 }}
+.code {{ background:var(--fill); text-align:center; margin:16px 0; border-radius:12px;
+         font:500 24px/32px "Geist Mono",ui-monospace,monospace; letter-spacing:.06em; padding:14px 0 }}
 button {{ cursor:pointer; border:none; background:var(--ink); color:var(--bg); width:100%;
-          padding:12px 8px; font:550 14px Geist,system-ui,sans-serif; border-radius:5px }}
-button:hover {{ opacity:.86 }}
-.hint {{ font-size:13px; margin:14px 0 0 }}
+          height:36px; padding:0 12px; font:500 13px Geist,system-ui,sans-serif; border-radius:8px }}
+button:hover {{ opacity:.88 }}
+button:focus-visible, a:focus-visible {{ outline:2px solid; outline-offset:2px }}
+.hint {{ font-size:13px; margin:12px 0 0 }}
 </style>
-<body><main><div class="label">MSGBOARD</div><h1>{html.escape(title)}</h1>{body}</main></body></html>""",
+<body><main><h1>{html.escape(title)}</h1>{body}</main></body></html>""",
         status_code=status, headers=PAGE_HEADERS)
 
 

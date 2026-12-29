@@ -1,11 +1,10 @@
 """Explicit thread following uses real boards, clients and the existing activity stream."""
 
-import json
-import os
-
 import pytest
 
 from msgboard.client import BoardError
+
+from .conftest import open_browser
 
 
 def test_subscription_overrides_activity_counts_permissions_and_survives_restart(env):
@@ -96,22 +95,15 @@ def test_subscription_overrides_activity_counts_permissions_and_survives_restart
     env.op.delete_channel(private["id"], private["name"])
 
 
-def test_subscription_buttons_share_state_on_desktop_and_touch(env, tmp_path):
+def test_subscription_buttons_share_state_on_desktop_and_touch(env):
     pw = pytest.importorskip("playwright.sync_api")
     _, token, reader = env.human("person-a")
     _, _, writer = env.human("person-b")
     channel = writer.create_channel("subscription-checks")
     root = writer.post(channel["id"], "Let’s compare the two options here.")
     tid, cid = root["id"], channel["id"]
-    with pw.sync_playwright() as p:
-        browser = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
-        ctx = browser.new_context(viewport={"width": 1440, "height": 900})
-        ctx.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
-        ctx.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
-        page = ctx.new_page()
-        errors = []
-        page.on("pageerror", lambda error: errors.append(str(error)))
-        page.goto(env.url + "/#subscription-checks")
+    with open_browser(env) as open_page:
+        page = open_page(token, "/#subscription-checks", size=(1440, 900))
         post = page.locator(f'#messages [data-mid="{tid}"] [data-thread-subscribe]')
         actions = page.locator(f'#messages [data-mid="{tid}"] .actions')
         more = actions.locator("[data-more]")                # subscribe lives under "⋯"
@@ -128,7 +120,6 @@ def test_subscription_buttons_share_state_on_desktop_and_touch(env, tmp_path):
         header = page.locator("#panel-subscribe")
         pw.expect(header).to_have_attribute("aria-label", "Unsubscribe from replies")
         pw.expect(header).to_have_attribute("aria-pressed", "true")
-        page.screenshot(path=str(tmp_path / "subscriptions-desktop.png"))
         header.click()
         pw.expect(header).to_have_attribute("aria-label", "Subscribe to replies")
         pw.expect(post).to_have_attribute("aria-pressed", "false")
@@ -152,7 +143,7 @@ def test_subscription_buttons_share_state_on_desktop_and_touch(env, tmp_path):
         pw.expect(page.locator(f'#messages [data-mid="{tid}"] .rbadge')).to_have_count(0)
         assert next(c for c in reader.list_channels() if c["id"] == cid)["for_me"] == 0
         mention = writer.post(cid, "@person-a please look", reply_to=tid)
-        pw.expect(page.locator(f'#messages [data-mid="{tid}"] .rbadge')).to_have_text("1 for you")
+        pw.expect(page.locator(f'#messages [data-mid="{tid}"] .rbadge')).to_have_attribute("aria-label", "1 unread")
         assert [m["id"] for m in reader.activity()] == [mention["id"]]
         page.reload()
         pw.expect(post).to_have_attribute("aria-pressed", "false")
@@ -162,12 +153,7 @@ def test_subscription_buttons_share_state_on_desktop_and_touch(env, tmp_path):
         post.press("Enter")
         pw.expect(post).to_have_attribute("aria-pressed", "true")
         # A different browser reads the saved choice. A tap updates both copies.
-        phone = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
-        phone.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
-        phone.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
-        mobile = phone.new_page()
-        mobile.on("pageerror", lambda error: errors.append(str(error)))
-        mobile.goto(env.url + f"/#msg/{tid}")
+        mobile = open_page(token, f"/#msg/{tid}", phone=True)
         mobile_post = mobile.locator(f'#messages [data-mid="{tid}"] [data-thread-subscribe]')
         mobile_actions = mobile.locator(f'#messages [data-mid="{tid}"] .actions')
         mobile_more = mobile_actions.locator("[data-more]")
@@ -186,7 +172,6 @@ def test_subscription_buttons_share_state_on_desktop_and_touch(env, tmp_path):
         pw.expect(toggle).to_have_attribute("aria-label", "Subscribe to replies")
         assert not reader.thread_subscription(cid, tid)["subscribed"]
         assert mobile.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        mobile.screenshot(path=str(tmp_path / "subscriptions-phone.png"))
         page.reload()
         pw.expect(post).to_have_attribute("aria-pressed", "false")
         held = {}
@@ -257,7 +242,3 @@ def test_subscription_buttons_share_state_on_desktop_and_touch(env, tmp_path):
             pw.expect(current).to_have_attribute("aria-pressed", str(desired).lower())
             assert reader.thread_subscription(cid, target["id"])["subscribed"] is desired
             page.unroute(pattern, hold_navigation_read)
-        assert errors == []
-        phone.close()
-        ctx.close()
-        browser.close()

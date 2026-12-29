@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import fcntl
+import gzip
 import logging
 import mimetypes
 import os
@@ -1638,18 +1639,34 @@ def create_app(board: Board, dashboard: bool = True) -> FastAPI:
 
     if dashboard:
         page = Path(__file__).with_name("dashboard.html")
+        packed: dict = {}   # the page and its gzip, made again when the file changes
+
+        def dashboard_response(request: Request) -> Response:
+            """The page, compressed when the browser takes gzip, and 304 when it already has this version."""
+            stat = page.stat()
+            version = f"{stat.st_mtime_ns:x}-{stat.st_size:x}"
+            if packed.get("version") != version:
+                html = page.read_bytes()
+                packed.update(version=version, html=html, gzip=gzip.compress(html, 6, mtime=0))
+            etag = f'W/"{version}"'
+            headers = {"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff", "ETag": etag,
+                       "Vary": "Accept-Encoding"}
+            if etag in [tag.strip() for tag in request.headers.get("if-none-match", "").split(",")]:
+                return Response(status_code=304, headers=headers)
+            accepted = [part.replace(" ", "") for part in request.headers.get("accept-encoding", "").lower().split(",")]
+            if any(part == "gzip" or (part.startswith("gzip;q=") and part[7:].strip("0.")) for part in accepted):
+                return Response(packed["gzip"], media_type="text/html", headers={**headers, "Content-Encoding": "gzip"})
+            return Response(packed["html"], media_type="text/html", headers=headers)
 
         @app.get("/", include_in_schema=False)
-        async def dashboard_page():
-            return FileResponse(page, media_type="text/html",
-                                headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"})
+        def dashboard_page(request: Request):
+            return dashboard_response(request)
 
         @app.get("/embed", include_in_schema=False)
-        async def dashboard_embedded():
+        def dashboard_embedded(request: Request):
             """The dashboard as a tab inside another board. Boards load other boards hidden from this path, so an older
             board that predates tabs answers 404 here and never runs (or marks anything read) behind another tab."""
-            return FileResponse(page, media_type="text/html",
-                                headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"})
+            return dashboard_response(request)
 
         @app.get("/manifest.webmanifest", include_in_schema=False)
         async def dashboard_manifest():
@@ -1674,7 +1691,7 @@ def create_app(board: Board, dashboard: bool = True) -> FastAPI:
 
         @app.get("/fonts/{name}", include_in_schema=False)
         async def dashboard_font(name: str):
-            """The faces some themes use. A theme's CSS asks for them, so they load only when it is on."""
+            """The faces the dashboard's CSS asks for."""
             if name not in fonts:
                 raise ApiError(404, "not_found", "no such font")
             return FileResponse(fonts[name], media_type="font/woff2",

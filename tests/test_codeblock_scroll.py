@@ -1,16 +1,11 @@
 """Long code blocks: horizontal scrolling, visible scroll affordances, and live layout recomputation."""
 
-import gzip
-import json
-import os
 import re
-from pathlib import Path
-
 import pytest
 
-pw = pytest.importorskip("playwright.sync_api")
+from .conftest import open_browser
 
-CDN_DIR = Path(__file__).parent / "fixtures" / "cdn"
+pw = pytest.importorskip("playwright.sync_api")
 
 LONG_LINE = (
     "python -m training.run_eval --model meta-llama/Llama-3.3-70B-Instruct "
@@ -21,15 +16,6 @@ MEDIUM_LINE = (
     "pytest -q tests/test_codeblock_scroll.py --tb=short "
     "--maxfail=1 --durations=10 --color=yes --quiet"
 )
-
-
-def _serve_cdn(route):
-    name = route.request.url.rsplit("/", 1)[-1]
-    gz = CDN_DIR / f"{name}.gz"
-    if gz.exists():
-        ctype = "text/css" if name.endswith(".css") else "application/javascript"
-        return route.fulfill(status=200, content_type=ctype, body=gzip.decompress(gz.read_bytes()))
-    return route.abort()
 
 
 def test_codeblock_horizontal_scroll_and_affordances(env):
@@ -49,17 +35,8 @@ def test_codeblock_horizontal_scroll_and_affordances(env):
     unfurl_msg = alex.post(ch["id"], f"Preview:\n{env.url}/#msg/{ref['id']}")
     http = env.http(token)
 
-    with pw.sync_playwright() as p:
-        browser = p.chromium.launch(
-            executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"),
-            ignore_default_args=["--hide-scrollbars"],
-        )
-        context = browser.new_context(viewport={"width": 1440, "height": 900}, color_scheme="light")
-        context.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
-        page = context.new_page()
-        page.route("https://cdnjs.cloudflare.com/**", _serve_cdn)
-
-        page.goto(f"{env.url}/#code-scroll")
+    with open_browser(env, ignore_default_args=["--hide-scrollbars"]) as open_page:
+        page = open_page(token, "/#code-scroll", size=(1440, 900), markdown=True)
         long_pre = page.locator(f'#messages .msg[data-mid="{root["id"]}"] .body pre')
         medium_pre = page.locator(f'#messages .msg[data-mid="{medium_msg["id"]}"] .body pre')
         short_pre = page.locator(f'#messages .msg[data-mid="{short_msg["id"]}"] .body pre')
@@ -73,45 +50,20 @@ def test_codeblock_horizontal_scroll_and_affordances(env):
         pw.expect(medium_pre).not_to_have_class(re.compile(r"\bhscroll\b"))
         pw.expect(short_pre).not_to_have_class(re.compile(r"\bhscroll\b"))
 
-        # Thin always-visible horizontal scrollbar (resets inherited .scroll scrollbar-color: transparent) + right-edge fade.
-        long_geom = long_pre.evaluate("""pre => {
-            const cs = getComputedStyle(pre);
-            const after = getComputedStyle(pre.parentElement, '::after');
-            return {
-                scrollbarColor: cs.scrollbarColor,
-                barH: pre.offsetHeight - pre.clientHeight,
-                fadeContent: after.content,
-                fadeOpacity: after.opacity,
-            };
-        }""")
-        assert long_geom["scrollbarColor"] == "auto", long_geom
-        assert long_geom["barH"] >= 8, long_geom  # 2px border + 6px thin scrollbar
-        assert long_geom["fadeContent"] != "none" and long_geom["fadeOpacity"] == "1", long_geom
+        # A scrollbar that is always there shows that the line goes on.
+        assert long_pre.evaluate("pre => pre.offsetHeight - pre.clientHeight") >= 6
 
-        short_fade = short_pre.evaluate("pre => getComputedStyle(pre.parentElement, '::after').content")
-        assert short_fade == "none"
-
-        # 2. Scrolling to the right edge clears the right-edge fade; scrolling back restores it.
+        # 2. Scrolling to the right edge marks the end reached; scrolling back clears the mark.
         long_pre.evaluate("pre => { pre.scrollLeft = pre.scrollWidth; }")
         pw.expect(long_pre).to_have_class(re.compile(r"\bhscroll-end\b"))
-        page.wait_for_function(
-            "el => parseFloat(getComputedStyle(el.parentElement, '::after').opacity) === 0",
-            arg=long_pre.element_handle(),
-        )
         long_pre.evaluate("pre => { pre.scrollLeft = 0; }")
         pw.expect(long_pre).not_to_have_class(re.compile(r"\bhscroll-end\b"))
-        page.wait_for_function(
-            "el => parseFloat(getComputedStyle(el.parentElement, '::after').opacity) === 1",
-            arg=long_pre.element_handle(),
-        )
-
-        # 3. Wrap button removes .hscroll and the fade; unwrapping restores both.
+                # 3. Wrapping leaves nothing to scroll; unwrapping restores it.
         wrap_btn = page.locator(f'#messages .msg[data-mid="{root["id"]}"] .c-wrap')
         long_pre.hover()
         wrap_btn.click()
         pw.expect(long_pre).to_have_class(re.compile(r"\bwrap\b"))
         pw.expect(long_pre).not_to_have_class(re.compile(r"\bhscroll\b"))
-        assert long_pre.evaluate("pre => getComputedStyle(pre.parentElement, '::after').content") == "none"
         wrap_btn.click()
         pw.expect(long_pre).not_to_have_class(re.compile(r"\bwrap\b"))
         pw.expect(long_pre).to_have_class(re.compile(r"\bhscroll\b"))
@@ -147,7 +99,7 @@ def test_codeblock_horizontal_scroll_and_affordances(env):
         page.locator("#panel-close").click()
         pw.expect(medium_pre).not_to_have_class(re.compile(r"\bhscroll\b"))
 
-        # 5. All themes x line_limit in main feed and narrow thread panel: no pane overflow, pre scrolls.
+        # 5. With and without the reading width, in main feed and narrow thread panel: no pane overflow, pre scrolls.
         def check_all_panes(label):
             res = page.evaluate("""() => {
                 const fs = document.querySelector('#scroll'), ps = document.querySelector('#panel-scroll');
@@ -174,72 +126,37 @@ def test_codeblock_horizontal_scroll_and_affordances(env):
                 assert res[key]["sw"] > res[key]["cw"], (label, key, res)
                 assert res[key]["moved"] > 0, (label, key, res)
                 assert res[key]["hscroll"] is True, (label, key, res)
-                assert res[key]["barH"] >= 8, (label, key, res)
+                assert res[key]["barH"] >= 6, (label, key, res)
 
         html = page.locator("html")
-        for theme in ("", "swiss", "ledger", "terminal", "paper", "grid", "ruled", "cards", "messenger"):
-            for ll in ([False] if theme == "" else [False, True]):
-                assert http.put("/me/prefs", json={"theme": theme or None, "line_limit": ll}).status_code == 200
-                page.reload()
-                if theme:
-                    pw.expect(html).to_have_attribute("data-theme", theme)
-                else:
-                    pw.expect(html).not_to_have_attribute("data-theme", re.compile(".+"))
-                if theme and ll:
-                    pw.expect(html).to_have_attribute("data-line-limit", "")
-                else:
-                    assert html.get_attribute("data-line-limit") is None
-                pw.expect(long_pre).to_be_visible()
-                page.locator(f'#messages .msg[data-mid="{root["id"]}"] .replies').click()
-                pw.expect(page.locator("#panel .msg")).to_have_count(4)
-                check_all_panes(f"{theme or 'default'}:ll={ll}")
+        for limit in (False, True):
+            assert http.put("/me/prefs", json={"line_limit": limit}).status_code == 200
+            page.reload()
+            if limit:
+                pw.expect(html).to_have_attribute("data-line-limit", "")
+            else:
+                assert html.get_attribute("data-line-limit") is None
+            pw.expect(long_pre).to_be_visible()
+            page.locator(f'#messages .msg[data-mid="{root["id"]}"] .replies').click()
+            pw.expect(page.locator("#panel .msg")).to_have_count(4)
+            check_all_panes(f"line_limit={limit}")
 
-        # Messenger keeps short bubbles narrow and .msg.mine code blocks readable.
-        short_bubble = page.locator("#panel .msg.mine").last.locator("> .content").bounding_box()
-        panel_box = page.locator("#panel-scroll").bounding_box()
-        assert short_bubble["width"] < panel_box["width"] * 0.5, (short_bubble, panel_box)
-        mine_colors = page.locator("#panel .msg.mine .body pre").first.evaluate(
-            "pre => ({ fg: getComputedStyle(pre).color, bg: getComputedStyle(pre).backgroundColor })"
-        )
-        assert mine_colors["fg"] != mine_colors["bg"], mine_colors
-
-        # Theme switch + data-line-limit toggle via real Settings UI persists prefs and updates scroll state.
-        # (Loop ended on messenger with line_limit=True; switching to swiss keeps line_limit=True.)
-        page.goto(f"{env.url}/#settings")
-        with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/me/prefs")):
-            page.locator('#theme-picks [data-theme-pick="swiss"]').click()
-        page.goto(f"{env.url}/#code-scroll")
-        pw.expect(medium_pre).to_have_class(re.compile(r"\bhscroll\b"))
-
+        # The setting itself, which the loop left on.
         page.goto(f"{env.url}/#settings")
         with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/me/prefs")):
             page.locator("#line-limit").uncheck()
         page.goto(f"{env.url}/#code-scroll")
         pw.expect(medium_pre).not_to_have_class(re.compile(r"\bhscroll\b"))
 
-        page.goto(f"{env.url}/#settings")
-        with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/me/prefs")):
-            page.locator("#line-limit").check()
-        page.goto(f"{env.url}/#code-scroll")
-        pw.expect(medium_pre).to_have_class(re.compile(r"\bhscroll\b"))
-
-        # Live recomputation via applyTheme() on the retained message DOM (no navigation or feed rehydration).
+        # Changing the width recomputes on the messages already shown, without a reload.
         retained_pre = medium_pre.element_handle()
-        same_node_js = "([el, mid]) => el.isConnected && el === document.querySelector(`#messages .msg[data-mid=\"${mid}\"] .body pre`)"
-        page.evaluate("() => applyTheme({ theme: 'swiss', line_limit: false })")
-        assert page.evaluate(same_node_js, [retained_pre, medium_msg["id"]])
-        pw.expect(medium_pre).not_to_have_class(re.compile(r"\bhscroll\b"))
-        page.evaluate("() => applyTheme({ theme: 'swiss', line_limit: true })")
-        assert page.evaluate(same_node_js, [retained_pre, medium_msg["id"]])
-        pw.expect(medium_pre).to_have_class(re.compile(r"\bhscroll\b"))
-        page.evaluate("() => applyTheme({})")
-        assert page.evaluate(same_node_js, [retained_pre, medium_msg["id"]])
-        pw.expect(medium_pre).not_to_have_class(re.compile(r"\bhscroll\b"))
-        # Restore the saved swiss + line_limit=true prefs cleanly.
-        page.evaluate("() => applyTheme(state.me.prefs)")
-        pw.expect(medium_pre).to_have_class(re.compile(r"\bhscroll\b"))
+        for limit in (True, False):
+            page.evaluate("limit => applyLineLimit({ line_limit: limit })", limit)
+            assert retained_pre.evaluate("el => el.isConnected")
+            expect_scrolls = pw.expect(medium_pre).to_have_class if limit else pw.expect(medium_pre).not_to_have_class
+            expect_scrolls(re.compile(r"\bhscroll\b"))
 
-        # 6. Message preview unfurl: collapsed keeps overflow-x: hidden; expanded scrolls with thin scrollbar.
+        # 6. Message preview unfurl: collapsed keeps overflow-x: hidden; expanded scrolls.
         unfurl_card = page.locator(f'#messages .msg[data-mid="{unfurl_msg["id"]}"] .msg-unfurl[data-unfurl-state="ok"]')
         pw.expect(unfurl_card).to_be_visible()
         unfurl_pre = unfurl_card.locator(".msg-unfurl-body pre")
@@ -253,13 +170,8 @@ def test_codeblock_horizontal_scroll_and_affordances(env):
             const moved = pre.scrollLeft;
             return {
                 moved,
-                scrollbarColor: getComputedStyle(pre).scrollbarColor,
                 barH: pre.offsetHeight - pre.clientHeight,
             };
         }""")
         assert unfurl_geom["moved"] > 0, unfurl_geom
-        assert unfurl_geom["scrollbarColor"] == "auto", unfurl_geom
-        assert unfurl_geom["barH"] >= 8, unfurl_geom
-
-        context.close()
-        browser.close()
+        assert unfurl_geom["barH"] >= 6, unfurl_geom

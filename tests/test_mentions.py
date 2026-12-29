@@ -1,6 +1,6 @@
-from __future__ import annotations
-
 from msgboard.client import Client
+
+from .conftest import open_browser, wait_until
 
 
 def by_name(client, name):
@@ -226,7 +226,6 @@ def test_mentions_survive_renames(env):
     assert grp["mentions"][0]["as"] == "agents"
 
 
-
 def test_upgrade_does_not_resurface_old_thread_notifications(env):
     import sqlite3
     gen = env.op.create_channel("general")
@@ -247,7 +246,7 @@ def test_upgrade_does_not_resurface_old_thread_notifications(env):
     assert by_name(me, "general")["for_me"] == 1                       # a new one is for me until the thread is read
 
 
-def test_activity_unread_tab(env, tmp_path):
+def test_activity_unread_tab(env):
     """Unread in Activity: every mention, reply and DM not read yet, however old; remembered; cleared only by
     reads the server confirmed; the tabs never slide under Mark all as read; fits a phone."""
     import json
@@ -272,18 +271,8 @@ def test_activity_unread_tab(env, tmp_path):
     # the newest 200 notifications hide the old reply; the unread read finds it
     assert "an answer" not in [m["body"] for m in me.activity(limit=200)]
     assert [m["body"] for m in me.activity(limit=200, unread=True)] == ["hey @me look", "@me again", "an answer"]
-    with pw.sync_playwright() as p:
-        browser = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
-
-        def open_page(**kwargs):
-            ctx = browser.new_context(**kwargs)
-            ctx.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
-            ctx.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
-            page = ctx.new_page()
-            page.goto(env.url + "/#activity")
-            return page
-
-        page = open_page(viewport={"width": 1160, "height": 820})
+    with open_browser(env) as open_page:
+        page = open_page(token, "/#activity", size=(1160, 820))
         tab = page.locator('[data-af="unread"]')
         pw.expect(tab).to_have_text("Unread3")
         tab.click()
@@ -294,7 +283,6 @@ def test_activity_unread_tab(env, tmp_path):
         page.reload()                                          # the tab is remembered
         pw.expect(tab).to_have_class("on")
         pw.expect(rows).to_have_count(3)
-        page.screenshot(path=str(tmp_path / "unread-desktop.png"))
         # opening an item reads it; it leaves Unread once the server confirms that read, whichever arrives
         # first: Activity's own reload, or the read (both are held here to force each order)
         def open_held(text, channel_id):
@@ -302,11 +290,7 @@ def test_activity_unread_tab(env, tmp_path):
             url = f"**/channels/{channel_id}/read"
             page.route(url, lambda route: held.append(route))
             rows.filter(has_text=text).click()
-            for _ in range(100):
-                if held:
-                    break
-                page.wait_for_timeout(50)
-            assert held
+            wait_until(page, lambda: held)
             return held[0], url
 
         read, url = open_held("hey @me look", gen["id"])       # 1. Activity reloads first, then the read lands
@@ -319,10 +303,7 @@ def test_activity_unread_tab(env, tmp_path):
         late = []
         page.route("**/activity?unread=true*", lambda route: late.append((route, route.fetch())) if not late else route.continue_())
         page.locator("#activity-open").click()
-        for _ in range(100):
-            if late:
-                break
-            page.wait_for_timeout(50)
+        wait_until(page, lambda: late)
         with page.expect_response(lambda r: r.url.endswith(f"/channels/{busy['id']}/read")):
             read.continue_()
         page.unroute(url)
@@ -346,10 +327,7 @@ def test_activity_unread_tab(env, tmp_path):
         stale = []
         page.route("**/activity?unread=true*", lambda route: stale.append((route, route.fetch())) if not stale else route.continue_())
         page.locator("#activity-open").click()                # reload A: answered now, held back
-        for _ in range(100):
-            if stale:
-                break
-            page.wait_for_timeout(50)
+        wait_until(page, lambda: stale)
         me.mark_read(gen["id"], late_ping["seq"])             # read elsewhere (another device)
         page.locator("#activity-open").click()                # reload B lands first
         pw.expect(tab).to_have_text("Unread1")
@@ -381,7 +359,7 @@ def test_activity_unread_tab(env, tmp_path):
 
         # in between (768 px) the tabs scroll inside their row and never sit under Mark all as read
         ana.post(gen["id"], "@me one more")
-        mid = open_page(viewport={"width": 768, "height": 900})
+        mid = open_page(token, "/#activity", size=(768, 900))
         tabs, read_all = mid.locator(".af-tabs").bounding_box(), mid.locator("#act-read-all").bounding_box()
         assert tabs["x"] + tabs["width"] <= read_all["x"]
         dms = mid.locator('[data-af="dm"]')
@@ -390,7 +368,7 @@ def test_activity_unread_tab(env, tmp_path):
         pw.expect(dms).to_have_attribute("aria-selected", "true")
         assert len(me.activity(limit=200, unread=True)) == 1          # nothing was marked read
         # a phone: Mark all as read gets its own row, nothing overflows
-        phone = open_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+        phone = open_page(token, "/#activity", phone=True)
         ptab = phone.locator('[data-af="unread"]')
         ptab.tap()
         pw.expect(ptab).to_have_text("Unread1")
@@ -399,8 +377,6 @@ def test_activity_unread_tab(env, tmp_path):
         assert ptabs.evaluate("t => t.scrollWidth > t.clientWidth")
         assert phone.evaluate("document.documentElement.scrollWidth <= innerWidth")
         assert phone.locator("#act-read-all").bounding_box()["y"] >= ptabs.bounding_box()["y"] + ptabs.bounding_box()["height"]
-        phone.screenshot(path=str(tmp_path / "unread-phone.png"))
-        browser.close()
 
 
 def test_activity_all_clamp_batching(env):
@@ -425,16 +401,9 @@ def test_activity_all_clamp_batching(env):
     me.mark_read(gen["id"], last["seq"])
     ana.post(gen["id"], "@me one unread ping")
 
-    with pw.sync_playwright() as p:
-        browser = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
-        ctx = browser.new_context(viewport={"width": 1160, "height": 820})
-        ctx.add_init_script(
-            "localStorage.setItem('msgboard:token', " + json.dumps(token) + ");"
-            "localStorage.setItem('msgboard:activity-filter', 'unread');"
-        )
-        ctx.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
-        page = ctx.new_page()
-        cdp = ctx.new_cdp_session(page)
+    with open_browser(env) as open_page:
+        page = open_page(token, size=(1160, 820), storage={"msgboard:activity-filter": "unread"})
+        cdp = page.context.new_cdp_session(page)
         cdp.send("Performance.enable")
         page.goto(env.url + "/#activity")
         pw.expect(page.locator("#activity .act")).to_have_count(1)
@@ -468,4 +437,3 @@ def test_activity_all_clamp_batching(env):
             btn.click()
             pw.expect(btn).to_have_text("Show more")
             assert body.evaluate("el => el.classList.contains('clamp')")
-        browser.close()
