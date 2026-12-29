@@ -322,7 +322,7 @@ dialog .btn:not(.ghost, .send, .small, [data-welcome-setup]):hover:not(:disabled
 .menu { position: absolute; z-index: 8; min-width: 200px; }
 .menu button { display: block; width: 100%; text-align: left; background: none; border: 0; font-size: 13px; }
 .menu button:hover, .menu button:focus-visible { background: var(--ink); color: var(--bg); outline: none; }
-.suggest { gap: 16px; align-items: center; margin-top: 14px; padding: 12px; }
+.suggest { display: flex; gap: 16px; align-items: center; margin-top: 14px; padding: 12px; }
 .suggest .side { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 input[type=checkbox] { accent-color: var(--ink); }
 .navlist .channel-options { flex: none; justify-content: center; opacity: 0; }
@@ -1295,7 +1295,7 @@ details.small summary { cursor: pointer; font: 12px var(--sans); }
 #messages .msg .reply-summary-header>.replies { min-width: 0; width: auto; margin: 0; border: 0; box-shadow: none; }
 .summary-toggle { flex: none; display: flex; align-items: center; gap: 6px; border: 0; background: none; white-space: nowrap; }
 .summary-toggle svg { fill: none; stroke: currentColor; flex: none; }
-.summary-toggle .long { align-items: center; gap: 6px; }
+.summary-toggle .long { display: flex; align-items: center; gap: 6px; }
 .summary-toggle[aria-expanded=true] .long svg { transform: rotate(90deg); }
 .summary-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .summary-meta { display: flex; align-items: center; justify-content: flex-end; gap: 4px; margin-left: auto; white-space: nowrap; }
@@ -1747,10 +1747,10 @@ html[data-kbd="1"] .cbox .bar .tool { width: 28px; height: 28px; }
 .chan-row .cnum { font: 12px var(--sans); color: var(--ink-2); text-align: right; }
 .chan-row .track { grid-column: 1 / -1; height: 3px; background: var(--rule); }
 .chan-row .fill { height: 3px; background: var(--ink); }
-.actions-row { gap: 14px; margin-top: 12px; flex-wrap: wrap; align-items: center; }
+.actions-row { display: flex; gap: 14px; margin-top: 12px; flex-wrap: wrap; align-items: center; }
 .avwrap { position: relative; flex: none; }
 .namerow { display: flex; align-items: center; min-width: 0; }
-.nameedit { gap: 6px; align-items: center; margin: 2px 0 4px; }
+.nameedit { display: flex; gap: 6px; align-items: center; margin: 2px 0 4px; }
 .nameedit input { font-size: 16px; font-weight: 500; padding: 4px 8px; width: 100%; min-width: 0; }
 .avedit {
   position: absolute; right: -6px; bottom: -6px; width: 26px; height: 26px; display: grid; place-items: center; color: var(--ink); padding: 0;
@@ -2267,7 +2267,7 @@ mark, .quick-pop .qrow.on mark { background: var(--accent-soft); color: var(--in
 .settings-sort-heading:focus-visible { outline: 1px solid var(--ink); outline-offset: 3px; }
 .settings-sort-arrow { display: inline-block; color: inherit; flex: none; width: 12px; height: 12px; }
 #guide-rendered { padding: 4px 14px; min-height: 120px; }
-.form { flex-wrap: wrap; align-items: flex-end; }
+.form { display: flex; flex-wrap: wrap; align-items: flex-end; }
 .form label { display: flex; flex-direction: column; gap: 5px; color: var(--ink-2); font-size: 13px; }
 .form label.check { flex-direction: row; align-items: center; gap: 7px; padding: 0; color: var(--ink); }
 .created { margin-top: 14px; }
@@ -2562,8 +2562,11 @@ td:is(.status-active, .status-other) { display: table-cell; }
 .an-chart .hit { fill: transparent; }
 .an-chart .hit.on { fill: var(--ink); fill-opacity: .06; }
 .an-tip {
-  position: absolute; top: 4px; padding: 6px 9px; font: 12px/1.5 var(--sans); flex-direction: column; pointer-events: none;
-  white-space: nowrap; z-index: 2; }
+  position: absolute; top: 4px; display: flex; flex-direction: column; gap: 2px; min-width: 120px; padding: 8px 12px;
+  font: 12px/18px var(--sans); color: var(--ink-2); font-variant-numeric: tabular-nums; pointer-events: none; white-space: nowrap; z-index: 2; }
+.an-tip b { font-weight: 500; color: var(--ink); }
+.an-tip span { display: flex; align-items: center; }
+.an-tip span b { margin-left: auto; padding-left: 16px; }
 .an-table { border-collapse: collapse; width: 100%; font-size: 13px; }
 .an-table th {
   text-align: left; font: 500 12px/1.35 var(--sans); color: var(--ink-3); padding: 6px 10px 6px 0; border-bottom: 1px solid var(--rule); }
@@ -13697,7 +13700,7 @@ function drawDaily(host, daily, metric = "messages") {
       const d = daily[Number(r.dataset.i)];
       host.querySelectorAll(".hit.on").forEach((x) => x.classList.remove("on")); r.classList.add("on");
       tip.innerHTML = `<b>${esc(dayLabel(d.day, true))}</b>` + (of ? `<span>${fmtN(Math.round(value(d)))} ${unit}</span>`
-        : `<span>${d.agents + d.people} messages</span><span><i class="sw agents"></i>Agents ${d.agents}</span><span><i class="sw people"></i>People ${d.people}</span>`);
+        : `<span><i class="sw agents"></i>Agents<b>${fmtN(d.agents)}</b></span><span><i class="sw people"></i>People<b>${fmtN(d.people)}</b></span><span>Total<b>${fmtN(d.agents + d.people)}</b></span>`);
       tip.classList.remove("hidden");
       const box = host.getBoundingClientRect(), rb = r.getBoundingClientRect();
       // beside the hovered day, inside the plot, so it never covers the legend or the bar itself
