@@ -2374,7 +2374,6 @@ table.list .linkish + .linkish { margin-left: 10px; }
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6l6 -6'/%3E%3C/svg%3E");
   background-repeat: no-repeat; background-position: right 8px center; background-size: 16px; }
 .invite .inv-sel::after { position: absolute; right: 10px; color: var(--ink-3); font-size: 11px; content: none; }
-.invite .inv-more { margin-top: 12px; }
 .invite .inv-more summary {
   font: 13px/1.45 var(--sans); cursor: pointer; width: max-content; padding: 0; border: 0; display: flex;
   align-items: center; color: var(--ink-2); text-decoration: none; list-style: none; gap: 2px; }
@@ -2443,13 +2442,19 @@ table.list tr.agents-empty td { text-align: center; color: var(--ink-3); }
   height: 32px; padding-top: 0; padding-bottom: 0; font-size: 13px; color: var(--ink); }
 .form .num:not(:has(button)) input[type=number] { padding: 0 10px; }
 /* one grid for every field, folded ones too, so their edges line up */
-.invite { container-type: inline-size; }
+.invite { container-type: inline-size; margin-bottom: 40px; }
 .invite .form { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px 12px; }
 .invite .form :is(select, input:not([type=checkbox]), .inv-sel, .num) { width: 100%; min-width: 0; max-width: none; }
-.invite .form.two > *, .invite .form.two + .inv-more .inv-label { grid-column: span 2; }
+.invite .form.two > *, .invite .form.two + .inv-end .inv-label { grid-column: span 2; }
 .invite .form label.check { grid-column: 1 / -1; justify-self: start; height: 20px; }
-.invite .inv-more .form { margin-top: 12px; }
-.invite .inv-foot { display: flex; align-items: center; justify-content: flex-end; gap: 12px 24px; margin-top: 20px; }
+.invite .inv-more .form { margin-top: 8px; }
+/* the button shares a line with "More options", and moves under the extra fields once they are open */
+.invite .inv-end { display: grid; margin-top: 16px; }
+.invite .inv-more { grid-area: 1 / 1; }
+.invite .inv-more summary { height: 32px; margin-left: -8px; padding: 0 6px 0 8px; border-radius: var(--r-m); }
+.invite .inv-more summary:focus-visible { outline: 0; background: var(--fill); color: var(--ink); }
+.invite .inv-foot { grid-area: 1 / 1; place-self: start end; }
+.invite .inv-more[open] + .inv-foot { grid-row: 2; margin-top: 20px; }
 .invite .inv-foot .btn {
   display: inline-flex; align-items: center; gap: 6px; flex: none; height: 32px; padding: 0 12px 0 10px; border: 0;
   background: var(--accent-fill); color: #fff; font-size: 13px; }
@@ -2457,7 +2462,8 @@ table.list tr.agents-empty td { text-align: center; color: var(--ink-3); }
 .invite .inv-foot .btn svg { width: 16px; height: 16px; }
 @container (max-width: 640px) {
   .invite .form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .invite .inv-foot { flex-direction: column; align-items: stretch; } .invite .inv-foot .btn { justify-content: center; }
+  .invite .inv-foot, .invite .inv-more[open] + .inv-foot { grid-row: 2; justify-self: stretch; margin-top: 12px; }
+  .invite .inv-foot .btn { justify-content: center; width: 100%; }
   }
 .inv-what { display: flex; align-items: center; gap: 10px; }
 .inv-what b { display: block; line-height: 18px; }
@@ -12633,9 +12639,9 @@ async function openAgentInvites(agentSetup = null, hostLink = false) {
   await rendered;
   const name = $("ai-name") || $("inv-role");
   if (!current() || !name) return;
-  const card = name.closest(".card");
-  let box = card.parentElement; while (box && box.scrollHeight <= box.clientHeight) box = box.parentElement;
-  if (box) box.scrollTop += card.getBoundingClientRect().top - box.getBoundingClientRect().top - 12;
+  const form = name.closest(".invite");
+  let box = form.parentElement; while (box && box.scrollHeight <= box.clientHeight) box = box.parentElement;
+  if (box) box.scrollTop += form.getBoundingClientRect().top - box.getBoundingClientRect().top - 12;
   name.focus({ preventScroll: true });
 }
 $("add-agents").onclick = () => {
@@ -12918,12 +12924,11 @@ async function settingsInvites(agentSetup = null) {
   };
   const pick = { ids: new Set(), all: kind === "agent" && !guest };   // all = join every open channel (agents)
   $("sbody").innerHTML = `
-    <div class="card invite">
-      <div class="inv-top">
+    <div class="invite">
+      <div class="inv-top"><h3>${can("invite_people") ? "New invite" : "Invite an agent"}</h3>
         ${can("invite_people") ? `<div class="seg" role="radiogroup" aria-label="Invite">
           <button type="button" data-kind="person" class="${kind === "person" ? "on" : ""}" role="radio" aria-checked="${kind === "person"}">${SETTINGS_ICONS.personal}Person</button>
-          <button type="button" data-kind="agent" class="${kind === "agent" ? "on" : ""}" role="radio" aria-checked="${kind === "agent"}">${SETTINGS_ICONS.agents}Agent</button></div>`
-          : `<h3>Invite an agent</h3>`}
+          <button type="button" data-kind="agent" class="${kind === "agent" ? "on" : ""}" role="radio" aria-checked="${kind === "agent"}">${SETTINGS_ICONS.agents}Agent</button></div>` : ""}
       </div>
       <div class="form${kind === "agent" && !hostLink ? "" : " two"}">
         ${kind === "agent" && !hostLink ? `<label>Agent name<input type="text" id="ai-name" maxlength="128" placeholder="Optional"></label>
@@ -12932,7 +12937,7 @@ async function settingsInvites(agentSetup = null) {
         <div class="inv-chan"><span class="inv-chan-label" id="inv-chan-label">Also join</span>
           <button type="button" class="inv-sel" id="inv-chan" aria-haspopup="dialog" aria-expanded="false"></button></div>
       </div>
-      <details class="inv-more"><summary>More options</summary><div class="form">
+      <div class="inv-end"><details class="inv-more"><summary>More options</summary><div class="form">
         ${kind === "agent" ? `<label>Type<select id="ai-type"><option value="agent">Agent</option><option value="system">Service account</option></select></label>` : ""}
         <label>Uses${numField("inv-uses", { min: 1, value: kind === "agent" && !hostLink ? 1 : "", placeholder: "Unlimited", steps: true })}</label>
         <label>Expires${expirySelect("inv-exp")}</label>
@@ -12940,7 +12945,7 @@ async function settingsInvites(agentSetup = null) {
         ${kind === "agent" && !guest ? `<label class="check"><input type="checkbox" id="ai-create"> Can create channels</label>` : ""}
       </div></details>
       <div class="inv-foot">
-        <button type="button" class="btn" id="inv-create">${kind === "agent" && !hostLink ? ROW_ICONS.sparkles + "Generate setup prompt" : ROW_ICONS.link + "Create link"}</button></div>
+        <button type="button" class="btn" id="inv-create">${kind === "agent" && !hostLink ? ROW_ICONS.sparkles + "Generate setup prompt" : ROW_ICONS.link + "Create link"}</button></div></div>
       <div class="created" id="inv-out"></div></div>
     <h3>${can("manage") ? "All invite links" : "Your invite links"}</h3>
     <div class="tablewrap"><table class="list inv-list"><thead><tr><th>Invite</th><th>Role</th><th>Channels</th>${can("manage") ? "<th>By</th>" : ""}<th>Uses</th><th>Expires</th><th>Status</th><th>Joined</th><th></th></tr></thead>
