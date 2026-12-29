@@ -1,8 +1,8 @@
-from __future__ import annotations
-
 import pytest
 
 from msgboard.client import BoardError
+
+from .conftest import open_browser
 
 
 def test_reactions_roundtrip(env):
@@ -197,7 +197,7 @@ def test_message_reactions_shorthand_and_access(env):
     assert ana.read(dm["id"])["messages"][0]["reactions"] == []
 
 
-def test_reaction_picker_on_a_phone(env, tmp_path):
+def test_reaction_picker_on_a_phone(env):
     """On a phone the picker must stay open until an emoji is chosen: opening it pops no keyboard,
     and the keyboard (which shrinks the window) or a scroll never closes it."""
     import json
@@ -206,13 +206,8 @@ def test_reaction_picker_on_a_phone(env, tmp_path):
     _, token, ana = env.human("ana")
     chan = ana.create_channel("phone")
     msg = ana.post(chan["id"], "react to me")
-    with pw.sync_playwright() as p:
-        browser = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
-        ctx = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
-        ctx.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
-        ctx.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
-        page = ctx.new_page()
-        page.goto(env.url + "/#phone")
+    with open_browser(env) as open_page:
+        page = open_page(token, "/#phone", phone=True)
         pop = page.get_by_role("dialog", name="Add reaction")
         page.locator(f'#messages [data-mid="{msg["id"]}"] .actions [data-react-pick]').tap()
         pw.expect(pop).to_be_visible()
@@ -223,7 +218,6 @@ def test_reaction_picker_on_a_phone(env, tmp_path):
         pw.expect(pop).to_be_visible()
         box = pop.bounding_box()
         assert box["y"] >= 0 and box["y"] + box["height"] <= 200   # it shrinks to fit; the grid scrolls
-        page.screenshot(path=str(tmp_path / "react-phone.png"))
         last = pop.locator(".emoji-grid [data-e]").last
         emoji = last.get_attribute("data-e")
         last.tap()                                                # reachable: scrolled into view in the grid
@@ -240,4 +234,3 @@ def test_reaction_picker_on_a_phone(env, tmp_path):
         page.locator(f'#messages [data-mid="{msg["id"]}"] .actions [data-react-pick]').tap()
         page.set_viewport_size({"width": 844, "height": 390})
         pw.expect(pop).not_to_be_visible()
-        browser.close()

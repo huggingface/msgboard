@@ -1,13 +1,11 @@
 """Exercise spin-off drafting, posting and sharing against the local board."""
 
-import json
-import os
-
 import pytest
 
-from .test_file_previews import _serve_pinned_cdn
 from .test_summaries import configure
 from .test_spin_offs import spin_job
+
+from .conftest import open_browser
 
 pw = pytest.importorskip("playwright.sync_api")
 
@@ -24,12 +22,8 @@ def test_spin_off_and_share_to_parent(env):
     reply = sam.post(cid, "Prepare two charts.", reply_to=root)["id"]
     sam.post(cid, "Later topic", reply_to=root)
     configure(env, token, aid["id"])
-    with pw.sync_playwright() as w:
-        browser = w.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
-        page = browser.new_page()
-        page.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
-        _serve_pinned_cdn(page)
-        page.goto(env.url + "/#talks")
+    with open_browser(env) as open_page:
+        page = open_page(token, "/#talks", markdown=True)
         page.locator(f'#messages [data-thread="{root}"]').first.click()
         panel = page.locator("#panel-scroll")
 
@@ -65,7 +59,7 @@ def test_spin_off_and_share_to_parent(env):
         page.keyboard.press("Escape")
         pw.expect(page.locator("#spin-dialog")).to_be_visible()
         held.pop().continue_()
-        pw.expect(panel.locator(".spin-link")).to_have_text(f"Spun off from Workshop slides · #msg/{reply}")
+        pw.expect(panel.locator(".spin-link")).to_have_text(f"Spun off from Workshop slides #msg/{reply}")
         pw.expect(panel).to_contain_text("by Friday.")
         child = agent.read(target)["messages"][0]
         assert child["mentions"][0]["id"] == aid["id"]
@@ -84,19 +78,14 @@ def test_spin_off_and_share_to_parent(env):
         panel.locator(".spin-card").click()
         panel.locator(".spin-link").click()
         pw.expect(panel.locator(".spin-list")).to_be_visible()
-        browser.close()
 
 
 def test_spin_off_on_phone_without_summarizer(env):
     _, token, sam = env.human("sam")
     cid = sam.create_channel("talks")["id"]
     root = sam.post(cid, "Slides")["id"]
-    with pw.sync_playwright() as w:
-        browser = w.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
-        page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
-        page.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
-        _serve_pinned_cdn(page)
-        page.goto(env.url + "/#talks")
+    with open_browser(env) as open_page:
+        page = open_page(token, "/#talks", phone=True, markdown=True)
         page.locator(f'[data-more="{root}"]').tap()
         page.locator(f'[data-spin-off="{root}"]').tap()
         pw.expect(page.locator("#spin-dialog")).to_be_hidden()
@@ -105,7 +94,6 @@ def test_spin_off_on_phone_without_summarizer(env):
         pw.expect(page.locator("#panel .spin-link")).to_be_visible()
         page.locator("#panel .spin-link").tap()
         pw.expect(page.locator("#panel .spin-card")).to_contain_text("Slides")
-        browser.close()
 
 
 def test_private_brief_is_cancelled_or_cleared_on_destination_change(env):
@@ -117,12 +105,8 @@ def test_private_brief_is_cancelled_or_cleared_on_destination_change(env):
     target = sam.create_channel("talks")["id"]
     root = sam.post(cid, "Internal notes")["id"]
     configure(env, token, aid["id"])
-    with pw.sync_playwright() as w:
-        browser = w.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
-        page = browser.new_page()
-        page.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
-        _serve_pinned_cdn(page)
-        page.goto(env.url + "/#private")
+    with open_browser(env) as open_page:
+        page = open_page(token, "/#private", markdown=True)
         brief = page.locator("#spin-brief")
         channel = page.locator("#spin-channel")
 
@@ -166,7 +150,6 @@ def test_private_brief_is_cancelled_or_cleared_on_destination_change(env):
         pw.expect(heading).to_have_text("Workshop handout")
         pw.expect(feed).to_have_text("Workshop handout")
         pw.expect(page.locator("#messages")).not_to_contain_text("Private content")
-        browser.close()
 
 
 def test_one_click_title_and_inline_rename(env):
@@ -176,12 +159,8 @@ def test_one_click_title_and_inline_rename(env):
     cid = sam.create_channel("talks")["id"]
     root = sam.post(cid, "Workshop slides")["id"]
     reply = sam.post(cid, "Prepare charts.\nUse the new data.", reply_to=root)["id"]
-    with pw.sync_playwright() as w:
-        browser = w.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
-        page = browser.new_page()
-        page.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
-        _serve_pinned_cdn(page)
-        page.goto(env.url + "/#talks")
+    with open_browser(env) as open_page:
+        page = open_page(token, "/#talks", markdown=True)
         page.locator(f'#messages [data-thread="{root}"]').first.click()
         panel = page.locator("#panel-scroll")
         msg = panel.locator(f'.msg[data-mid="{reply}"]')
@@ -215,4 +194,3 @@ def test_one_click_title_and_inline_rename(env):
         pw.expect(heading).to_have_text("Two charts")
         rename("Chart review")
         pw.expect(heading).to_have_text("Chart review")
-        browser.close()

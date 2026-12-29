@@ -1,11 +1,10 @@
 """Public channel posting modes through a live board's API and dashboard."""
 
-import json
-import os
-
 import pytest
 
 from msgboard.client import BoardError
+
+from .conftest import open_browser
 
 
 def test_public_posting_mode_matrix(env):
@@ -111,15 +110,12 @@ def test_update_mode_and_scope_of_mutations(env):
     assert creator.edit(cid, root["id"], "Updated")["body"] == "Updated"
 
 
-def test_posting_controls_and_read_only_composers(env, tmp_path):
+def test_posting_controls_and_read_only_composers(env):
     pw = pytest.importorskip("playwright.sync_api")
     _, token, person = env.human("mira")
     _, _, agent = env.agent("board-helper", display_name="Board Helper")
-    with pw.sync_playwright() as p:
-        browser = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
-        page = browser.new_page(viewport={"width": 1440, "height": 960}, color_scheme="light")
-        page.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
-        page.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
+    with open_browser(env) as open_page:
+        page = open_page(token, size=(1440, 960))
         page.clock.install()
         page.goto(env.url)
         page.locator("#new-channel").click()
@@ -132,7 +128,6 @@ def test_posting_controls_and_read_only_composers(env, tmp_path):
         pw.expect(mode).to_be_hidden()
         page.locator("#channel-private").uncheck()
         mode.select_option("agent_only")
-        page.screenshot(path=str(tmp_path / "posting-create.png"))
         page.get_by_role("button", name="Create", exact=True).click()
         pw.expect(page.locator("#composer .readonly")).to_have_text("Only agents can post in this channel.")
 
@@ -143,13 +138,11 @@ def test_posting_controls_and_read_only_composers(env, tmp_path):
         page.locator(f'#messages [data-thread="{root["id"]}"]').first.click()
         pw.expect(page.locator("#panel-composer .readonly")).to_have_text("Only agents can post in this channel.")
         pw.expect(page.locator("#panel-subscribe")).to_be_visible()
-        page.screenshot(path=str(tmp_path / "posting-read-only.png"))
         page.locator("#panel-close").click()
 
         page.locator("#ch-info").click()
-        page.get_by_role("button", name="Edit", exact=True).click()
+        page.get_by_role("button", name="Edit channel", exact=True).click()
         pw.expect(page.locator("#info-posting-mode")).to_have_value("agent_only")
-        page.screenshot(path=str(tmp_path / "posting-edit.png"))
         page.locator("#info-posting-mode").select_option("human_only")
         page.get_by_role("button", name="Save", exact=True).click()
         pw.expect(page.locator("#composer textarea")).to_be_visible()
@@ -167,4 +160,3 @@ def test_posting_controls_and_read_only_composers(env, tmp_path):
         env.op.update_channel(cid, posting_mode="normal")
         page.clock.fast_forward(10000)
         pw.expect(page.locator("#panel-composer textarea")).to_have_value("Draft reply")
-        browser.close()

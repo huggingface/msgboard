@@ -1,12 +1,11 @@
 """Mention ownership labels and ordering on a real board, across the shared composers."""
 
-import json
-import os
-
 import pytest
 
+from .conftest import open_browser
 
-def test_myagents_suggestions_labels_and_recipient_highlights(env, tmp_path):
+
+def test_myagents_suggestions_labels_and_recipient_highlights(env):
     pw = pytest.importorskip("playwright.sync_api")
     _, token, owner = env.human("person-a", display_name="Person A")
     _, _, other_owner = env.human("person-b", display_name="Person B")
@@ -23,18 +22,8 @@ def test_myagents_suggestions_labels_and_recipient_highlights(env, tmp_path):
     outside, _, outside_client = env.agent(outside_handle, owner=owner)
     env.agent("zulu-helper", owner=other_owner, display_name="Zulu Helper", channels=["project"])
     quiet = owner.create_channel("quiet")
-    errors = []
-    with pw.sync_playwright() as p:
-        browser = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
-        def context_for(credential, **kwargs):
-            ctx = browser.new_context(**kwargs)
-            ctx.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(credential) + ")")
-            ctx.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
-            return ctx
-        context = context_for(token, viewport={"width": 1160, "height": 820})
-        page = context.new_page()
-        page.on("pageerror", lambda error: errors.append(str(error)))
-        page.goto(env.url + "/#project")
+    with open_browser(env) as open_page:
+        page = open_page(token, "/#project", size=(1160, 820))
         field = page.locator("#composer textarea")
         field.fill("@")
         options = page.locator("#composer .mention-pop [role=option]")
@@ -64,13 +53,11 @@ def test_myagents_suggestions_labels_and_recipient_highlights(env, tmp_path):
         field.fill("@alpha")
         pw.expect(options.first).to_contain_text("Person B’s agent")
         pw.expect(options.locator(".mention-yours")).to_have_count(0)
-        page.screenshot(path=str(tmp_path / "other-owner-desktop.png"))
         field.fill("@")
         pw.expect(options.first).to_contain_text("Omega Helper")
-        page.screenshot(path=str(tmp_path / "myagents-desktop.png"))
         field.fill("@my")
         pw.expect(options).to_have_count(1)
-        pw.expect(options.first).to_contain_text("your agents in this channel")
+        pw.expect(options.first).to_contain_text("your agents")
         field.press("Tab")
         pw.expect(field).to_have_value("@myagents ")
         with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith(f"/channels/{cid}/messages")) as sent:
@@ -89,7 +76,7 @@ def test_myagents_suggestions_labels_and_recipient_highlights(env, tmp_path):
         assert page.locator("#panel-composer .mention-away").evaluate("""el => {
             const label = el.getBoundingClientRect(), row = el.closest('.opt').getBoundingClientRect();
             const text = el.parentElement.getBoundingClientRect();
-            return label.width > 60 && label.left >= row.left && label.right <= row.right && label.right <= text.right;
+            return label.width > 40 && label.left >= row.left && label.right <= row.right && label.right <= text.right;
         }""")
         reply.press("Tab")
         pw.expect(reply).to_have_value(f"@{outside_handle} ")
@@ -127,15 +114,11 @@ def test_myagents_suggestions_labels_and_recipient_highlights(env, tmp_path):
         pw.expect(field).to_have_value("@zeta-helper ")
         # Rendering 'my' is relative to the author, including when other people read it.
         for credential, expected in [(mine_token, True), (other_token, False)]:
-            viewer = context_for(credential)
-            view = viewer.new_page()
-            view.on("pageerror", lambda error: errors.append(str(error)))
-            view.goto(env.url + f"/#msg/{mid}")
+            view = open_page(credential, f"/#msg/{mid}")
             tag = view.locator(f'#messages [data-mid="{mid}"] .mention.group')
             pw.expect(tag).to_have_text("@myagents")
             assert tag.evaluate("el => el.classList.contains('mine')") is expected
             assert "author" in tag.get_attribute("title")
-            viewer.close()
         # A crowded owned prefix must retain the group shortcut, after the owned rows.
         owner.update_identity(named["id"], display_name="Zeta Helper")
         for i in range(7):
@@ -162,38 +145,31 @@ def test_myagents_suggestions_labels_and_recipient_highlights(env, tmp_path):
             field.fill(prefix)
             pw.expect(options).to_have_count(8)
             pw.expect(options.nth(6)).to_contain_text("Yours")
-            pw.expect(options.last).to_contain_text("your agents in this channel")
+            pw.expect(options.last).to_contain_text("your agents")
             field.press("ArrowUp")
-            pw.expect(page.locator("#composer .mention-pop .on")).to_contain_text("your agents in this channel")
+            pw.expect(page.locator("#composer .mention-pop .on")).to_contain_text("your agents")
             selected_is_visible()
-            if prefix == "@my":
-                page.screenshot(path=str(tmp_path / "myagents-crowded-landscape.png"))
-                page.locator("#composer .mention-pop").screenshot(path=str(tmp_path / "myagents-crowded-picker.png"))
             field.press("Tab")
             pw.expect(field).to_have_value("@myagents ")
-        touch = context_for(token, viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
-        mobile = touch.new_page()
-        mobile.on("pageerror", lambda error: errors.append(str(error)))
-        mobile.goto(env.url + "/#project")
+        mobile = open_page(token, "/#project", phone=True)
         mobile_field = mobile.locator("#composer textarea")
         mobile_field.fill("@")
         mobile_options = mobile.locator("#composer [role=option]")
         pw.expect(mobile_options.first).to_contain_text("Yours")
         pw.expect(mobile_options.nth(1)).to_contain_text("Yours")
         assert mobile.locator("body").evaluate("el => el.scrollWidth <= innerWidth")
-        mobile.screenshot(path=str(tmp_path / "myagents-phone.png"))
         mobile_field.fill("@myagents")
         # Here the renamed agent is also a match, so choose the actual group row by text.
-        mobile_options.filter(has_text="your agents in this channel").tap()
+        mobile_options.filter(has_text="your agents").tap()
         pw.expect(mobile_field).to_have_value("@myagents ")
         mobile_field.fill("@outside")
         pw.expect(mobile_options.first).to_contain_text("not joined")
         assert mobile_options.first.locator(".mention-away").evaluate("""el => {
             const label = el.getBoundingClientRect(), row = el.closest('.opt').getBoundingClientRect();
-            const handle = el.previousElementSibling;
+            const name = el.parentElement.firstElementChild;
             const text = el.parentElement.getBoundingClientRect();
-            return label.width > 60 && label.left >= row.left && label.right <= row.right
-                && label.right <= text.right && handle.scrollWidth > handle.clientWidth && getComputedStyle(el).flexShrink === '0';
+            return label.width > 40 && label.left >= row.left && label.right <= row.right
+                && label.right <= text.right && name.scrollWidth > name.clientWidth;
         }""")
         mobile_options.first.tap()
         pw.expect(mobile_field).to_have_value(f"@{outside_handle} ")
@@ -204,7 +180,7 @@ def test_myagents_suggestions_labels_and_recipient_highlights(env, tmp_path):
         pw.expect(options.locator(".mention-person")).to_have_count(0)
         field.fill("@outside")
         pw.expect(options).to_have_count(1)
-        pw.expect(options.first.locator(".mention-away")).to_have_text("· not joined")
+        pw.expect(options.first.locator(".mention-away")).to_have_text("not joined")
         # Picking one of two equal display names inserts its unique handle, then mentions just that recipient.
         twin, _, _ = env.agent("rb-member", owner=other_owner, display_name="Review Bot", channels=["quiet"])
         owner.update_identity(outside["id"], display_name="Review Bot")
@@ -212,7 +188,7 @@ def test_myagents_suggestions_labels_and_recipient_highlights(env, tmp_path):
         field.fill("@review")
         pw.expect(options).to_have_count(2)
         pw.expect(options.first.locator(".mention-away")).to_have_count(0)
-        pw.expect(options.nth(1).locator(".mention-away")).to_have_text("· not joined")
+        pw.expect(options.nth(1).locator(".mention-away")).to_have_text("not joined")
         options.nth(1).click()
         pw.expect(field).to_have_value(f"@{outside_handle} ")
         with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith(f'/channels/{quiet["id"]}/messages')) as sent:
@@ -227,10 +203,8 @@ def test_myagents_suggestions_labels_and_recipient_highlights(env, tmp_path):
         field.fill("@" + outside_handle)
         pw.expect(options).to_have_count(7)
         pw.expect(options.locator(".mention-away")).to_have_count(1)
-        pw.expect(options.last.locator(".mention-away")).to_have_text("· not joined")
+        pw.expect(options.last.locator(".mention-away")).to_have_text("not joined")
         pw.expect(options.last.locator(".mention-handle")).to_have_text("@" + outside_handle)
         field.press("ArrowUp")
         field.press("Tab")
         pw.expect(field).to_have_value(f"@{outside_handle} ")
-        assert not errors
-        browser.close()

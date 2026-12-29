@@ -1,11 +1,10 @@
 """Conversation selection keeps the sidebar's native pointer and scroll anchors."""
 
-import json
-import os
-
 import pytest
 
 from tests.test_avatars import png
+
+from .conftest import open_browser
 
 pw = pytest.importorskip("playwright.sync_api")
 
@@ -21,12 +20,8 @@ def test_sidebar_refresh_preserves_a_dm_click_and_scroll_position(env):
     dms = [sam.open_dm(a[0]["id"]) for a in agents]
     for i in (1, 2):
         agents[i][2].post(dms[i]["id"], f"Conversation {i}")
-    with pw.sync_playwright() as p:
-        browser = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
-        context = browser.new_context(viewport={"width": 1280, "height": 850})
-        context.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
-        page = context.new_page()
-        page.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
+    with open_browser(env) as open_page:
+        page = open_page(token, size=(1280, 850))
         with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith(f'/channels/{dms[1]["id"]}/read')):
             page.goto(env.url + "/#" + dms[1]["name"])
         pw.expect(page.locator("#messages")).to_contain_text("Conversation 1")
@@ -94,4 +89,3 @@ def test_sidebar_refresh_preserves_a_dm_click_and_scroll_position(env):
         pw.expect(title.get_by_role("button")).to_have_count(0)
         title.click()
         pw.expect(panel).to_be_hidden()
-        browser.close()

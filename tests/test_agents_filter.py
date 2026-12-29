@@ -1,20 +1,12 @@
-"""Admin Settings -> Agents owner + name filter bar (Option A) browser tests."""
-
-import json
-import os
+"""Admin Settings -> Agents owner and name filters (browser tests)."""
 
 import pytest
 
 from msgboard import db
 
+from .conftest import open_browser
+
 pw = pytest.importorskip("playwright.sync_api")
-
-
-def _new_context(browser, token, **kwargs):
-    ctx = browser.new_context(**kwargs)
-    ctx.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
-    ctx.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
-    return ctx
 
 
 def test_admin_agents_filter_bar_interactions_mutations_and_edge_cases(env):
@@ -27,15 +19,8 @@ def test_admin_agents_filter_bar_interactions_mutations_and_edge_cases(env):
     env.agent("car-alpha", owner=carlos_c, display_name="Alpha Helper")
     env.agent("car-beta", owner=carlos_c, display_name="Beta Watch", identity_type="system")
     zara_sync, _, _ = env.agent("zara-sync", owner=zara_c, display_name="Sync Bot")
-
-    errors = []
-    with pw.sync_playwright() as p:
-        browser = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
-        ctx = _new_context(browser, lewis_token, viewport={"width": 1200, "height": 860})
-        page = ctx.new_page()
-        page.on("pageerror", lambda err: errors.append(str(err)))
-
-        page.goto(env.url + "/#settings")
+    with open_browser(env) as open_page:
+        page = open_page(lewis_token, "/#settings", size=(1200, 860))
         page.locator('#settings [data-tab="agents"]').click()
 
         bar = page.locator("#agents-filter-bar")
@@ -49,25 +34,23 @@ def test_admin_agents_filter_bar_interactions_mutations_and_edge_cases(env):
         pw.expect(rows).to_have_count(5)
         pw.expect(mine_btn).to_have_text("Mine 2")
         pw.expect(mine_btn).to_have_attribute("aria-pressed", "false")
-        pw.expect(meta).to_have_text("5 agents")
+        pw.expect(meta).to_be_empty()   # the owner menu already says how many there are
         pw.expect(meta.locator("[data-agents-clear]")).to_have_count(0)
 
         # Dropdown order: All owners, current admin pinned first with (you), others alphabetical, no Unowned.
         option_texts = owner_sel.locator("option").all_inner_texts()
         assert option_texts == [
-            "All owners · 5",
-            "Lewis (you) · 2",
-            "Carlos · 2",
-            "Zara · 1",
+            "All owners (5)",
+            "Lewis, you (2)",
+            "Carlos (2)",
+            "Zara (1)",
         ]
         assert owner_sel.locator('option[value="unowned"]').count() == 0
 
         # One-click Mine toggle on and back off.
         mine_btn.click()
         pw.expect(mine_btn).to_have_attribute("aria-pressed", "true")
-        assert mine_btn.evaluate("el => el.classList.contains('on')")
         pw.expect(owner_sel).to_have_value(str(lewis["id"]))
-        assert owner_sel.evaluate("el => el.classList.contains('filtered')")
         pw.expect(rows).to_have_count(2)
         pw.expect(page.locator("#agents-tbody")).to_contain_text("Eval Runner")
         pw.expect(page.locator("#agents-tbody")).to_contain_text("Triage Bot")
@@ -78,7 +61,7 @@ def test_admin_agents_filter_bar_interactions_mutations_and_edge_cases(env):
         pw.expect(mine_btn).to_have_attribute("aria-pressed", "false")
         pw.expect(owner_sel).to_have_value("all")
         pw.expect(rows).to_have_count(5)
-        pw.expect(meta).to_have_text("5 agents")
+        pw.expect(meta).to_be_empty()   # the owner menu already says how many there are
 
         # Owner dropdown selection + preserving OWNER profile click.
         owner_sel.select_option(str(carlos["id"]))
@@ -202,7 +185,7 @@ def test_admin_agents_filter_bar_interactions_mutations_and_edge_cases(env):
         # Re-enter Agents tab so it fetches the updated principal list (preserving active filter, then clearing).
         page.locator('#settings [data-tab="people"]').click()
         page.locator('#settings [data-tab="agents"]').click()
-        pw.expect(owner_sel.locator('option[value="unowned"]')).to_have_text("Unowned · 1")
+        pw.expect(owner_sel.locator('option[value="unowned"]')).to_have_text("Unowned (1)")
         meta.locator("[data-agents-clear]").click()
         owner_sel.select_option("unowned")
         pw.expect(rows).to_have_count(1)
@@ -234,44 +217,29 @@ def test_admin_agents_filter_bar_interactions_mutations_and_edge_cases(env):
         page.locator('#settings [data-tab="people"]').click()
         page.locator('#settings [data-tab="agents"]').click()
         pw.expect(owner_sel).to_have_value(str(zara["id"]))
-        pw.expect(owner_sel.locator(f'option[value="{carlos["id"]}"]')).to_have_text("Carlos · 3")
+        pw.expect(owner_sel.locator(f'option[value="{carlos["id"]}"]')).to_have_text("Carlos (3)")
         pw.expect(page.locator("#agents-tbody tr.agents-empty")).to_be_visible()
         pw.expect(meta).to_contain_text("Showing 0 of 5")
         page.locator("#agents-tbody tr.agents-empty [data-agents-clear]").click()
         pw.expect(rows).to_have_count(5)
         assert owner_sel.locator(f'option[value="{zara["id"]}"]').count() == 0
 
-        # Admin with 0 owned agents still gets pinned "(you) · 0" and clean Mine empty state.
-        op_ctx = _new_context(browser, env.operator_token, viewport={"width": 1200, "height": 860})
-        op_page = op_ctx.new_page()
-        op_page.on("pageerror", lambda err: errors.append(str(err)))
-        op_page.goto(env.url + "/#settings")
+        # Admin with 0 owned agents still gets pinned ", you (0)" and clean Mine empty state.
+        op_page = open_page(env.operator_token, "/#settings", size=(1200, 860))
         op_page.locator('#settings [data-tab="agents"]').click()
         pw.expect(op_page.locator("#agents-mine")).to_have_text("Mine 0")
         op_page.locator("#agents-mine").click()
-        pw.expect(op_page.locator("#agents-owner")).to_contain_text(f"{env.op.me()['external_id']} (you) · 0")
+        pw.expect(op_page.locator("#agents-owner")).to_contain_text(f"{env.op.me()['external_id']}, you (0)")
         pw.expect(op_page.locator("#agents-tbody tr.agents-empty")).to_be_visible()
         pw.expect(op_page.locator("#agents-meta")).to_contain_text("Showing 0 of 5")
-        op_ctx.close()
 
         # Dark mode + narrow mobile viewport stay free of page overflow.
-        dark_ctx = _new_context(
-            browser, lewis_token, viewport={"width": 390, "height": 844},
-            color_scheme="dark", is_mobile=True, has_touch=True,
-        )
-        mobile = dark_ctx.new_page()
-        mobile.on("pageerror", lambda err: errors.append(str(err)))
-        mobile.goto(env.url + "/#settings")
+        mobile = open_page(lewis_token, "/#settings", phone=True, color_scheme="dark")
         mobile.locator('#settings [data-tab="agents"]').click()
         pw.expect(mobile.locator("#agents-filter-bar")).to_be_visible()
         mobile.locator("#agents-mine").click()
         pw.expect(mobile.locator("#agents-tbody tr")).to_have_count(2)
         assert mobile.locator("body").evaluate("el => el.scrollWidth <= innerWidth")
-        dark_ctx.close()
-
-        ctx.close()
-        browser.close()
-    assert not errors
 
 
 def test_non_admin_my_agents_can_reactivate_only_their_agents(env):
@@ -284,18 +252,8 @@ def test_non_admin_my_agents_can_reactivate_only_their_agents(env):
     carlos_c.update_identity(carlos_bot["id"], disabled=True)
     with env.http(carlos_token) as http:
         assert http.patch(f'/principals/{lewis_bot["id"]}', json={"disabled": False}).status_code == 403
-
-    errors = []
-    with pw.sync_playwright() as p:
-        browser = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
-        ctx = _new_context(
-            browser, carlos_token, viewport={"width": 390, "height": 844},
-            color_scheme="dark", is_mobile=True, has_touch=True,
-        )
-        page = ctx.new_page()
-        page.on("pageerror", lambda err: errors.append(str(err)))
-
-        page.goto(env.url + "/#settings")
+    with open_browser(env) as open_page:
+        page = open_page(carlos_token, "/#settings", phone=True, color_scheme="dark")
         agents_tab = page.locator('#settings [data-tab="agents"]')
         pw.expect(agents_tab).to_have_text("My agents")
         agents_tab.click()
@@ -317,7 +275,3 @@ def test_non_admin_my_agents_can_reactivate_only_their_agents(env):
         pw.expect(rows).to_have_count(2)
         pw.expect(rows.filter(has_text="Carlos Bot")).to_contain_text("deactivate")
         pw.expect(deactivated).to_be_hidden()
-
-        ctx.close()
-        browser.close()
-    assert not errors

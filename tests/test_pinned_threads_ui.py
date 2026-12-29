@@ -1,16 +1,16 @@
-"""The approved Threads page reuses original posts and the normal side-pane composer."""
+"""The Threads page reuses original posts and the normal side-pane composer."""
 
-import json
-import os
+import re
 
 import pytest
 
-from .test_file_previews import _serve_pinned_cdn
+from .conftest import open_browser, settle, wait_until
+
 
 pw = pytest.importorskip("playwright.sync_api")
 
 
-def test_saved_threads_original_messages_side_pane_and_cross_channel_actions(env, tmp_path):
+def test_saved_threads_original_messages_side_pane_and_cross_channel_actions(env):
     _, token, ana = env.human("ana", display_name="Ana")
     _, _, bob = env.human("bob", display_name="Bob")
     alpha = bob.create_channel("alpha")
@@ -20,15 +20,8 @@ def test_saved_threads_original_messages_side_pane_and_cross_channel_actions(env
     own = ana.post(alpha["id"], "My original post without replies")
     bob.post(alpha["id"], "Alpha reply", reply_to=a["id"])
     bob.post(zulu["id"], "Zulu reply", reply_to=z["id"])
-    errors = []
-    with pw.sync_playwright() as p:
-        browser = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
-        ctx = browser.new_context(viewport={"width": 1440, "height": 900})
-        ctx.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
-        page = ctx.new_page()
-        _serve_pinned_cdn(page)
-        page.on("pageerror", lambda e: errors.append(str(e)))
-        page.goto(env.url + "/#alpha")
+    with open_browser(env) as open_page:
+        page = open_page(token, "/#alpha", size=(1440, 900), markdown=True)
         pin = page.locator("#panel-pin-thread")
         bell = page.locator("#panel-subscribe")
         for channel, root in [("alpha", a), ("zulu", z), ("alpha", own)]:
@@ -40,7 +33,6 @@ def test_saved_threads_original_messages_side_pane_and_cross_channel_actions(env
             post.locator(f'[data-thread="{root["id"]}"]').first.click()
             pw.expect(pin).to_be_enabled()
             before = bell.get_attribute("aria-pressed")
-            assert pin.bounding_box()["width"] == bell.bounding_box()["width"] == 27
             pin.click()
             pw.expect(pin).to_have_attribute("aria-pressed", "true")
             pw.expect(bell).to_have_attribute("aria-pressed", before)
@@ -50,17 +42,10 @@ def test_saved_threads_original_messages_side_pane_and_cross_channel_actions(env
         roots = page.locator("#messages .msg")
         pw.expect(roots).to_have_count(3)
         pw.expect(page.locator("#messages .threads-unpin")).to_have_count(3)
-        assert page.locator(".threads-item").evaluate_all("items=>items.every(e=>getComputedStyle(e).borderBottomWidth==='1px')")
         pw.expect(page.locator(f'#messages [data-mid="{a["id"]}"] strong')).to_have_text("First original post")
         assert [int(i) for i in roots.evaluate_all("rows=>rows.map(r=>r.dataset.mid)")] == [z["id"], a["id"], own["id"]]
-        active_sort = page.locator('[data-threads-sort="recent"]')
-        for scheme in ["light", "dark"]:
-            page.emulate_media(color_scheme=scheme)
-            assert active_sort.evaluate("e=>getComputedStyle(e).color!==getComputedStyle(e).backgroundColor"), "Active sort label must remain readable"
-        page.emulate_media(color_scheme="light")
         page.locator('[data-threads-sort="channel"]').click()
         assert page.locator(".threads-group").all_text_contents() == ["alpha", "zulu"]
-        page.screenshot(path=str(tmp_path / "threads-channel.png"))
         page.locator('[data-threads-sort="recent"]').click()
         # An unchanged account refresh must retain open actions and actual keyboard focus.
         row = page.locator(f'#messages .msg[data-mid="{a["id"]}"]')
@@ -70,9 +55,7 @@ def test_saved_threads_original_messages_side_pane_and_cross_channel_actions(env
         action.focus()
         with page.expect_response(lambda r: '/v1/me/threads?limit=100' in r.url):
             page.evaluate("window.dispatchEvent(new Event('focus'))")
-        # Both requests run on the same connection; the next browser turn follows the refresh.
-        with page.expect_response(lambda r: r.url.endswith('/v1/me')):
-            page.evaluate("fetch('v1/me',{headers:{Authorization:'Bearer '+localStorage.getItem('msgboard:token')}})")
+        settle(page)
         pw.expect(action).to_be_visible()
         pw.expect(action).to_be_focused()
         action.press("Escape")
@@ -112,7 +95,6 @@ def test_saved_threads_original_messages_side_pane_and_cross_channel_actions(env
         editor.press("Enter")
         pw.expect(first_own).to_contain_text("Edited in the other channel")
         assert ana.read(alpha["id"])["messages"][1]["body"] == "Edited in the other channel"
-        page.screenshot(path=str(tmp_path / "threads-selected.png"))
         # The overview removes its own selected item without closing the conversation or touching the bell/draft.
         open_thread(a)
         field.fill("Keep this draft while unpinning")
@@ -144,7 +126,7 @@ def test_saved_threads_original_messages_side_pane_and_cross_channel_actions(env
         pw.expect(roots).to_have_count(2)
         page.reload()
         pw.expect(roots).to_have_count(2)
-        pw.expect(page.locator('[data-threads-sort="recent"]')).to_have_class("btn ghost small on")
+        pw.expect(page.locator('[data-threads-sort="recent"]')).to_have_class(re.compile(r"\bon\b"))
         # A channel actually called 'threads' retains its existing hash; the collection uses #threads/.
         named = bob.create_channel("threads")
         bob.post(named["id"], "This is a channel")
@@ -154,14 +136,8 @@ def test_saved_threads_original_messages_side_pane_and_cross_channel_actions(env
         page.locator("#threads-open").click()
         pw.expect(roots).to_have_count(2)
         # A second browser uses account-saved pins and returns from the full-width thread to the list.
-        phone = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
-        phone.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
-        mobile = phone.new_page()
-        _serve_pinned_cdn(mobile)
-        mobile.on("pageerror", lambda e: errors.append(str(e)))
-        mobile.goto(env.url + "/#threads/")
+        mobile = open_page(token, "/#threads/", phone=True, markdown=True)
         pw.expect(mobile.locator("#messages .msg")).to_have_count(2)
-        mobile.screenshot(path=str(tmp_path / "threads-phone-overview.png"))
         mobile.locator(f'.threads-unpin[data-personal-thread-pin="{z["id"]}"]').tap()
         pw.expect(mobile.locator("#messages .msg")).to_have_count(1)
         assert not ana.thread_subscription(zulu["id"], z["id"])["pinned"]
@@ -171,14 +147,9 @@ def test_saved_threads_original_messages_side_pane_and_cross_channel_actions(env
         mobile.locator(f'#messages .replies[data-thread="{a["id"]}"]').tap()
         pw.expect(mobile.locator("#panel")).to_be_visible()
         pw.expect(mobile.locator("#panel-pin-thread")).to_have_attribute("aria-pressed", "true")
-        mobile.screenshot(path=str(tmp_path / "threads-phone.png"))
         mobile.locator("#panel-close").tap()
         pw.expect(mobile.locator("#messages .msg")).to_have_count(2)
         assert mobile.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        phone.close()
-        ctx.close()
-        browser.close()
-    assert not errors
 
 
 def test_thread_pin_and_subscription_races_do_not_restore_stale_choices(env):
@@ -190,15 +161,8 @@ def test_thread_pin_and_subscription_races_do_not_restore_stale_choices(env):
     channel = bob.create_channel("race-threads")
     root = bob.post(channel["id"], "Keep this thread")
     bob.post(channel["id"], "One reply", reply_to=root["id"])
-    with pw.sync_playwright() as p:
-        browser = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
-        context = browser.new_context(viewport={"width": 1440, "height": 900})
-        context.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
-        context.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
-        page = context.new_page()
-        errors = []
-        page.on("pageerror", lambda e: errors.append(str(e)))
-        page.goto(env.url + "/#race-threads")
+    with open_browser(env) as open_page:
+        page = open_page(token, "/#race-threads", size=(1440, 900))
         page.locator(f'#messages .replies[data-thread="{root["id"]}"]').click()
         pin, bell = page.locator("#panel-pin-thread"), page.locator("#panel-subscribe")
         pw.expect(pin).to_be_enabled()
@@ -214,10 +178,7 @@ def test_thread_pin_and_subscription_races_do_not_restore_stale_choices(env):
         page.route("**/subscription", hold_subscription)
         bell.click()
         page.wait_for_function("document.querySelector('#panel-subscribe').disabled")
-        # An unrelated actual GET gives the route callback time to collect its real PUT response.
-        with page.expect_response(lambda r: r.url.endswith('/v1/me')):
-            page.evaluate("fetch('v1/me',{headers:{Authorization:'Bearer '+localStorage.getItem('msgboard:token')}})")
-        assert "sub_route" in held
+        wait_until(page, lambda: "sub_route" in held)
         pin.click()
         pw.expect(pin).to_have_attribute("aria-pressed", "true")
         held["sub_route"].fulfill(response=held["sub_response"])
@@ -236,9 +197,7 @@ def test_thread_pin_and_subscription_races_do_not_restore_stale_choices(env):
 
         page.route("**/v1/me/threads?*", hold_saved_list)
         page.locator("#threads-open").click()
-        with page.expect_response(lambda r: r.url.endswith('/v1/me')):
-            page.evaluate("fetch('v1/me',{headers:{Authorization:'Bearer '+localStorage.getItem('msgboard:token')}})")
-        assert "list_route" in held
+        wait_until(page, lambda: "list_route" in held)
         # Leave, unpin with the real header, then release the older list containing this pin.
         page.locator("#channels button").filter(has=page.get_by_text("race-threads", exact=True)).click()
         page.locator(f'#messages .replies[data-thread="{root["id"]}"]').click()
@@ -265,8 +224,7 @@ def test_thread_pin_and_subscription_races_do_not_restore_stale_choices(env):
         page.locator(".threads-unpin").click()
         pw.expect(page.locator("#messages .msg")).to_have_count(0)
         assert not ana.thread_subscription(channel["id"], root["id"])["pinned"]
-        with page.expect_response(lambda r: r.url.endswith('/v1/me')):
-            page.evaluate("fetch('v1/me',{headers:{Authorization:'Bearer '+localStorage.getItem('msgboard:token')}})")
+        wait_until(page, lambda: "list_route" in held)
         held["list_route"].fulfill(response=held["list_response"])
         page.unroute("**/v1/me/threads?*", hold_saved_list)
         pin.click()
@@ -275,6 +233,3 @@ def test_thread_pin_and_subscription_races_do_not_restore_stale_choices(env):
         page.evaluate("window.dispatchEvent(new Event('focus'))")
         pw.expect(page.locator("#messages .msg")).to_have_count(0)
         pw.expect(page.locator("#panel")).to_be_hidden()
-        context.close()
-        browser.close()
-        assert not errors

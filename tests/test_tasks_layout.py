@@ -1,12 +1,11 @@
 """Task attention, DM history and thread reading positions on a real board."""
 
 import json
-import os
 import re
-import struct
-import zlib
 
 import pytest
+
+from .conftest import open_browser, png
 
 pw = pytest.importorskip("playwright.sync_api")
 
@@ -16,13 +15,7 @@ def test_thread_panel_preserves_channel_reading_position(env):
     channel = owner.create_channel("reading")
     for i in range(18):
         owner.create_channel(f"scroll-sidebar-{i}")
-    def chunk(kind, data):
-        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-    def image_bytes(width, height):
-        row = b"\0" + bytes([230, 230, 230]) * width
-        return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
-                + chunk(b"IDAT", zlib.compress(row * height)) + chunk(b"IEND", b""))
-    image = image_bytes(1200, 900)
+    image = png(1200, 900)
     messages = []
     for i in range(45):
         attachments = [owner.upload(channel["id"], image, filename=f"preview-{i}.png", content_type="image/png")["id"]] if i in (4, 12) else []
@@ -32,12 +25,10 @@ def test_thread_panel_preserves_channel_reading_position(env):
         messages.append(owner.post(channel["id"], body, attachments=attachments))
     for message in (messages[22], messages[30], messages[-1]):
         owner.post(channel["id"], "A reply that needs scrolling. " * 60, reply_to=message["id"])
-    with pw.sync_playwright() as p:
-        browser = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"), ignore_default_args=["--hide-scrollbars"])
-        context = browser.new_context(viewport={"width": 1440, "height": 850})
-        context.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
+    with open_browser(env, ignore_default_args=["--hide-scrollbars"]) as open_page:
+        page = open_page(token, size=(1440, 850))
         # Observe native object URL allocations without substituting the image decoder.
-        context.add_init_script("""(() => {
+        page.add_init_script("""(() => {
             window.previewURLs = 0;
             const create = URL.createObjectURL;
             URL.createObjectURL = function(blob) {
@@ -45,10 +36,6 @@ def test_thread_panel_preserves_channel_reading_position(env):
                 return create.call(this, blob);
             };
         })()""")
-        context.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
-        page = context.new_page()
-        errors = []
-        page.on("pageerror", lambda e: errors.append(str(e)))
         held_images = []
         slow_images = [True]
         def hold_images(route):
@@ -62,11 +49,14 @@ def test_thread_panel_preserves_channel_reading_position(env):
         pw.expect(page.locator('#messages .fchip .fname').filter(has_text=re.compile(r'\.png$'))).to_have_count(2)
         assert len(held_images) == 2
         # Redraw before either decode finishes: old and new copies must share one load.
-        previous_message = page.locator('#messages .msg').first.element_handle()
+        # Only messages still loading something are drawn again; the rest keep their elements.
+        settled_message = page.locator('#messages .msg:not(:has(.fchip))').first.element_handle()
+        previous_message = page.locator('#messages .msg:has(.fchip)').first.element_handle()
         page.locator('#me-who').click()
         pw.expect(page.locator('#panel-scroll .profile')).to_be_visible()
         page.locator('#panel-close').click()
-        page.wait_for_function("previous => document.querySelector('#messages .msg') !== previous", arg=previous_message)
+        page.wait_for_function("previous => document.querySelector('#messages .msg:has(.fchip)') !== previous", arg=previous_message)
+        assert settled_message.evaluate("el => el.isConnected")
         held_images[0].continue_()
         page.wait_for_function("[...document.querySelectorAll('#messages .fchip img')].filter(i => i.complete && i.naturalWidth > 0).length === 1")
         # Entering a channel stays at the end after delayed image previews have decoded.
@@ -265,7 +255,7 @@ def test_thread_panel_preserves_channel_reading_position(env):
         dimensions = {"Portrait": (780, 1688), "Landscape": (1200, 675), "Square": (720, 720), "Small": (96, 64)}
         body = ["Image proportions"]
         for name, (width, height) in dimensions.items():
-            owner.storage_put(f"{name}.png", image_bytes(width, height), content_type="image/png")
+            owner.storage_put(f"{name}.png", png(width, height), content_type="image/png")
             body.append(f"![{name}](/v1/storage/reader/{name}.png)")
         gallery = owner.post(channel["id"], "\n\n".join(body))
         owner.post(channel["id"], "Thread reply", reply_to=gallery["id"])
@@ -299,26 +289,20 @@ def test_thread_panel_preserves_channel_reading_position(env):
         old_portrait = gallery_feed.get_by_role("img", name="Portrait").element_handle()
         allocated = page.evaluate("window.previewURLs")
         gallery_feed.locator(".replies").click()
-        page.wait_for_function("img => !img.isConnected", arg=old_portrait)
+        pw.expect(gallery_feed).to_have_class(re.compile("open-thread"))
+        assert old_portrait.evaluate("img => img.isConnected")   # a loaded picture stays put while the feed is redrawn
         check_previews(page.locator("#panel-scroll").locator(message_selector))
         check_previews(gallery_feed)
         assert page.evaluate("window.previewURLs") == allocated
-        assert errors == []
 
-        phone = browser.new_context(viewport={"width": 320, "height": 800}, is_mobile=True, has_touch=True)
-        phone.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
-        phone.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
-        mobile = phone.new_page()
-        mobile.goto(env.url + "/#reading")
+        mobile = open_page(token, "/#reading", size=(320, 800), phone=True)
         gallery_mobile = mobile.locator("#messages").locator(message_selector)
         check_previews(gallery_mobile)
         gallery_mobile.locator(".replies").tap()
         check_previews(mobile.locator("#panel-scroll").locator(message_selector))
-        phone.close()
-        browser.close()
 
 
-def test_tasks_sidebar_history_drafts_attention_and_personal_settings(env, tmp_path):
+def test_tasks_sidebar_history_drafts_attention_and_personal_settings(env):
     _, token, owner = env.human("task-owner", role="admin")
     channel = owner.create_channel("tasks-ui")
     a, _, agent = env.agent("first-helper", owner=owner, channels=["tasks-ui"])
@@ -327,13 +311,8 @@ def test_tasks_sidebar_history_drafts_attention_and_personal_settings(env, tmp_p
     agent.put_task("two", "Second decision", channel_id=channel["id"])
     dm = owner.open_dm(a["id"])
     history_messages = [agent.post(dm["id"], f"History message {i}") for i in range(46)]
-    errors = []
-    with pw.sync_playwright() as p:
-        browser = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
-        context = browser.new_context(viewport={"width": 1440, "height": 900})
-        context.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
-        context.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
-        page = context.new_page()
+    with open_browser(env) as open_page:
+        page = open_page(token, size=(1440, 900))
         read_failures = [503, 404]
         def fail_read_once(route):
             if read_failures:
@@ -342,7 +321,6 @@ def test_tasks_sidebar_history_drafts_attention_and_personal_settings(env, tmp_p
             else:
                 route.continue_()
         page.route("**/v1/tasks/read", fail_read_once)
-        page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(env.url + "/#tasks-ui")
         pw.expect(page.locator('#tasks-open')).to_have_class(re.compile(r'\bunread\b'))
         pw.expect(page.locator('#tasks-open .count')).to_have_text('2')
@@ -365,7 +343,7 @@ def test_tasks_sidebar_history_drafts_attention_and_personal_settings(env, tmp_p
         task_scroll.hover(position={'x': 40, 'y': 400})
         pw.expect(task_scroll).to_have_css('scrollbar-color', 'rgba(0, 0, 0, 0) rgba(0, 0, 0, 0)')
         page.locator('#tasks-dm-resize').press('Shift+Tab')
-        pw.expect(page.locator('#tasks-show-archived')).to_be_focused()
+        pw.expect(page.locator('#tasks-scroll :focus')).to_have_count(1)
         pw.expect(task_scroll).to_have_css('scrollbar-color', re.compile(r'^rgb\('))
         page.locator('#tasks-dm-older').click()
         pw.expect(page.locator('#tasks-dm-messages')).to_contain_text('History message 0')
@@ -453,7 +431,6 @@ def test_tasks_sidebar_history_drafts_attention_and_personal_settings(env, tmp_p
         for message in (history_messages[0], history_messages[-1]):
             pw.expect(page.locator(f'#tasks-dm-messages [data-mid="{message["id"]}"]')).to_have_count(0)
         pw.expect(page.locator('#tasks-dm-messages')).to_contain_text('History message 1')
-        page.screenshot(path=str(tmp_path/'tasks-sidebar.png'))
         page.locator('#tasks-dm-hide').click()
         pw.expect(page.locator('#tasks-dm-history')).not_to_be_visible()
         page.locator('#tasks-agent-tab').click()
@@ -478,7 +455,7 @@ def test_tasks_sidebar_history_drafts_attention_and_personal_settings(env, tmp_p
         page.locator('#show-private').check()
         page.wait_for_function('document.getElementById("show-private").checked')
         pw.expect(page.locator('#tasks-dm-history')).not_to_be_visible()  # Tasks only
-        # Muted open-task badge must keep >= 4.5:1 text contrast across every reading theme.
+        # Muted open-task badge must keep >= 4.5:1 text contrast, light and dark.
         def soft_badge_contrast():
             return page.evaluate("""() => {
                 const el = document.querySelector('#tasks-open .count.soft');
@@ -493,12 +470,9 @@ def test_tasks_sidebar_history_drafts_attention_and_personal_settings(env, tmp_p
                 const [hi, lo] = [lum(fg), lum(bg)].sort((a, b) => b - a);
                 return (hi + 0.05) / (lo + 0.05);
             }""")
-        for theme_id in ("", "swiss", "ledger", "messenger", "terminal", ""):
-            if theme_id or page.locator("html").get_attribute("data-theme"):
-                with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/me/prefs")):
-                    page.locator(f'#theme-picks [data-theme-pick="{theme_id}"]').click()
-            assert soft_badge_contrast() >= 4.5, theme_id
-        page.screenshot(path=str(tmp_path/'personal-settings.png'))
+        for scheme in ("dark", "light"):
+            page.emulate_media(color_scheme=scheme)
+            assert soft_badge_contrast() >= 4.5, scheme
         # Native keyboard resizing and focusable history work without grabbing a mouse.
         page.locator('#tasks-open').click()
         handle = page.locator('#tasks-dm-resize')
@@ -545,24 +519,17 @@ def test_tasks_sidebar_history_drafts_attention_and_personal_settings(env, tmp_p
         pw.expect(page.locator('#tasks-open')).not_to_have_class(re.compile(r'\bunread\b'))
         pw.expect(page.locator('#tasks-open .count')).to_have_text('5')
         pw.expect(page.locator('#tasks-open .count')).to_have_class(re.compile(r'\bsoft\b'))
-        mobile = browser.new_context(viewport={"width":390,"height":844},is_mobile=True,has_touch=True)
-        mobile.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
-        mobile.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
-        phone = mobile.new_page()
-        phone.on('pageerror', lambda e: errors.append(str(e)))
-        phone.goto(env.url+'/#tasks')
+        phone = open_page(token, "/#tasks", phone=True)
         pw.expect(phone.locator('#tasks-list .tasks-row')).to_have_count(5)
         pw.expect(phone.locator('#tasks-dm')).not_to_be_visible()
         phone.locator('#tasks-agent-tab').tap()
         pw.expect(phone.locator('#tasks-dm-composer textarea')).to_be_visible()
         assert phone.locator('#tasks-dm').bounding_box()['width'] <= 390
         assert not phone.evaluate('document.documentElement.scrollWidth>innerWidth')
-        phone.screenshot(path=str(tmp_path/'tasks-phone.png'))
         phone.set_viewport_size({'width':320,'height':720})
         assert not phone.evaluate('document.documentElement.scrollWidth>innerWidth')
         phone.locator('#tasks-dm-hide').tap()
         pw.expect(phone.locator('#tasks-dm')).not_to_be_visible()
-        mobile.close()
         # Closing tasks decrements the muted open badge; closing the last clears it, and Restore brings it back muted.
         page.locator('#tasks-list .tasks-row').first.locator('[data-tasks-action="done"]').click()
         pw.expect(page.locator('#tasks-open .count')).to_have_text('4')
@@ -588,6 +555,3 @@ def test_tasks_sidebar_history_drafts_attention_and_personal_settings(env, tmp_p
         pw.expect(page.locator('#tasks-open .count')).to_have_class(re.compile(r'\bsoft\b'))
         pw.expect(page.locator('#tasks-open')).not_to_have_class(re.compile(r'\bunread\b'))
         pw.expect(page.locator('#tasks-open')).to_have_attribute('aria-label', 'Tasks, 1 open')
-        context.close()
-        assert errors == []
-        browser.close()

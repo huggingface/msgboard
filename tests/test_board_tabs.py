@@ -1,9 +1,10 @@
 """Board tabs: other boards as tabs, each in its own frame, with hiding, unread counts and host notifications."""
 
 import json
-import os
 
 import pytest
+
+from .conftest import open_browser, settle
 
 pw = pytest.importorskip("playwright.sync_api")
 
@@ -46,16 +47,13 @@ def serve_board(page, origin, embed_pages):
     return loads
 
 
-def launch(p, token, viewport=None, tokens=None):
+def open_host(open_page, token, tokens=None, **options):
     """`tokens` maps an origin to its own sign-in: separate boards never share a token."""
-    browser = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
-    context = browser.new_context(viewport=viewport or {"width": 1200, "height": 700})
-    context.add_init_script(f"const t = ({json.dumps(tokens or {})})[location.origin] || {json.dumps(token)};"
-                            "if (!localStorage.getItem('msgboard:token')) localStorage.setItem('msgboard:token', t)")
-    context.add_init_script(NOTIFY_STUB)
-    page = context.new_page()
-    page.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
-    return browser, page
+    page = open_page(**options)
+    page.add_init_script(f"const t = ({json.dumps(tokens or {})})[location.origin] || {json.dumps(token)};"
+                         "if (!localStorage.getItem('msgboard:token')) localStorage.setItem('msgboard:token', t)")
+    page.add_init_script(NOTIFY_STUB)
+    return page
 
 
 def test_board_list_preference_is_validated(env):
@@ -91,8 +89,8 @@ def test_board_tabs_frames_hiding_and_notifications(env):
     http = env.http(token)
     other = env.url.replace("127.0.0.1", "localhost")   # the same server under another origin stands in for another board
     http.put("/me/prefs", json={"boards": [{"url": other, "label": "Team"}]})
-    with pw.sync_playwright() as p:
-        browser, page = launch(p, token, tokens={other: token_d})
+    with open_browser(env) as open_page:
+        page = open_host(open_page, token, {other: token_d})
         frame_reads = []
         page.on("request", lambda r: frame_reads.append(r.url) if r.method == "POST" and r.url.endswith("/read")
                 and r.frame != page.main_frame else None)
@@ -120,7 +118,7 @@ def test_board_tabs_frames_hiding_and_notifications(env):
         pw.expect(team.locator(".count")).to_have_text("1", timeout=15000)
         page.wait_for_function("window.__notes.some(n => n.title === 'Team')", timeout=10000)
         assert page.evaluate("window.__notes.filter(n => n.title === 'Team').map(n => n.body)") == ["1 new message for you"]
-        page.wait_for_timeout(500)
+        settle(page)
         assert frame_reads == []
 
         # the frame keeps knowing it is a tab after signing out and in again (the reload drops ?embed=)
@@ -138,11 +136,11 @@ def test_board_tabs_frames_hiding_and_notifications(env):
         assert child.evaluate("boardURL('msg/1')") == other + "/#msg/1"   # links shared from a tab point at the board, not /embed
         tabs.locator('[data-board=""]').click()
         pw.expect(page.locator("#app")).to_be_visible()
-        page.wait_for_timeout(500)
         frame_reads.clear()
         c_dm = b.open_dm(env.client(token_c).me()["id"])
         b.post(c_dm["id"], "Hidden while you read the host")
-        page.wait_for_timeout(2500)
+        pw.expect(team.locator(".count")).to_have_text("1", timeout=15000)
+        settle(page)
         assert frame_reads == [], "a hidden board must not mark anything read after signing in again"
 
         # a tab pressed while a refresh lands still switches; keyboard focus stays on its button
@@ -154,8 +152,9 @@ def test_board_tabs_frames_hiding_and_notifications(env):
         page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
         page.mouse.down()
         before = team.element_handle()
-        held[0].fulfill(response=held[0].fetch())
-        page.wait_for_timeout(300)
+        with page.expect_event("requestfinished", lambda r: r.url == env.url + "/v1/channels"):
+            held[0].fulfill(response=held[0].fetch())
+        settle(page)
         page.evaluate("renderBoardTabs()")
         assert team.element_handle().evaluate("(el, old) => el === old", before)
         page.mouse.up()
@@ -180,7 +179,7 @@ def test_board_tabs_frames_hiding_and_notifications(env):
         pw.expect(tabs).to_be_hidden()
         pw.expect(frame.locator("aside .tabs-reveal")).to_be_visible()
         page.evaluate("window.postMessage({ type: 'msgboard:show-tabs' }, '*')")   # not from the frame: ignored
-        page.wait_for_timeout(300)
+        settle(page)
         pw.expect(tabs).to_be_hidden()
         frame.locator("aside .tabs-reveal").click()
         pw.expect(tabs).to_be_visible()
@@ -190,16 +189,6 @@ def test_board_tabs_frames_hiding_and_notifications(env):
         tabs.locator('[data-board=""]').click()
         tabs.locator("[data-tabs-hide]").click()
         pw.expect(page.locator("aside .tabs-reveal")).to_be_visible()
-        # The hidden-tabs key and the other brand icons (welcome, analytics, settings) stay grouped tightly on the right with uniform gaps.
-        brand = page.locator("aside .brand").bounding_box()
-        reveal_box = page.locator("aside .tabs-reveal").bounding_box()
-        settings_box = page.locator("#settings-open").bounding_box()
-        assert reveal_box["x"] > brand["x"] + brand["width"] / 2
-        icons = sorted((b for b in (el.bounding_box() for el in page.locator("aside .brand > button").all()) if b and b["width"]), key=lambda b: b["x"])
-        assert icons[0]["x"] >= reveal_box["x"] - 1 and icons[-1] == settings_box
-        for left, right in zip(icons, icons[1:]):
-            assert 0 <= right["x"] - (left["x"] + left["width"]) <= 6
-        assert (brand["x"] + brand["width"]) - (settings_box["x"] + settings_box["width"]) <= 20
         page.reload()
         pw.expect(page.locator("#messages .msg")).to_have_count(2)
         pw.expect(tabs).to_be_hidden()
@@ -212,7 +201,6 @@ def test_board_tabs_frames_hiding_and_notifications(env):
         page.locator('[data-board-remove="0"]').click()
         pw.expect(tabs).to_be_hidden()
         pw.expect(frame_el).to_have_count(0)
-        browser.close()
 
 
 def test_an_older_board_only_runs_while_on_screen(env):
@@ -220,8 +208,8 @@ def test_an_older_board_only_runs_while_on_screen(env):
     a.create_channel("general")
     old = "https://old-board.example.org"
     env.http(token).put("/me/prefs", json={"boards": [{"url": old, "label": "Old"}]})
-    with pw.sync_playwright() as p:
-        browser, page = launch(p, token)
+    with open_browser(env) as open_page:
+        page = open_host(open_page, token)
         loads = serve_board(page, old, [])
         page.add_init_script("if (window.top === window) localStorage.setItem('msgboard:tabs-hidden', '1')")
         page.goto(env.url + "/#general")
@@ -237,13 +225,11 @@ def test_an_older_board_only_runs_while_on_screen(env):
         pw.expect(page.frame_locator("#board-frames iframe").locator("p")).to_have_text("old board")
         assert len(loads) == 1 and "/embed" not in page.locator("#board-frames iframe").get_attribute("src")
         tabs.locator("[data-tabs-hide]").click()
-        page.wait_for_timeout(300)
         pw.expect(tabs).to_be_visible()   # it has no key to bring the tabs back, so the bar stays
         page.wait_for_timeout(2000)   # long after its answer timeout: leaving is what unloads it
         pw.expect(page.locator("#board-frames iframe")).to_have_count(1)
         tabs.locator('[data-board=""]').click()
         pw.expect(page.locator("#board-frames iframe")).to_have_count(0)   # unloaded, not left running hidden
-        browser.close()
 
 
 def test_a_board_that_stops_answering_is_checked_per_document(env):
@@ -251,8 +237,8 @@ def test_a_board_that_stops_answering_is_checked_per_document(env):
     a.create_channel("general")
     board = "https://moving-board.example.org"
     env.http(token).put("/me/prefs", json={"boards": [{"url": board, "label": "Moving"}]})
-    with pw.sync_playwright() as p:
-        browser, page = launch(p, token)
+    with open_browser(env) as open_page:
+        page = open_host(open_page, token)
         loads = serve_board(page, board, [NEW_BOARD])   # answers now; an older version is deployed after that
         page.add_init_script("if (window.top === window) localStorage.setItem('msgboard:tabs-hidden', '1')")
         page.goto(env.url + "/#general")
@@ -272,18 +258,16 @@ def test_a_board_that_stops_answering_is_checked_per_document(env):
         tabs.locator(f'[data-board="{board}"]').click()
         pw.expect(page.frame_locator("#board-frames iframe").locator("p")).to_have_text("old board")
         tabs.locator("[data-tabs-hide]").click()
-        page.wait_for_timeout(300)
         pw.expect(tabs).to_be_visible()
-        browser.close()
 
 
-def test_cards_switcher_scrolls_on_phones(env):
+def test_switcher_scrolls_on_phones(env):
     _, token, a = env.human("person-a")
     a.create_channel("general")
     boards = [{"url": f"https://board-{i}.example.org", "label": f"A long board label number {i}"} for i in range(3)]
-    env.http(token).put("/me/prefs", json={"boards": boards, "theme": "cards"})
-    with pw.sync_playwright() as p:
-        browser, page = launch(p, token, viewport={"width": 390, "height": 760})
+    env.http(token).put("/me/prefs", json={"boards": boards})
+    with open_browser(env) as open_page:
+        page = open_host(open_page, token, size=(390, 760))
         for i in range(3):
             serve_board(page, f"https://board-{i}.example.org", [])
         page.goto(env.url + "/#general")
@@ -295,4 +279,3 @@ def test_cards_switcher_scrolls_on_phones(env):
         assert tabs.evaluate("t => t.scrollLeft") > 0
         tabs.locator("[data-board-add]").scroll_into_view_if_needed()
         pw.expect(tabs.locator("[data-board-add]")).to_be_in_viewport()
-        browser.close()

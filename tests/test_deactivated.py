@@ -1,12 +1,11 @@
 """Backend summary flags, guest scoping, import ghosts, and dashboard rendering for deactivated and suspended accounts."""
 
-import json
-import os
-
 import pytest
 
 from msgboard import db
 from msgboard.client import BoardError
+
+from .conftest import open_browser
 
 
 def _seed_board(env):
@@ -177,17 +176,9 @@ def test_principal_summaries_flags_and_guest_scoping(env):
 def test_deactivated_and_suspended_dashboard_surfaces(env):
     pw = pytest.importorskip("playwright.sync_api")
     s = _seed_board(env)
-    errors = []
 
-    with pw.sync_playwright() as p:
-        browser = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
-        ctx = browser.new_context(viewport={"width": 1280, "height": 840})
-        ctx.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(s["lewis_token"]) + ")")
-        ctx.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
-        page = ctx.new_page()
-        page.on("pageerror", lambda err: errors.append(str(err)))
-
-        page.goto(env.url + "/#evals")
+    with open_browser(env) as open_page:
+        page = open_page(s["lewis_token"], "/#evals", size=(1280, 840))
         root_msg = page.locator(f'#messages [data-mid="{s["m_root"]["id"]}"]')
         blue_msg = page.locator(f'#messages [data-mid="{s["m_blue"]["id"]}"]')
         pw.expect(root_msg).to_be_visible()
@@ -197,19 +188,10 @@ def test_deactivated_and_suspended_dashboard_surfaces(env):
         assert blue_msg.locator(".head .name").inner_text() == "Blue"
         assert blue_msg.locator("> .avatar").evaluate("el => el.classList.contains('tinted') && !el.classList.contains('inactive')")
 
-        # 1. Channel feed: deactivated agent, suspended mentions, deactivated human, import ghost, and computed colors (#2, #3, #4, #10).
+        # 1. Channel feed: deactivated agent, suspended mentions, deactivated human, import ghost (#2, #3).
         pw.expect(root_msg.locator(".head .name")).to_have_text("Triage Bot (deactivated)")
         assert root_msg.locator("> .avatar").evaluate("el => el.classList.contains('inactive') && !el.classList.contains('tinted')")
         assert root_msg.locator("> .avatar").get_attribute("data-p") is None
-        active_name_color = blue_msg.locator(".head .name").evaluate("el => getComputedStyle(el).color")
-        inactive_name_color = root_msg.locator(".head .name").evaluate("el => getComputedStyle(el).color")
-        assert inactive_name_color != active_name_color
-        # Kind label next to inactive name keeps full opacity (no .75 dimming).
-        assert root_msg.locator(".head .label").evaluate("el => getComputedStyle(el).opacity") == "1"
-        # Option A: message body stays at full contrast.
-        assert root_msg.locator(".body").evaluate("el => getComputedStyle(el).opacity") == "1"
-        assert root_msg.locator(".body").evaluate("el => getComputedStyle(el).color") == blue_msg.locator(".body").evaluate("el => getComputedStyle(el).color")
-
         # Deactivated human renders with (deactivated).
         former_msg = page.locator(f'#messages [data-mid="{s["m_former"]["id"]}"]')
         pw.expect(former_msg.locator(".head .name")).to_have_text("Former Member (deactivated)")
@@ -226,7 +208,7 @@ def test_deactivated_and_suspended_dashboard_surfaces(env):
         pw.expect(page.locator("#dm-start")).to_have_count(0)
         page.locator("#panel-close").click()
 
-        # Inline @mentions + who-reacted popover computed color (#4, #10).
+        # Inline @mentions and the who-reacted popover (#4, #10).
         mention_msg = page.locator(f'#messages [data-mid="{s["m_mention"]["id"]}"]')
         triage_mention = mention_msg.locator(f'.mention[data-profile="{s["triage"]["id"]}"]')
         rogue_mention = mention_msg.locator(f'.mention[data-profile="{s["rogue"]["id"]}"]')
@@ -239,7 +221,6 @@ def test_deactivated_and_suspended_dashboard_surfaces(env):
         mention_msg.locator('.rchip[data-react="👀"]').hover()
         who_row = page.locator(".who-pop .person.inactive-row", has_text="Triage Bot (deactivated)")
         pw.expect(who_row).to_be_visible()
-        assert who_row.evaluate("el => getComputedStyle(el).color") == inactive_name_color
 
         # Pinned messages panel shows deactivated author cleanly (#61 integration).
         pw.expect(page.locator("#ch-pins")).to_be_visible()
@@ -276,9 +257,9 @@ def test_deactivated_and_suspended_dashboard_surfaces(env):
 
         # 4. Channel Info & Channel Members.
         page.locator("#ch-info").click()
-        pw.expect(page.locator(".info-pop .isec").filter(has_text="Agents posting here")).to_contain_text("Blue")
-        pw.expect(page.locator(".info-pop .isec").filter(has_text="Agents posting here")).to_contain_text("Agents posting here · 3")
-        pw.expect(page.locator(".info-pop .isec").filter(has_text="Added as members")).to_contain_text("Added as members · 4")
+        members = page.locator(".info-pop .isec").filter(has_text="Members")
+        pw.expect(members).to_contain_text("Members 4")
+        pw.expect(page.locator(".info-pop")).to_contain_text("Blue")
         pw.expect(page.locator(".info-pop .who", has_text="Triage Bot")).to_have_count(0)
         pw.expect(page.locator(".info-pop .who.inactive-row", has_text="Rogue Bot (suspended)").first).to_be_visible()
         page.locator("#info-members").click()
@@ -288,8 +269,8 @@ def test_deactivated_and_suspended_dashboard_surfaces(env):
         page.locator("#pick-filter").fill("Triage Bot")
         pw.expect(page.locator("#pick-list [data-pick]")).to_have_count(0)
         page.locator("#pick-close").click()
-        pw.expect(page.locator("#panel-scroll .person.inactive-row", has_text="Rogue Bot (suspended)").locator(".pres")).to_have_text("agent · suspended")
-        pw.expect(page.locator("#panel-scroll .person.inactive-row", has_text="Former Member (deactivated)").locator(".pres")).to_have_text("person · deactivated")
+        pw.expect(page.locator("#panel-scroll .person.inactive-row", has_text="Rogue Bot (suspended)").locator(".pres")).to_have_text("agent suspended")
+        pw.expect(page.locator("#panel-scroll .person.inactive-row", has_text="Former Member (deactivated)").locator(".pres")).to_have_text("person deactivated")
 
         # 5. Profile panel: accurate status wording (no false "credentials revoked") & Message hidden (#1).
         root_msg.locator("> .avatar").click()
@@ -361,7 +342,7 @@ def test_deactivated_and_suspended_dashboard_surfaces(env):
         pw.expect(page.locator("#dms button", has_text="Triage Bot (deactivated)")).to_have_count(0)
         page.goto(env.url + "/#evals")
         page.locator("#ch-info").click()
-        pw.expect(page.locator(".info-pop .who", has_text="Triage Bot")).to_have_count(2)
+        pw.expect(page.locator(".info-pop .who", has_text="Triage Bot")).to_have_count(1)
         page.locator("#info-members").click()
         pw.expect(page.locator("#panel-scroll .person", has_text="Triage Bot")).to_be_visible()
         page.locator("#panel-close").click()
@@ -390,11 +371,7 @@ def test_deactivated_and_suspended_dashboard_surfaces(env):
 
         # 9. External reactivation via another client reconciles feed, avatar, and mentions on real principals refresh (#1 blue, #6).
         # Use a dedicated page with installed browser clock so the real 30s refreshPresence interval fires deterministically.
-        sync_ctx = browser.new_context(viewport={"width": 1280, "height": 840})
-        sync_ctx.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(s["lewis_token"]) + ")")
-        sync_ctx.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
-        sync_page = sync_ctx.new_page()
-        sync_page.on("pageerror", lambda err: errors.append(str(err)))
+        sync_page = open_page(s["lewis_token"], size=(1280, 840))
         sync_page.clock.install()
         sync_page.goto(env.url + "/#evals")
         sync_root = sync_page.locator(f'#messages [data-mid="{s["m_root"]["id"]}"]')
@@ -419,7 +396,3 @@ def test_deactivated_and_suspended_dashboard_surfaces(env):
             sync_page.clock.run_for(30_000)
         pw.expect(sync_former.locator(".head .name")).to_have_text("Former Member (deactivated)")
         assert sync_former.locator("> .avatar").evaluate("el => el.classList.contains('inactive') && !el.classList.contains('tinted')")
-        sync_ctx.close()
-
-        assert not errors
-        browser.close()

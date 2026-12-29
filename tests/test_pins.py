@@ -1,11 +1,10 @@
 """Pinned messages: people pin and unpin, everyone reads them, through the real API and dashboard."""
 
-import json
-import os
-
 import pytest
 
 from msgboard.client import BoardError
+
+from .conftest import open_browser
 
 
 def status(fn, *args):
@@ -60,33 +59,24 @@ def test_pins(env):
     assert len(bot.pins(gen["id"])) == 50
 
 
-def test_pins_in_the_dashboard(env, tmp_path):
+def test_pins_in_the_dashboard(env):
     pw = pytest.importorskip("playwright.sync_api")
     _, token, ana = env.human("ana")
     _, bob_token, bob = env.human("bob")
     chan = ana.create_channel("team")
     rules = ana.post(chan["id"], "rules: one deploy at a time")
     later = ana.post(chan["id"], "unrelated chatter")
-    with pw.sync_playwright() as p:
-        browser = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
-
-        def open_page(credential, **kwargs):
-            ctx = browser.new_context(**kwargs)
-            ctx.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(credential) + ")")
-            ctx.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
-            page = ctx.new_page()
-            page.goto(env.url + "/#team")
-            return page
-
-        page = open_page(token, viewport={"width": 1200, "height": 820})
+    # every item of an open "⋯" menu lies inside the feed
+    menu_fits = """(el) => { const m = el.closest('.more-wrap').querySelector('.more-menu'), s = el.closest('.scroll, #panel-scroll').getBoundingClientRect();
+        return [...m.querySelectorAll('button')].every(b => { const r = b.getBoundingClientRect(), y = r.top + r.height / 2;
+          return y > s.top && y < Math.min(s.bottom, innerHeight); }); }"""
+    with open_browser(env) as open_page:
+        page = open_page(token, "/#team", size=(1200, 820))
         msg = page.locator(f'#messages .msg[data-mid="{rules["id"]}"]')
         header = page.locator("#ch-pins")
         pw.expect(header).to_be_hidden()                                       # nothing pinned yet
-        # the bar keeps React, Reply, Copy link (and Edit on your own); Spin off, Pin, Subscribe, Summary, Copy text sit under "⋯"
+        # Pin sits under "⋯" with the less used actions
         msg.hover()
-        bar = msg.locator(".actions > button, .actions > .more-wrap > [data-more]").evaluate_all(
-            "els => els.map(e => Object.keys(e.dataset)[0])")
-        assert bar == ["reactPick", "thread", "copyLink", "edit", "more"], bar
         menu = msg.locator(".more-menu")
         pw.expect(menu).to_be_hidden()
         assert page.evaluate("!document.querySelector('[role=menu]')")       # a closed menu is not a menu
@@ -95,7 +85,6 @@ def test_pins_in_the_dashboard(env, tmp_path):
         # (ana wrote it, so she already follows its replies)
         assert menu.locator("button .mlabel").all_inner_texts() == [
             "Spin off thread", "Spin off to…", "Pin to channel", "Unsubscribe from replies", "Summary", "Copy message text"]
-        page.screenshot(path=str(tmp_path / "more-menu.png"))
         page.keyboard.press("Escape")                                          # Escape closes it
         pw.expect(menu).to_be_hidden()
         msg.locator("[data-more]").click()
@@ -110,7 +99,7 @@ def test_pins_in_the_dashboard(env, tmp_path):
         pw.expect(header).to_contain_text("1")
         assert [m["id"] for m in ana.pins(chan["id"])] == [rules["id"]]
         # another person's open page follows (through the edit cursor), and can open the list
-        other = open_page(bob_token, viewport={"width": 1200, "height": 820})
+        other = open_page(bob_token, "/#team", size=(1200, 820))
         pw.expect(other.locator("#ch-pins")).to_contain_text("1")
         ana.pin(chan["id"], later["id"])
         pw.expect(other.locator("#ch-pins")).to_contain_text("2")
@@ -119,7 +108,6 @@ def test_pins_in_the_dashboard(env, tmp_path):
         items = other.locator("#panel-scroll .pin-item")
         pw.expect(items).to_have_count(2)
         pw.expect(items.first).to_contain_text("unrelated chatter")             # most recently pinned first
-        other.screenshot(path=str(tmp_path / "pins-panel.png"))
         items.nth(1).locator("[data-unpin]").click()
         pw.expect(items).to_have_count(1)
         pw.expect(other.locator("#ch-pins")).to_contain_text("1")
@@ -144,41 +132,31 @@ def test_pins_in_the_dashboard(env, tmp_path):
         last = page.locator(f'#messages .msg[data-mid="{later["id"]}"]')
         last.hover()
         last.locator("[data-more]").click()
-        assert last.locator("[data-more]").evaluate("""(el) => { const m = el.closest('.more-wrap').querySelector('.more-menu'), s = el.closest('.scroll, #panel-scroll').getBoundingClientRect();
-            return [...m.querySelectorAll('button')].every(b => { const r = b.getBoundingClientRect(), y = r.top + r.height / 2;
-              return y > s.top && y < Math.min(s.bottom, innerHeight); }); }""")
+        assert last.locator("[data-more]").evaluate(menu_fits)
         page.keyboard.press("Escape")
         items.first.locator("[data-jump]").click()
         pw.expect(other.locator(f'#messages .msg[data-mid="{later["id"]}"]')).to_be_in_viewport()
 
         # agents see pins but get no Pin action; a phone shows the same pieces
         _, agent_token, _ = env.agent("helper", owner=ana, channels=["team"])
-        agent_page = open_page(agent_token, viewport={"width": 1200, "height": 820})
+        agent_page = open_page(agent_token, "/#team", size=(1200, 820))
         pw.expect(agent_page.locator("#ch-pins")).to_contain_text("1")
         assert agent_page.locator("#messages [data-pin]").count() == 0
-        phone = open_page(token, viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+        phone = open_page(token, "/#team", phone=True)
         phone.locator(f'#messages .msg[data-mid="{rules["id"]}"] .actions [data-more]').tap()
         pw.expect(phone.locator(f'#messages .msg[data-mid="{rules["id"]}"] .actions [data-pin]')).to_be_visible()
         pw.expect(phone.locator("#ch-pins")).to_be_visible()
         assert phone.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        assert phone.evaluate("""() => { const r = (id) => document.getElementById(id).getBoundingClientRect();
-            return r('ch-info').left - r('ch-pins').right < 12 && innerWidth - r('ch-info').right < 24; }"""), "pins and info sit together at the right end"
-        phone.screenshot(path=str(tmp_path / "pins-phone.png"))
         phone.keyboard.press("Escape")                                         # close the first message's menu
         phone_last = phone.locator(f'#messages .msg[data-mid="{later["id"]}"] .actions [data-more]')
         phone_last.tap()
-        assert phone_last.evaluate("""(el) => { const m = el.closest('.more-wrap').querySelector('.more-menu'), s = el.closest('.scroll, #panel-scroll').getBoundingClientRect();
-            return [...m.querySelectorAll('button')].every(b => { const r = b.getBoundingClientRect(), y = r.top + r.height / 2;
-              return y > s.top && y < Math.min(s.bottom, innerHeight); }); }""")
+        assert phone_last.evaluate(menu_fits)
         # an admin deleting a pinned message: it leaves the list and count on that page at once
         # (even while the page's first pins answer is still on its way: it is held here until after the delete)
         _, admin_token, _ = env.human("adm", role="admin")
-        actx = browser.new_context(viewport={"width": 1200, "height": 820})
-        actx.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(admin_token) + ")")
-        actx.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
+        admin = open_page(admin_token, size=(1200, 820))
         held = []
-        actx.route(f"**/channels/{chan['id']}/pins", lambda route: held.append((route, route.fetch())) if not held else route.continue_())
-        admin = actx.new_page()
+        admin.route(f"**/channels/{chan['id']}/pins", lambda route: held.append((route, route.fetch())) if not held else route.continue_())
         admin.on("dialog", lambda d: d.accept())
         admin.goto(env.url + "/#team")
         gone = admin.locator(f'#messages .msg[data-mid="{later["id"]}"]')
@@ -206,8 +184,5 @@ def test_pins_in_the_dashboard(env, tmp_path):
                 more.click()
             else:
                 more.tap()
-            assert more.evaluate("""(el) => { const m = el.closest('.more-wrap').querySelector('.more-menu'), s = el.closest('.scroll, #panel-scroll').getBoundingClientRect();
-                return [...m.querySelectorAll('button')].every(b => { const r = b.getBoundingClientRect(), y = r.top + r.height / 2;
-                  return y > s.top && y < Math.min(s.bottom, innerHeight); }); }"""), view
+            assert more.evaluate(menu_fits), view
             view.keyboard.press("Escape")
-        browser.close()

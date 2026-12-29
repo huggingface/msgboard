@@ -1,12 +1,10 @@
 """Adding each person's own agents to a person-to-person DM by @mention or DM Info."""
 
-from __future__ import annotations
-
-import json
-import os
 import pytest
 
 from msgboard.client import BoardError
+
+from .conftest import open_browser
 
 
 def status(fn, *args, **kwargs) -> int:
@@ -265,12 +263,8 @@ def test_dm_agent_browser_autocomplete_and_info_controls(env):
     dm = alice.open_dm(bob_id["id"])
     alice.post(dm["id"], "hello Bob")
 
-    with pw.sync_playwright() as p:
-        browser = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
-        ctx = browser.new_context(viewport={"width": 1200, "height": 800})
-        ctx.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(alice_token) + ")")
-        ctx.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
-        page = ctx.new_page()
+    with open_browser(env) as open_page:
+        page = open_page(alice_token, size=(1200, 800))
         page.goto(f"{env.url}/#channel/{dm['id']}")
 
         # Sidebar and header keep the 1-on-1 peer title ("Bob").
@@ -302,16 +296,14 @@ def test_dm_agent_browser_autocomplete_and_info_controls(env):
         # DM Info lists Alice Bot and lets Alice remove it and re-add via "add your agent".
         page.locator("#ch-info").click()
         pop = page.locator(".info-pop")
-        pw.expect(pop).to_contain_text("Agents in this DM · 1")
+        pw.expect(pop).to_contain_text("Agents in this DM 1")
         pw.expect(pop).to_contain_text("Alice Bot")
         pop.locator("[data-remove-dm-agent]").click()
-        pw.expect(pop).to_contain_text("Agents in this DM · 0")
+        pw.expect(pop).to_contain_text("Agents in this DM 0")
         pw.expect(pop).to_contain_text("None yet.")
 
         pop.locator("#info-add-dm-agent").click()
         pw.expect(page.locator("#pick-dialog")).to_be_visible()
         page.locator("#pick-list [data-pick]", has_text="Alice Bot").click()
-        pw.expect(page.locator(".info-pop")).to_contain_text("Agents in this DM · 1")
+        pw.expect(page.locator(".info-pop")).to_contain_text("Agents in this DM 1")
         pw.expect(page.locator(".info-pop")).to_contain_text("Alice Bot")
-
-        browser.close()

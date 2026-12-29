@@ -272,7 +272,7 @@ def _space_files(space_id: str, dist, title: str | None = None) -> dict[str, byt
     # never reach a public Space. Keep it in step with [tool.setuptools.package-data] in pyproject.toml.
     for path in sorted(_PACKAGE.rglob("*")):
         rel = path.relative_to(_PACKAGE)
-        # the themes' fonts and their licence texts live in fonts/ and nowhere else
+        # the fonts and their licence texts live in fonts/ and nowhere else
         wanted = path.suffix in (".py", ".html") or (rel.parts[0] == "fonts" and path.suffix in (".woff2", ".txt"))
         if (wanted and "__pycache__" not in path.parts and path.is_file()
                 and path.resolve().is_relative_to(_PACKAGE)):  # no symlinks out of the package

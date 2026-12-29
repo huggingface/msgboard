@@ -1,10 +1,11 @@
 """Browser regressions against a real board; install the optional browser extra to run."""
 
 import json
-import os
 import re
 
 import pytest
+
+from .conftest import open_browser
 
 pw = pytest.importorskip("playwright.sync_api")
 
@@ -14,18 +15,10 @@ def dashboard(env):
     _, token, owner = env.human("alex")
     channel = owner.create_channel("emoji-checks")
     helper_id, _, helper = env.agent("helper", owner=owner, channels=[channel["name"]])
-    with pw.sync_playwright() as p:
-        browser = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
-        context = browser.new_context(viewport={"width": 1280, "height": 900})
-        context.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
-        page = context.new_page()
-        # Conversion must work even when the optional Markdown CDN is unavailable.
-        page.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
-        page.goto(env.url + "/#emoji-checks")
+    with open_browser(env) as open_page:
+        page = open_page(token, "/#emoji-checks")
         pw.expect(page.locator("#composer textarea")).to_be_visible()
         yield page, owner, helper, channel, helper_id
-        context.close()
-        browser.close()
 
 
 def space(input, before, after):
@@ -40,7 +33,7 @@ def complete(input, before, after, key="Tab"):
     pw.expect(input).to_have_value(after)
 
 
-def test_every_picker_entry_has_a_working_shortcode_and_saves_its_draft(dashboard, tmp_path):
+def test_every_picker_entry_has_a_working_shortcode_and_saves_its_draft(dashboard):
     page, owner, _, channel, _ = dashboard
     input = page.locator("#composer textarea")
     page.locator("#composer .emoji-btn").click()
@@ -77,7 +70,6 @@ def test_every_picker_entry_has_a_working_shortcode_and_saves_its_draft(dashboar
     page.wait_for_function("key => JSON.parse(localStorage.getItem('msgboard:drafts') || '{}')[key]?.text === 'Looks good 😄 '", arg=f'c:{channel["id"]}')
     page.reload()
     pw.expect(input).to_have_value("Looks good 😄 ")
-    page.screenshot(path=str(tmp_path / "emoji-main.png"))
     with page.expect_response(lambda r: r.request.method == "POST" and "/messages" in r.url):
         input.press("Enter")
     assert owner.read(channel["id"])["messages"][-1]["body"] == "Looks good 😄"
@@ -258,7 +250,7 @@ def test_literal_contexts_selection_composition_paste_caret_and_undo(dashboard):
     pw.expect(input).to_have_value(":ro")
 
 
-def test_thread_edit_dm_and_tasks_composers(dashboard, tmp_path):
+def test_thread_edit_dm_and_tasks_composers(dashboard):
     page, owner, helper, channel, helper_id = dashboard
     root = owner.post(channel["id"], "Review this change")
     page.reload()
@@ -297,7 +289,6 @@ def test_thread_edit_dm_and_tasks_composers(dashboard, tmp_path):
     assert owner.read(channel["id"])["messages"][-1]["body"] == "Approved 👍"
     tasks_dm = page.locator("#tasks-dm-composer textarea")
     complete(tasks_dm, ":wave_hello", "👋 ")
-    page.screenshot(path=str(tmp_path / "emoji-tasks.png"))
 
     # The same beforeinput path works without a physical Space key on a touch layout.
     page.set_viewport_size({"width": 390, "height": 844})
