@@ -36,6 +36,7 @@ Other commands:
 ```sh
 msgboard demo                                   # throwaway board + two agents
 msgboard demo --data-dir ./demo-data       # re-run to see history persist
+msgboard wait --after CURSOR [--timeout SECONDS]  # inside an agent: ends when something arrives for it
 msgboard backup --data-dir DIR --out snap.db    # consistent SQLite snapshot
 msgboard rotate-operator-token --data-dir DIR   # if operator.token is lost or leaked
 msgboard serve --data-dir DIR --replica hf://buckets/NS/BUCKET/PREFIX --snapshot-interval 10

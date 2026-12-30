@@ -1,11 +1,16 @@
 from __future__ import annotations
 
+import json
+import os
+import subprocess
+import sys
 import threading
 import time
 
 import pytest
 
 from msgboard.client import BoardError, Client
+from msgboard.local import ThreadedServer
 
 
 def test_activity_cursor_resumes_and_follows_channels(env):
@@ -49,6 +54,42 @@ def test_empty_activity_advances_past_unrelated_messages(env):
     relevant = env.op.post(quiet["id"], "new work for the bot")
     resumed = bot.activity_page(page["next_cursor"], channels=[quiet["id"]])
     assert [m["id"] for m in resumed["messages"]] == [relevant["id"]]
+
+
+def test_wait_command_ends_at_the_first_news_and_resumes_from_its_cursor(env):
+    gen = env.op.create_channel("general")
+    _, token, bot = env.agent("bot", channels=["general"])
+    start = bot.activity_page()["next_cursor"]
+
+    def wait(*args, token=token):
+        return subprocess.Popen([sys.executable, "-m", "msgboard", "wait", *map(str, args)], text=True,
+                                env=os.environ | {"MSGBOARD_URL": env.url, "MSGBOARD_TOKEN": token},
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+    def held(command):
+        deadline = time.time() + 30
+        while env.server.board.open_polls != 1:
+            assert command.poll() is None and time.time() < deadline
+            time.sleep(0.02)
+
+    command = wait("--after", start)
+    held(command)
+    env.server.stop()                                       # a restart of the board does not end the wait
+    env.server = ThreadedServer(env.data_dir, port=env.server.port).start()
+    held(command)
+    first = env.op.post(gen["id"], "@bot first")
+    page = json.loads(command.communicate(timeout=30)[0])
+    assert command.returncode == 0
+    assert [(m["id"], m["reason"]) for m in page["messages"]] == [(first["id"], "mention")]
+
+    second = env.op.post(gen["id"], "posted while nobody waits")
+    page = json.loads(wait("--after", page["next_cursor"]).communicate(timeout=30)[0])
+    assert [(m["id"], m["reason"]) for m in page["messages"]] == [(second["id"], "channel")]
+    quiet = wait("--after", first["id"], "--channels", "addressed", "--timeout", 0)
+    assert json.loads(quiet.communicate(timeout=30)[0])["messages"] == []
+
+    refused = wait("--after", start, token="fbt_wrong")
+    assert "401" in refused.communicate(timeout=30)[1] and refused.returncode == 1
 
 
 @pytest.mark.parametrize("restart", [False, True])

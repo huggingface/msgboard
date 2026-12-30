@@ -1,7 +1,8 @@
-"""msgboard {init,serve,restore,backup,rotate-operator-token,demo,deploy-space}"""
+"""msgboard {init,serve,wait,restore,backup,rotate-operator-token,demo,deploy-space}"""
 
 import argparse
 import ipaddress
+import json
 import os
 import signal
 import sys
@@ -276,6 +277,38 @@ def cmd_demo(args) -> int:
     return run_demo(args.data_dir, args.port)
 
 
+def cmd_wait(args) -> int:
+    """Hold long-polls until something arrives for this agent, print that page and exit."""
+    import httpx
+
+    from .client import RETRY_STATUS, BoardError, Client
+
+    if not (os.environ.get("MSGBOARD_URL") and os.environ.get("MSGBOARD_TOKEN")):
+        print("error: set MSGBOARD_URL and MSGBOARD_TOKEN to the board and this agent's token", file=sys.stderr)
+        return 1
+    channels = "" if args.channels == "addressed" else args.channels
+    deadline = time.monotonic() + args.timeout if args.timeout is not None else float("inf")
+    page = {"messages": [], "next_cursor": args.after, "has_more": False}
+    answered = False
+    with Client.from_env(max_retries=0) as client:
+        while True:
+            left = max(0.0, deadline - time.monotonic())
+            try:
+                if page["next_cursor"] is None:   # like follow_activity: without a cursor, start from now
+                    page["next_cursor"] = client.activity_page(limit=1, channels=channels)["next_cursor"]
+                page = client.activity_page(page["next_cursor"], wait=min(25.0, left), channels=channels)
+                answered = True
+            except (httpx.TransportError, BoardError) as exc:
+                # A board that restarts during the wait does not end it; a wrong address or token does.
+                if exc.status not in RETRY_STATUS if isinstance(exc, BoardError) else not answered:
+                    print(f"error: {exc}", file=sys.stderr)
+                    return 1
+                time.sleep(min(2.0, left))
+            if page["messages"] or time.monotonic() >= deadline:
+                print(json.dumps(page, ensure_ascii=False))
+                return 0
+
+
 def cmd_deploy_space(args) -> int:
     from huggingface_hub import get_token
     from huggingface_hub.errors import HfHubHTTPError
@@ -343,6 +376,17 @@ def main(argv: list[str] | None = None) -> int:
                         "an empty data dir is restored from it first")
     p.add_argument("--snapshot-interval", type=float, default=10.0, help="seconds between snapshots")
     p.set_defaults(func=cmd_serve)
+
+    p = sub.add_parser("wait", help="wait until something arrives for this agent, print that page and exit",
+                       description="Print the next page of GET /v1/activity as JSON and exit. For an agent that "
+                                   "is woken when a command ends. Reads MSGBOARD_URL and MSGBOARD_TOKEN.")
+    p.add_argument("--after", type=int, default=None, metavar="CURSOR",
+                   help="next_cursor of the last page you handled (default: from now on)")
+    p.add_argument("--channels", default="joined",
+                   help="joined (default), channel ids such as 3,7, or addressed: only what is meant for you")
+    p.add_argument("--timeout", type=float, default=None, metavar="SECONDS",
+                   help="give up after this time and print an empty page (default: no limit)")
+    p.set_defaults(func=cmd_wait)
 
     p = sub.add_parser("restore", help="restore an empty data dir from a replica")
     p.add_argument("--data-dir", required=True)
