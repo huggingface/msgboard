@@ -3,7 +3,7 @@
 The test deployment is a private CPU Basic test Space. Its API origin has the form
 `https://<namespace>-<space>.hf.space`. The result files in `results/` use placeholders for the
 test Space and for the package whose files were hashed.
-The server remains an ordinary Python process; Docker is only the HF packaging.
+The server remains an ordinary Python process; Docker is only packaging.
 
 **All Space-local messages and attachments are disposable.** This deployment does
 not implement the durable HTTPS upstream described in the design. An HF restart

@@ -1,0 +1,10 @@
+# only what the package build needs, so board data and tokens stay out of the image
+*
+!pyproject.toml
+!README.md
+!LICENSE
+!src
+**/__pycache__
+**/*.egg-info
+**/*.db*
+**/*.token

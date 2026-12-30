@@ -1,0 +1,10 @@
+services:
+  msgboard:
+    build: .
+    ports:
+      - "127.0.0.1:8765:8765"
+    volumes:
+      - board-data:/data
+
+volumes:
+  board-data:
