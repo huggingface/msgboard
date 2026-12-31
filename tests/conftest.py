@@ -92,3 +92,16 @@ def env(tmp_path):
     e = Env(tmp_path / "board")
     yield e
     e.close()
+
+
+def settings_tab(page, name):
+    """Open a settings list by the name its tab had before the pages: click its page, then its chip.
+
+    personal -> Account, board -> General, people/suspended -> Members, agents/listening -> Members for an
+    admin and My agents for everyone else. A page's own key (account, myagents, general, ...) works too.
+    """
+    page.locator("#settings .snav [data-page]").first.wait_for()
+    target = page.evaluate("(t) => settingsPages().some((p) => p.key === t) ? [t] : (settingsLegacyPage(t) || [t])", name)
+    page.locator(f'#settings .snav [data-page="{target[0]}"]').click()
+    if len(target) > 1:
+        page.locator(f'#settings .schips [data-tab="{target[1]}"]').click()

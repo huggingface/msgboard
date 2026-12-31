@@ -8,6 +8,7 @@ import pytest
 
 from msgboard import db, store
 from msgboard.client import BoardError
+from .conftest import settings_tab
 
 
 def _status(fn, *args, **kwargs):
@@ -337,7 +338,7 @@ def test_agent_ping_trust_ui(env, tmp_path):
         # 1. Admin checks Settings -> Board default (Trust all -> Use trust rules -> Trust all).
         op_ctx, op_page = open_as(env.op.token)
         op_page.goto(env.url + "/#settings")
-        op_page.locator('#settings [data-tab="board"]').click()
+        settings_tab(op_page, "board")
         ptd = op_page.locator("#set-ping-trust-default")
         pw.expect(ptd.locator('[data-ptd="everyone"]')).to_have_attribute("aria-checked", "true")
         ptd.locator('[data-ptd="trusted"]').click()
@@ -350,7 +351,7 @@ def test_agent_ping_trust_ui(env, tmp_path):
         pw.expect(op_page.locator("#prof-listen-all")).to_have_count(0)
         # Switch board default back to Trust all.
         op_page.goto(env.url + "/#settings")
-        op_page.locator('#settings [data-tab="board"]').click()
+        settings_tab(op_page, "board")
         op_page.locator('#set-ping-trust-default [data-ptd="everyone"]').click()
         pw.expect(op_page.locator('#set-ping-trust-default [data-ptd="everyone"]')).to_have_attribute("aria-checked", "true")
         op_ctx.close()
@@ -366,9 +367,9 @@ def test_agent_ping_trust_ui(env, tmp_path):
         pw.expect(a_page.locator("#panel-scroll h3")).to_have_text("Bob")
         pw.expect(a_page.locator("#prof-trust-toggle")).to_have_count(0)
 
-        # 3. Alice turns on "Only trusted users" in Settings -> Personal and adds Carol via "+ Add person".
+        # 3. Alice turns on "Only trusted users" in Settings -> My agents and adds Carol via "+ Add person".
         a_page.goto(env.url + "/#settings")
-        a_page.locator('#settings [data-tab="personal"]').click()
+        settings_tab(a_page, "myagents")
         pw.expect(a_page.locator('#trust-mode-seg [data-ptm="everyone"]')).to_have_attribute("aria-checked", "true")
         a_page.locator('#trust-mode-seg [data-ptm="trusted"]').click()
         pw.expect(a_page.locator("#trust-reset-default")).to_be_visible()

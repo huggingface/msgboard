@@ -6,6 +6,7 @@ import os
 import pytest
 
 from msgboard import db
+from .conftest import settings_tab
 
 pw = pytest.importorskip("playwright.sync_api")
 
@@ -36,7 +37,7 @@ def test_admin_agents_filter_bar_interactions_mutations_and_edge_cases(env):
         page.on("pageerror", lambda err: errors.append(str(err)))
 
         page.goto(env.url + "/#settings")
-        page.locator('#settings [data-tab="agents"]').click()
+        settings_tab(page, "agents")
 
         bar = page.locator("#agents-filter-bar")
         mine_btn = page.locator("#agents-mine")
@@ -200,8 +201,8 @@ def test_admin_agents_filter_bar_interactions_mutations_and_edge_cases(env):
             conn.close()
 
         # Re-enter Agents tab so it fetches the updated principal list (preserving active filter, then clearing).
-        page.locator('#settings [data-tab="people"]').click()
-        page.locator('#settings [data-tab="agents"]').click()
+        settings_tab(page, "people")
+        settings_tab(page, "agents")
         pw.expect(owner_sel.locator('option[value="unowned"]')).to_have_text("Unowned · 1")
         meta.locator("[data-agents-clear]").click()
         owner_sel.select_option("unowned")
@@ -216,8 +217,8 @@ def test_admin_agents_filter_bar_interactions_mutations_and_edge_cases(env):
             conn.commit()
         finally:
             conn.close()
-        page.locator('#settings [data-tab="people"]').click()
-        page.locator('#settings [data-tab="agents"]').click()
+        settings_tab(page, "people")
+        settings_tab(page, "agents")
         pw.expect(owner_sel).to_have_value("all")
         assert owner_sel.locator('option[value="unowned"]').count() == 0
         pw.expect(rows).to_have_count(5)
@@ -231,8 +232,8 @@ def test_admin_agents_filter_bar_interactions_mutations_and_edge_cases(env):
             conn.commit()
         finally:
             conn.close()
-        page.locator('#settings [data-tab="people"]').click()
-        page.locator('#settings [data-tab="agents"]').click()
+        settings_tab(page, "people")
+        settings_tab(page, "agents")
         pw.expect(owner_sel).to_have_value(str(zara["id"]))
         pw.expect(owner_sel.locator(f'option[value="{carlos["id"]}"]')).to_have_text("Carlos · 3")
         pw.expect(page.locator("#agents-tbody tr.agents-empty")).to_be_visible()
@@ -246,7 +247,7 @@ def test_admin_agents_filter_bar_interactions_mutations_and_edge_cases(env):
         op_page = op_ctx.new_page()
         op_page.on("pageerror", lambda err: errors.append(str(err)))
         op_page.goto(env.url + "/#settings")
-        op_page.locator('#settings [data-tab="agents"]').click()
+        settings_tab(op_page, "agents")
         pw.expect(op_page.locator("#agents-mine")).to_have_text("Mine 0")
         op_page.locator("#agents-mine").click()
         pw.expect(op_page.locator("#agents-owner")).to_contain_text(f"{env.op.me()['external_id']} (you) · 0")
@@ -262,7 +263,7 @@ def test_admin_agents_filter_bar_interactions_mutations_and_edge_cases(env):
         mobile = dark_ctx.new_page()
         mobile.on("pageerror", lambda err: errors.append(str(err)))
         mobile.goto(env.url + "/#settings")
-        mobile.locator('#settings [data-tab="agents"]').click()
+        settings_tab(mobile, "agents")
         pw.expect(mobile.locator("#agents-filter-bar")).to_be_visible()
         mobile.locator("#agents-mine").click()
         pw.expect(mobile.locator("#agents-tbody tr")).to_have_count(2)
@@ -296,11 +297,11 @@ def test_non_admin_my_agents_can_reactivate_only_their_agents(env):
         page.on("pageerror", lambda err: errors.append(str(err)))
 
         page.goto(env.url + "/#settings")
-        agents_tab = page.locator('#settings [data-tab="agents"]')
-        pw.expect(agents_tab).to_have_text("My agents")
-        agents_tab.click()
+        pw.expect(page.locator('#settings .snav [data-page="myagents"]')).to_have_text("My agents")
+        pw.expect(page.locator("#settings .snav-admin")).to_have_count(0)
+        settings_tab(page, "agents")
 
-        pw.expect(page.locator("#sbody h3")).to_have_text("My agents")
+        pw.expect(page.locator(".spage .shead h2")).to_have_text("My agents")
         pw.expect(page.locator("#agents-filter-bar")).to_have_count(0)
         headers = [h.strip().lower() for h in page.locator("#sbody thead th").all_inner_texts()]
         assert "owner" not in headers

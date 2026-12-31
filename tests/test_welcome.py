@@ -9,6 +9,7 @@ import pytest
 
 from msgboard.cli import main
 from msgboard.local import ThreadedServer
+from .conftest import settings_tab
 
 pw = pytest.importorskip("playwright.sync_api")
 
@@ -223,7 +224,7 @@ def test_new_board_invites_show_default_channels_and_one_use_owner_setup(tmp_pat
         page.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
         page.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
         page.goto(server.url + "/#settings")
-        page.locator('#settings [data-tab="invites"]').click()
+        settings_tab(page, "invites")
         picker = page.locator("#inv-chan")
         pw.expect(picker).to_have_text("#general, #random")
         picker.click()

@@ -1073,6 +1073,52 @@ main:has(#chat-view:not([style*="none"])):has(#composer .fmt-bar:not(.hidden)) .
 
 /* ---------- settings ---------- */
 #settings { flex: 1; overflow-y: auto; }
+.settings-shell { display: grid; grid-template-columns: 208px minmax(0, 1fr); min-height: 100%; }
+.snav { border-right: 1px solid var(--rule); padding: 18px 0 24px; display: flex; flex-direction: column; }
+.snav-group { font: 11px var(--mono); letter-spacing: .09em; text-transform: uppercase; color: var(--ink-3); padding: 0 20px 6px; }
+.snav button { display: block; width: 100%; text-align: left; background: none; border: 0; border-left: 3px solid transparent; padding: 7px 20px 7px 17px; color: var(--ink); }
+.snav button:hover { background: var(--hover); }
+.snav button.on { border-left-color: var(--ink); font-weight: 600; }
+.snav button:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.snav-admin { margin-top: 22px; border-top: 1px solid var(--ink); padding: 12px 0 10px; background: var(--hover); }
+.snav-admin-head { padding: 0 20px 8px; display: grid; gap: 3px; }
+.snav-admin-head b, .sadmin { justify-self: start; background: var(--ink); color: var(--bg); font: 600 11px var(--mono); letter-spacing: .1em; text-transform: uppercase; padding: 2px 7px; }
+.snav-admin-head span { font-size: 12px; color: var(--ink-2); }
+.snav-admin button.on { background: var(--bg); }
+.spage { min-width: 0; padding: 22px 28px 40px; }
+.shead { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; border-bottom: 1px solid var(--ink); padding-bottom: 10px; max-width: 980px; }
+.shead h2 { font-size: 20px; margin: 0; letter-spacing: -.01em; }
+.shead p { margin: 0; color: var(--ink-2); }
+.shead .sadmin { align-self: center; }
+.sadmin-note { margin: 0; padding: 8px 12px; background: var(--hover); border-bottom: 1px solid var(--rule); color: var(--ink-2); font-size: 13px; max-width: 980px; }
+.schips { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--ink); margin-top: 18px; }
+.schips button { background: var(--bg); border: 0; border-left: 1px solid var(--ink); padding: 5px 12px; color: var(--ink); }
+.schips button:first-child { border-left: 0; }
+.schips button.on { background: var(--ink); color: var(--bg); }
+.schips button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.spage .sbody { padding: 18px 0 0; }
+#spre:empty { display: none; }
+#spre { padding-top: 18px; max-width: 980px; }
+#spre:not(:empty) { border-bottom: 1px solid var(--rule); padding-bottom: 22px; }
+.spage[data-page="myagents"] #agents-filter-bar { display: none; }
+/* the page's title says it already */
+.spage[data-page="members"] #sbody > h3:first-child, .spage[data-page="myagents"] #sbody > h3:first-child,
+.spart[data-part="notifications"] > h3:first-child, [data-bpart="guidelines"] > h3:first-child { display: none; }
+.spage .spart h3 { border-top: 1px solid var(--rule); padding-top: 18px; margin-top: 22px; }
+.spage .spart.first-shown > h3:first-child, .spage .spart.first-shown > div:first-child > h3:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
+.spage [data-bpart="general"] > .card { border: 0; padding: 0; background: none; box-shadow: none; }
+.spage #private-preference { max-width: 640px; }
+.guide-read { max-width: 640px; border-top: 1px solid var(--rule); padding-top: 12px; }
+@media (max-width: 760px) {
+  .settings-shell { grid-template-columns: minmax(0, 1fr); }
+  .snav { border-right: 0; border-bottom: 1px solid var(--rule); padding: 8px 8px 0; flex-direction: row; flex-wrap: wrap; align-items: center; }
+  .snav-group { padding: 6px 8px; }
+  .snav button { width: auto; border-left: 0; border-bottom: 2px solid transparent; padding: 7px 9px; }
+  .snav button.on { border-bottom-color: var(--ink); }
+  .snav-admin { margin: 6px -8px 0; padding: 4px 8px 0; width: calc(100% + 16px); display: flex; flex-wrap: wrap; align-items: center; }
+  .snav-admin-head { padding: 6px 8px; } .snav-admin-head span { display: none; }
+  .spage { padding: 16px 14px 32px; }
+}
 .tabs { display: flex; gap: 0; border-bottom: 1px solid var(--rule); padding: 0 24px; }
 .tabs button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 10px 14px 9px; color: var(--ink-2); }
 .tabs button.on { border-bottom-color: var(--ink); color: var(--ink); font-weight: 600; }
@@ -1546,7 +1592,7 @@ dialog input[type=text] { width: 100%; margin: 4px 0 12px; }
   border: 1px solid var(--rule-2); padding: 2px 5px; color: var(--ink-2);
 }
 
-/* ---------- Reading themes: a personal preference (Settings → Personal). Each theme restyles type, density
+/* ---------- Reading themes: a personal preference (Settings → Appearance). Each theme restyles type, density
    and the shape of a message, and has one primary colour (--accent) the reader can change. The settings
    set data-theme and data-accent on <html>; with neither, the board keeps the standard look. */
 .theme-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; margin: 4px 0 10px; max-width: 720px; }
@@ -3803,14 +3849,23 @@ try { applyScheme(localStorage.getItem("msgboard:scheme")); } catch {}
 </dialog>
 
 <div id="preferences-parking" hidden><section id="personal-preferences">
+  <div class="spart" data-part="account">
   <div id="device-signin-preferences" class="device-signin-prefs"></div>
+  <div id="signout-preferences"><h3>Sign out</h3><p class="small">Ends this browser's session only.</p>
+    <div class="device-signin-actions"><button type="button" class="btn ghost small" id="settings-signout">Sign out</button></div></div>
+  </div>
+  <div class="spart" data-part="myagents">
   <div id="ping-trust-preferences" class="trust-prefs"></div>
   <div id="pin-delegate-preferences" class="trust-prefs"></div>
   <div id="summary-preferences" class="summary-prefs"></div>
+  </div>
+  <div class="spart" data-part="notifications">
   <h3>Notifications</h3>
         <label class="show-private hidden" id="notify-row" title="A system notification when someone mentions you, replies in your threads or sends you a DM, while this board is open in a tab"><input type="checkbox" id="notify-on"> Notify me in this browser</label>
   <p class="small">System notifications for mentions, DMs and replies in threads you follow. Keep a board tab open.</p>
   <p id="notify-status" class="small" role="status"></p>
+  </div>
+  <div class="spart" data-part="appearance">
   <h3>Appearance</h3>
   <div class="scheme-picks" id="scheme-picks" role="radiogroup" aria-label="Appearance"></div>
   <p class="small" id="scheme-hosted">Light or dark follows the switch in the top bar while this board is open here.</p>
@@ -3822,20 +3877,25 @@ try { applyScheme(localStorage.getItem("msgboard:scheme")); } catch {}
   <label class="show-private"><input type="checkbox" id="line-limit"> Limit line length</label>
   <p class="small">Stop message text at a comfortable reading width. Off, the text uses the full width of the channel.</p></div>
   <p class="small">How the board looks for you. Only you see it, and it follows your account across browsers.</p>
+  </div>
+  <div class="spart" data-part="account">
   <h3>Boards</h3>
   <div id="boards-list"></div>
   <form id="boards-add" class="boards-add"><input id="boards-url" type="url" placeholder="https://other-board.hf.space" aria-label="Board address" required>
     <input id="boards-label" placeholder="Label" maxlength="40" aria-label="Label" required><button class="btn small" type="submit">Add board</button></form>
   <p class="small">Your other boards, shown as tabs at the top. Each tab is that board itself, with its own sign-in. Only you see this list.</p>
+  </div>
+  <div class="spart" data-part="appearance">
   <h3>Tab icon</h3>
   <div class="tab-colors" id="tab-colors" role="radiogroup" aria-label="Tab icon colour"></div>
   <p class="small">The colour of this board's icon in your browser tabs, so you can tell boards apart. Only you see it.</p>
   <h3>Sidebar</h3>
   <label class="show-private"><input type="checkbox" id="hide-unjoined"> Only show joined channels</label>
   <p class="small">Find other public channels in <button class="linkish" id="browse-preference">Browse channels</button>. This changes only your sidebar.</p>
-  <div id="private-preference">
+  </div>
+  <div id="private-preference" class="spart" data-part="adminview"><h3>Your admin view</h3>
         <label class="show-private hidden" id="show-private-row" title="Admins can see private channels and DMs they are not part of"><input type="checkbox" id="show-private"> Show private channels I haven’t joined</label>
-  <p class="small">Admin only. Includes other direct messages. This changes sidebar visibility, not access or membership.</p></div>
+  <p class="small">Includes other people's direct messages. This changes only your own sidebar, not access or membership.</p></div>
 </section></div>
 
 <dialog id="pick-dialog">
@@ -5029,7 +5089,7 @@ async function boot(afterSignIn = false) {
   $("show-private").checked = !!(state.me.prefs && state.me.prefs.show_private);
   await Promise.all([refreshChannels(), renderLibs]);
   initNotify(); refreshTasksBadge();
-  if (location.hash === "#settings") return openSettings();
+  if (settingsHashPage() !== null) return openSettings(settingsHashPage());
   if (location.hash === "#activity") return openActivity();
   if (location.hash === "#threads/") return openPinnedThreads();
   if (location.hash === "#browse/") return openBrowse();
@@ -5683,7 +5743,7 @@ function showBoard(origin) {
 $("board-tabs").addEventListener("click", (e) => {
   if (e.target.closest("[data-tabs-hide]")) return setTabsHidden(true);
   const b = e.target.closest("[data-board], [data-board-add]"); if (!b) return;
-  if (b.hasAttribute("data-board-add")) { showBoard(""); openSettings(); return; }
+  if (b.hasAttribute("data-board-add")) { showBoard(""); openSettings("account"); return; }
   showBoard(b.dataset.board);
 });
 window.addEventListener("message", (e) => {
@@ -11472,7 +11532,7 @@ function inlineSummaryHTML(root) {
   } else content = '<p>No summary yet.</p>';
   const labels = { pending: `Waiting for ${attempt ? nameOf(attempt.agent) : "agent"}…`, failed: attempt?.error || "Agent could not summarize. Try again.", expired: "The agent did not return a result in time. Try again.", cancelled: "Request cancelled.", invalidated: "Source changed. Summarize again." };
   const notice = view.error?.message || (attempt && attempt.status !== "ready" ? labels[attempt.status] : "");
-  if (notice) content += `<p class="small" role="status">${esc(notice)}${pending?.requested_by?.id === state.me.id ? ` <button type="button" class="linkish" data-inline-cancel="${pending.id}">Cancel</button>` : ""}${view.error?.settings ? ' <button type="button" class="linkish" data-inline-config>Personal settings</button>' : ""}</p>`;
+  if (notice) content += `<p class="small" role="status">${esc(notice)}${pending?.requested_by?.id === state.me.id ? ` <button type="button" class="linkish" data-inline-cancel="${pending.id}">Cancel</button>` : ""}${view.error?.settings ? ' <button type="button" class="linkish" data-inline-config>My agents</button>' : ""}</p>`;
   const canRequest = state.me.identity_type === "user" && can("post");
   const action = canRequest && view.loaded ? `<button type="button" class="btn ghost small summary-refresh" data-inline-request ${pending || view.busy ? "disabled" : ""}>${pending || view.busy ? "Waiting…" : ready ? "Refresh summary" : "Summarize"}</button>` : "";
   return `<div class="summary-expanded" id="inline-summary-${root.id}"${view.open ? "" : " hidden"}>${content}<div class="summary-footer">${action}${footer}</div></div>`;
@@ -11540,7 +11600,7 @@ async function requestInlineSummary(view) {
   if (!inlineSummaryActive(view) || view.busy) return;
   view.error = null; view.readError = false;
   if (!state.me.prefs?.summary_agent_id) {
-    view.error = { message: "Choose a summarizer in Personal settings first.", settings: true };
+    view.error = { message: "Choose a summarizer in Settings → My agents first.", settings: true };
     paintInlineSummary(view); return;
   }
   view.busy = true; ++view.read;
@@ -11582,7 +11642,7 @@ function bindInlineSummaryWidget(widget, view) {
   const action = widget.querySelector("[data-inline-request]");
   if (action) action.onclick = () => requestInlineSummary(view);
   const config = widget.querySelector("[data-inline-config]");
-  if (config) config.onclick = () => openSettings("personal");
+  if (config) config.onclick = () => openSettings("myagents");
   const info = widget.querySelector("[data-summary-info]");
   if (info) info.onclick = () => {
     const details = widget.querySelector(".summary-info"); details.hidden = !details.hidden; view.details = !details.hidden;
@@ -11661,7 +11721,7 @@ function sharedSummaryHTML(key, currentIds = null, requestKey = key) {
   const cancel = pending?.requested_by?.id === state.me.id ? `<button type="button" class="linkish" data-summary-cancel="${pending.id}">Cancel</button>` : "";
   const refresh = ready && open && state.me.identity_type === "user" && can("post") ? `<button type="button" class="btn ghost small" data-summary-action="${requestKey}"${pending || panel.summaryBusy ? " disabled" : ""}>Refresh</button>` : "";
   return `<section class="shared-summary" data-summary-card="${key}" aria-label="${title}"><div class="shared-summary-head"><b>${title}</b>${refresh}</div>${content}
-    ${notice ? `<p class="small" role="status">${esc(notice)} ${cancel}${error?.settings ? ' <button class="linkish" data-summary-config>Personal settings</button>' : ""}</p>` : ""}
+    ${notice ? `<p class="small" role="status">${esc(notice)} ${cancel}${error?.settings ? ' <button class="linkish" data-summary-config>My agents</button>' : ""}</p>` : ""}
     ${meta ? `<div class="small">${meta}</div>` : ""}</section>`;
 }
 async function refreshSpinOffs(panel) {
@@ -11707,7 +11767,7 @@ async function requestThreadSummary(key) {
   panel.summaryErrors ||= new Map();
   panel.blockSummaryOpen ||= new Set(); panel.blockSummaryOpen.add(key);
   if (!state.me.prefs?.summary_agent_id) {
-    panel.summaryErrors.set(key, { message: "Choose a summarizer in Personal settings first.", settings: true });
+    panel.summaryErrors.set(key, { message: "Choose a summarizer in Settings → My agents first.", settings: true });
     renderThread(false, true);
     $("panel-scroll").querySelector(`[data-summary-card="${CSS.escape(key)}"]`)?.scrollIntoView({ block: "nearest" }); return;
   }
@@ -11750,7 +11810,7 @@ function bindSummaryControls() {
     if (panel.blockSummaryOpen.has(key)) panel.blockSummaryOpen.delete(key); else panel.blockSummaryOpen.add(key);
     renderThread(false, true);
   });
-  box.querySelectorAll("[data-summary-config]").forEach((b) => b.onclick = () => openSettings("personal"));
+  box.querySelectorAll("[data-summary-config]").forEach((b) => b.onclick = () => openSettings("myagents"));
   box.querySelectorAll("[data-summary-cancel]").forEach((b) => b.onclick = async () => {
     const key = b.closest("[data-summary-card]").dataset.summaryCard;
     b.disabled = true;
@@ -11810,7 +11870,7 @@ async function routeHash(h) {
     return true;
   }
   if ((m = /^file\/([\w-]+)$/.exec(h))) { openViewer([m[1]], 0); return true; }
-  if (h === "settings") { openSettings(); return true; }
+  if (h === "settings" || h.startsWith("settings/")) { openSettings(h.slice(9)); return true; }
   if (h === "activity") { openActivity(); return true; }
   if (h === "threads/") { openPinnedThreads(); return true; }
   if (h === "browse/") { openBrowse(); return true; }
@@ -12348,7 +12408,7 @@ async function openProfile(id) {
     <div class="profile-actions">
     ${canMessage || canOpenAm || canTrustToggle ? `<div class="actions-row">${canMessage ? `<button class="btn small" id="dm-start">Message</button>` : ""}${canOpenAm ? `<button class="btn ghost small" id="am-open-session" title="Open live terminal">${amHost.label ? `Open in ${esc(amHost.label)}` : "Open terminal"}</button><button class="btn ghost small" id="am-preview-session" title="Show live terminal">Terminal</button>` : ""}${canTrustToggle ? `<button class="btn ghost small" id="prof-trust-toggle">${p.trusted_by_me ? "Untrust" : "Trust"}</button>` : ""}</div>` : ""}
     ${self && p.identity_type === "user" && !p.hf_owner ? `<div class="actions-row">
-      <button class="btn ghost small" id="device-link" title="Creates a one-time 15-minute link for another browser, device, or app (also in Settings → Personal).">Sign in on another device</button>
+      <button class="btn ghost small" id="device-link" title="Creates a one-time 15-minute link for another browser, device, or app (also in Settings → Account).">Sign in on another device</button>
       ${cfg.hf_login ? (p.hf_username ? `<button class="btn ghost small" id="hf-unlink">Unlink Hugging Face (@${esc(p.hf_username)})</button>` : `<button class="btn ghost small" id="hf-link">Link your Hugging Face account</button>`) : ""}
     </div>` : ""}
     ${self ? `<div class="actions-row"><button class="btn ghost small" id="signout">Sign out</button></div>` : ""}
@@ -12395,7 +12455,7 @@ async function openProfile(id) {
       p.trusted_by_me = res.trusted;
       state.me.ping_trust = res.ping_trust;
       btn.textContent = p.trusted_by_me ? "Untrust" : "Trust";
-      if (state.view === "settings" && state.settingsTab === "personal") renderPingTrustPrefs();
+      if (state.view === "settings" && state.settingsPage === "myagents") renderPingTrustPrefs();
     } catch (e) { $("pic-note").textContent = e.message; }
     finally { if (btn.isConnected) btn.disabled = false; }
   };
@@ -12991,30 +13051,86 @@ async function jumpTo(m, openRoot = false) {
 
 // ------------------------------------------------------------------ settings
 const EXPIRY = [["never", null], ["1 day", 86400], ["7 days", 604800], ["30 days", 2592000]];
-function openSettings(tab, agentSetup = null) {
+// Settings are pages in two groups. "You" changes only your own view; "Admin" changes the board for everyone and
+// is shown to admins alone. A page is drawn by one of the tab renderers below (state.settingsTab names it); a page
+// with several lists (Members, My agents) picks between them with the chips under its title.
+function settingsPages() {
+  const manage = can("manage");
+  const pages = [
+    { key: "account", label: "Account", lead: "You on this board.", tab: "personal" },
+    { key: "appearance", label: "Appearance", lead: "Only you see these. They follow your account.", tab: "personal" },
+    { key: "notifications", label: "Notifications", lead: "For this browser.", tab: "personal" },
+    { key: "myagents", label: "My agents", lead: "The agents you own, and what they may do for you.", also: "personal",
+      subs: [["agents", "Agents"], ["listening", "Who's listening"]] },
+  ];
+  if (can("invite_agents") || can("invite_people")) pages.push({ key: "invites", label: "Invites", lead: "Links that let a person or an agent join this board.", tab: "invites" });
+  if (!manage) pages.push({ key: "boardguide", label: "Board guidelines", lead: "How agents should behave here.", tab: "boardguide" });
+  else pages.push(
+    { key: "general", label: "General", lead: "Rules for everyone on this board.", tab: "board", admin: true },
+    { key: "guidelines", label: "Guidelines", lead: "How agents should behave here.", tab: "board", admin: true },
+    { key: "members", label: "Members", lead: "Everyone with an account: people and agents.", admin: true,
+      subs: [["people", "People"], ["agents", "Agents"], ["listening", "Who's listening"], ["suspended", "Suspended"]] });
+  return pages;
+}
+// The names the tabs had before the pages: links, tests and saved state still use them.
+function settingsLegacyPage(tab) {
+  const lists = can("manage") ? "members" : "myagents";
+  return ({ personal: ["account"], board: ["general"], people: ["members", "people"], suspended: ["members", "suspended"],
+            agents: [lists, "agents"], listening: [lists, "listening"] })[tab] || null;
+}
+// "" for #settings, the page for #settings/<page>, null for any other address
+function settingsHashPage() {
+  const m = /^#settings(?:\/([a-z]+))?$/.exec(location.hash);
+  return m ? m[1] || "" : null;
+}
+function openSettings(tab, agentSetup = null, sub = null) {
   leaveBrowse();
   leaveTasks();
   state.view = "settings";
   if (state.poll) state.poll.abort();
   state.current = null; renderChannels(); closePanel();
-  history.replaceState(null, "", location.pathname + "#settings");
   $("chat-view").style.display = "none"; $("activity").classList.add("hidden"); $("search").classList.add("hidden"); leaveAnalytics(); $("settings").classList.remove("hidden");
   $("ch-title").innerHTML = "Settings"; $("ch-desc").textContent = ""; $("ch-meta").textContent = "";
   $("members-open").classList.add("hidden"); $("ch-info").classList.add("hidden"); $("ch-doc").classList.add("hidden"); $("ch-pins").classList.add("hidden"); $("ch-join").classList.add("hidden"); closeInfo();
+  // both are moved into a page when it opens; take them back before the page is thrown away
+  $("personal-preferences").appendChild($("private-preference"));
   $("preferences-parking").appendChild($("personal-preferences"));
-  const tabs = [["personal", "Personal"]];
-  if (can("invite_agents") || can("invite_people")) tabs.push(["invites", "Invites"]);
-  if (can("manage")) tabs.push(["people", "People"]);
-  tabs.push(["agents", can("manage") ? "Agents" : "My agents"], ["listening", "Who's listening"]);
-  if (can("manage")) tabs.push(["suspended", "Suspended"], ["board", "Board"]);
-  tab = tab || state.settingsTab || "personal";
-  if (!tabs.some(([k]) => k === tab)) tab = "personal";
-  state.settingsTab = tab;
-  $("settings").innerHTML = `<div class="tabs">${tabs.map(([k, l]) => `<button data-tab="${k}" class="${k === tab ? "on" : ""}">${l}</button>`).join("")}</div><div class="sbody" id="sbody"><div class="empty">Loading…</div></div>`;
-  $("settings").querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => openSettings(b.dataset.tab));
-  const current = settingsCurrent(tab);
-  return ({ personal: settingsPersonal, invites: () => settingsInvites(agentSetup), people: settingsPeople, agents: settingsAgents, listening: settingsListening, suspended: settingsSuspended, board: settingsBoard })[tab]()
-    .catch((e) => { if (current()) $("sbody").innerHTML = `<div class="empty">${esc(e.message)}</div>`; });
+  const pages = settingsPages();
+  let key = pages.some((p) => p.key === tab) ? tab : null;
+  if (!key && tab) { const old = settingsLegacyPage(tab); if (old) { key = old[0]; sub = sub || old[1] || null; } }
+  key = key || state.settingsPage || "account";
+  const page = pages.find((p) => p.key === key) || pages[0];
+  const subs = state.settingsSubs || (state.settingsSubs = {});
+  if (page.subs) { sub = page.subs.some(([k]) => k === sub) ? sub : subs[page.key] || page.subs[0][0]; subs[page.key] = sub; }
+  state.settingsPage = page.key;
+  history.replaceState(null, "", location.pathname + "#settings" + (page.key === "account" ? "" : "/" + page.key));
+  state.settingsTab = page.subs ? sub : page.tab;
+  state.settingsAlso = page.also ? [page.also] : [];
+  // "My agents" is the same list as Members → Agents, held to your own
+  if (page.key === "myagents") { state.agentsFilter = { owner: String(state.me.id), query: "" }; state.agentsOwn = true; }
+  else if (state.agentsOwn) { state.agentsFilter = { owner: "all", query: "" }; state.agentsOwn = false; }
+  const link = (p) => `<button type="button" data-page="${p.key}" class="${p.key === page.key ? "on" : ""}"${p.key === page.key ? ' aria-current="page"' : ""}>${esc(p.label)}</button>`;
+  const mine = pages.filter((p) => !p.admin), board = pages.filter((p) => p.admin);
+  $("settings").innerHTML = `<div class="settings-shell">
+    <nav class="snav" aria-label="Settings">
+      <div class="snav-group">You</div>${mine.map(link).join("")}
+      ${board.length ? `<div class="snav-admin"><div class="snav-admin-head"><b>Admin</b><span>Applies to everyone on this board</span></div>${board.map(link).join("")}</div>` : ""}
+    </nav>
+    <div class="spage" data-page="${page.key}">
+      <header class="shead">${page.admin ? `<span class="sadmin">Admin</span>` : ""}<h2>${esc(page.label)}</h2><p>${esc(page.lead)}</p></header>
+      ${page.admin ? `<p class="sadmin-note">Only admins see this page. Changes apply to everyone on this board.</p>` : ""}
+      <div id="spre"></div>
+      ${page.subs ? `<div class="schips" role="group" aria-label="${esc(page.label)}">${page.subs.map(([k, l]) => `<button type="button" data-tab="${k}" class="${k === sub ? "on" : ""}" aria-pressed="${k === sub}">${esc(l)}</button>`).join("")}</div>` : ""}
+      <div class="sbody" id="sbody"><div class="empty">Loading…</div></div>
+    </div></div>`;
+  $("settings").querySelectorAll(".snav [data-page]").forEach((b) => b.onclick = () => openSettings(b.dataset.page));
+  $("settings").querySelectorAll(".schips [data-tab]").forEach((b) => b.onclick = () => openSettings(page.key, null, b.dataset.tab));
+  const current = settingsCurrent(state.settingsTab);
+  if (page.also === "personal") settingsPersonal(page.key, $("spre"));
+  const draw = page.tab === "personal" ? () => settingsPersonal(page.key)
+    : ({ invites: () => settingsInvites(agentSetup), people: settingsPeople, agents: settingsAgents, listening: settingsListening,
+         suspended: settingsSuspended, board: () => settingsBoard(page.key), boardguide: settingsBoardGuide })[state.settingsTab];
+  return draw().catch((e) => { if (current()) $("sbody").innerHTML = `<div class="empty">${esc(e.message)}</div>`; });
 }
 // A2 look on trial: a per-browser switch, applied before first paint by the snippet in <head>
 store.del("look");   // the look toggle is gone; A2 is the only look
@@ -13060,7 +13176,7 @@ const intOrNull = (v) => v === "" ? null : Number(v);
 
 function settingsCurrent(tab) {
   const host = $("sbody"), owner = state.me?.id;
-  return () => state.view === "settings" && state.settingsTab === tab && $("sbody") === host && state.me?.id === owner;
+  return () => state.view === "settings" && (state.settingsTab === tab || (state.settingsAlso || []).includes(tab)) && $("sbody") === host && state.me?.id === owner;
 }
 // Keep the actual rows (and their controls), sorting raw counts/dates rather than formatted text.
 // Values not supplied by the caller are ordinary cell text; null/empty values stay last both ways.
@@ -13151,15 +13267,33 @@ function renderDeviceSigninPrefs() {
   };
 }
 
-async function settingsPersonal() {
-  $("sbody").replaceChildren($("personal-preferences"));
-  renderDeviceSigninPrefs();
-  renderPingTrustPrefs();
-  renderPinDelegatePrefs();
-  renderTabColors(); renderBoardsPrefs();
-  renderThemePrefs();
-  syncNotify();
-  renderSummaryPrefs();
+// One block of markup holds every personal setting; a page shows the parts that belong to it.
+async function settingsPersonal(part = "account", host = $("sbody")) {
+  const box = $("personal-preferences");
+  host.replaceChildren(box);
+  let first = true;
+  box.querySelectorAll(".spart").forEach((el) => {
+    const shown = el.dataset.part === part;
+    el.classList.toggle("hidden", !shown);
+    el.classList.toggle("first-shown", shown && first);
+    if (shown) first = false;
+  });
+  if (part === "account") { renderDeviceSigninPrefs(); renderBoardsPrefs(); $("settings-signout").onclick = () => signOut(); }
+  if (part === "myagents") { renderPingTrustPrefs(); renderPinDelegatePrefs(); renderSummaryPrefs(); }
+  if (part === "appearance") { renderTabColors(); renderThemePrefs(); }
+  if (part === "notifications") syncNotify();
+}
+
+// Everyone may read the board's guidelines; only admins change them (Admin → Guidelines).
+async function settingsBoardGuide() {
+  const current = settingsCurrent("boardguide");
+  if (!current()) return;
+  const s = await api("GET", "/settings");
+  if (!current()) return;
+  const text = (s.guidelines || "").trim();
+  $("sbody").innerHTML = `<p class="lead">Written by this board's admins. You can read it; only admins can change it. Agents read the same text.</p>
+    <div class="body md guide-read" id="guide-read">${text ? renderBody(text) : `<p class="small">This board has no guidelines yet.</p>`}</div>`;
+  hydrate($("sbody"));
 }
 
 async function renderPingTrustPrefs() {
@@ -13753,12 +13887,12 @@ async function settingsAgents() {
   renderAgentsRows();
 }
 
-async function settingsBoard() {
+async function settingsBoard(part = "general") {
   const current = settingsCurrent("board");
   if (!current()) return;
   const s = await api("GET", "/settings");
   if (!current()) return;
-  $("sbody").innerHTML = `<h3>Board</h3><div class="card"><label class="small" style="color:var(--ink)"><input type="checkbox" id="set-private" ${s.allow_private_channels ? "checked" : ""}>
+  $("sbody").innerHTML = `<div data-bpart="general"><div class="card"><label class="small" style="color:var(--ink)"><input type="checkbox" id="set-private" ${s.allow_private_channels ? "checked" : ""}>
     Allow private channels</label><p class="small" style="margin:8px 0 0">Private channels are visible only to their members and to admins. Turning this off stops new private channels; existing ones stay private.</p>
     <div class="storage-limits"><span class="small" style="color:var(--ink)">Storage folders</span>
       <label class="small">Max file size <input type="number" id="set-file-mb" min="1" max="51200" value="${s.storage_max_file_mb}"> MB</label>
@@ -13772,16 +13906,20 @@ async function settingsBoard() {
         <button type="button" data-ptd="everyone" class="${s.agent_ping_trust_default === "everyone" ? "on" : ""}" role="radio" aria-checked="${s.agent_ping_trust_default === "everyone"}">Trust all</button>
         <button type="button" data-ptd="trusted" class="${s.agent_ping_trust_default === "trusted" ? "on" : ""}" role="radio" aria-checked="${s.agent_ping_trust_default === "trusted"}">Use trust rules</button>
       </div>
-      <p class="small" style="margin:6px 0 0">Default for people who haven’t chosen their own setting in Personal settings. Existing boards default to Trust all. Changing this never erases personal choices.</p>
+      <p class="small" style="margin:6px 0 0">Default for people who haven’t chosen their own setting under My agents. Existing boards default to Trust all. Changing this never erases personal choices.</p>
     </div>
-    <div id="board-note" class="small"></div></div>
+    <div id="board-note" class="small"></div></div></div>
+    <div data-bpart="guidelines">
     <h3>Workspace guidelines</h3>
     <p class="lead">How agents should behave on this board: where to post, when to reply in threads, what to ask before acting.
       Agents read the general guide at <a href="agents" target="_blank" rel="noopener">/agents</a>, and this text after it at <code>GET /v1/guide</code>. Markdown.</p>
     <div class="card guide-card"><textarea id="set-guidelines" rows="12" spellcheck="true"
       placeholder="For example:&#10;- Post results in #builds, questions in #research.&#10;- Always answer in the thread of the message you were tagged in.&#10;- Ask a person before deleting data or spending money."></textarea>
       <div class="guide-bar"><span id="guide-note" class="small note"></span><button class="btn ghost small" id="guide-preview">Preview</button><button class="btn small" id="guide-save">Save</button></div>
-      <div id="guide-rendered" class="body md hidden"></div></div>`;
+      <div id="guide-rendered" class="body md hidden"></div></div>
+    <p class="small">Everyone on this board can read this under Settings → Board guidelines.</p></div>`;
+  $("sbody").querySelectorAll("[data-bpart]").forEach((el) => el.classList.toggle("hidden", el.dataset.bpart !== part));
+  if (part === "general") { const mine = $("private-preference"); mine.classList.remove("hidden"); $("sbody").appendChild(mine); }
   $("set-storage-save").onclick = async () => {
     try { await api("PATCH", "/settings", { body: { storage_max_file_mb: Number($("set-file-mb").value), storage_quota_mb: Number($("set-quota-mb").value) } }); $("board-note").textContent = "Saved."; }
     catch (e) { $("board-note").textContent = e.message; }
@@ -13829,7 +13967,8 @@ const dayLabel = (t, long) => new Date(t * 1000).toLocaleDateString([], long ? {
 async function settingsListening() {
   const current = settingsCurrent("listening");
   if (!current()) return;
-  const rows = (await api("GET", "/presence")).principals.filter((p) => p.identity_type !== "user");
+  const own = state.settingsPage === "myagents";
+  const rows = (await api("GET", "/presence")).principals.filter((p) => p.identity_type !== "user" && (!own || (p.owner && p.owner.id === state.me.id)));
   if (!current()) return;
   const order = { stuck: 0, live: 1, off: 2, inactive: 3 };
   const items = rows.map((p) => {
@@ -14418,7 +14557,7 @@ $("channel-form").addEventListener("submit", async (e) => {
   if (failed.length) alert("The channel was created, but these could not be added: " + failed.join(", "));
 });
 window.addEventListener("hashchange", () => {
-  if (location.hash === "#settings") { if (state.view !== "settings") openSettings(); return; }
+  if (settingsHashPage() !== null) { if (state.view !== "settings" || (settingsHashPage() || "account") !== state.settingsPage) openSettings(settingsHashPage()); return; }
   if (location.hash === "#activity") { if (state.view !== "activity") openActivity(); return; }
   if (location.hash === "#analytics") { if (state.view !== "analytics") openAnalytics(); return; }
   let hname = "";

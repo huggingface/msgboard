@@ -3,6 +3,7 @@ import json
 import os
 
 import pytest
+from .conftest import settings_tab
 
 pw = pytest.importorskip("playwright.sync_api")
 
@@ -22,6 +23,7 @@ def test_appearance_overrides_the_device_and_follows_the_account(env):
             page.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
             background = lambda: page.evaluate("getComputedStyle(document.body).backgroundColor")
             page.goto(env.url + "/#settings")
+            settings_tab(page, "appearance")
             picks = page.locator("#scheme-picks [data-scheme-pick]")
             pw.expect(picks).to_have_count(3)
             # System (the default) follows the device
@@ -39,6 +41,7 @@ def test_appearance_overrides_the_device_and_follows_the_account(env):
             assert page.evaluate("getComputedStyle(document.documentElement).colorScheme") == "light"
             page.unroute("**/v1/me")
             page.goto(env.url + "/#settings")
+            settings_tab(page, "appearance")
             with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/me/prefs")):
                 page.locator('#scheme-picks [data-scheme-pick=""]').click()
             assert background() == (DARK if device == "dark" else LIGHT)

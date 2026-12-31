@@ -7,6 +7,7 @@ import pytest
 
 from msgboard import db
 from msgboard.client import BoardError
+from .conftest import settings_tab
 
 
 def _seed_board(env):
@@ -342,7 +343,7 @@ def test_deactivated_and_suspended_dashboard_surfaces(env):
 
         # 8. Settings -> Agents, People, and Who's listening tab counts (#7).
         page.locator("#settings-open").click()
-        page.locator('#settings [data-tab="agents"]').click()
+        settings_tab(page, "agents")
         current_agents = page.get_by_role("table", name="Current agents")
         deactivated_agents = page.get_by_role("table", name="Deactivated agents")
         triage_row = deactivated_agents.get_by_role("row").filter(has_text="triage-bot")
@@ -366,18 +367,18 @@ def test_deactivated_and_suspended_dashboard_surfaces(env):
         pw.expect(page.locator("#panel-scroll .person", has_text="Triage Bot")).to_be_visible()
         page.locator("#panel-close").click()
         page.locator("#settings-open").click()
-        page.locator('#settings [data-tab="agents"]').click()
+        settings_tab(page, "agents")
         active_triage.get_by_role("button", name="deactivate", exact=True).click()
         pw.expect(triage_row.locator(f'[data-atoggle="{s["triage"]["id"]}"]')).to_have_text("reactivate")
         pw.expect(page.locator("#dms button", has_text="Triage Bot (deactivated)")).to_be_visible()
 
-        page.locator('#settings [data-tab="people"]').click()
+        settings_tab(page, "people")
         former_row = page.locator("#sbody tbody tr", has_text="former")
         pw.expect(former_row).to_contain_text("deactivated")
         assert "disabled" not in former_row.inner_text().lower()
         pw.expect(former_row.locator(f'[data-enable="{s["former"]["id"]}"]')).to_have_text("reactivate")
 
-        page.locator('#settings [data-tab="listening"]').click()
+        settings_tab(page, "listening")
         pw.expect(page.locator('#sbody [data-lf="inactive"]')).to_be_visible()
         tab_counts = {
             k: int(page.locator(f'#sbody [data-lf="{k}"] span').inner_text())

@@ -7,6 +7,7 @@ import re
 import pytest
 
 from msgboard.client import Client
+from .conftest import settings_tab
 
 pw = pytest.importorskip("playwright.sync_api")
 
@@ -48,7 +49,7 @@ def test_settings_column_sorting_keeps_filters_actions_and_raw_values(env, tmp_p
         rows = table.locator("tbody tr")
 
         def tab(name):
-            page.locator(f'#settings [data-tab="{name}"]').click()
+            settings_tab(page, name)
             pw.expect(table).to_be_visible()
 
         def sort(name, direction="ascending", keyboard=False):
@@ -159,7 +160,7 @@ def test_settings_column_sorting_keeps_filters_actions_and_raw_values(env, tmp_p
         member_page = member_ctx.new_page()
         member_page.on("pageerror", lambda e: errors.append(str(e)))
         member_page.goto(env.url + "/#settings")
-        member_page.locator('#settings [data-tab="agents"]').click()
+        settings_tab(member_page, "agents")
         member_table = member_page.get_by_role("table", name="Current agents")
         pw.expect(member_table.get_by_role("button", name="Sort by Owner", exact=True)).to_have_count(0)
         member_table.get_by_role("button", name="Sort by Name", exact=True).click()

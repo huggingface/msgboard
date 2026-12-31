@@ -5,6 +5,7 @@ import os
 import re
 
 import pytest
+from .conftest import settings_tab
 
 
 def test_channel_groups_desktop_touch_order_and_save_failures(env, tmp_path):
@@ -288,6 +289,7 @@ def test_joined_only_sidebar_and_public_channel_browser(env, tmp_path):
         sidebar = page.locator("#channels")
         pw.expect(sidebar.locator(f'li[data-cid="{outside["id"]}"]')).to_have_count(0)
         page.locator("#settings-open").click()
+        settings_tab(page, "appearance")
         pw.expect(page.locator("#hide-unjoined")).to_be_visible()  # available to non-admins too
         pw.expect(page.locator("#hide-unjoined")).to_be_checked()  # an unset preference defaults on
         with page.expect_response(lambda r: r.url.endswith("/me/prefs") and r.request.method == "PUT"):
@@ -380,6 +382,7 @@ def test_joined_only_sidebar_and_public_channel_browser(env, tmp_path):
         assert mobile.evaluate("document.documentElement.scrollWidth <= innerWidth")
         mobile.locator("#menu").tap()
         mobile.locator("#settings-open").tap()
+        settings_tab(mobile, "appearance")
         pw.expect(mobile.locator("#hide-unjoined")).to_be_checked()
         # Even an admin's directory contains public channels only; read-only users get no Join.
         admin, admin_page = new_page(env.op.token)
@@ -389,7 +392,9 @@ def test_joined_only_sidebar_and_public_channel_browser(env, tmp_path):
         admin_sidebar = admin_page.locator("#channels")
         pw.expect(admin_sidebar.locator(f'li[data-cid="{secret["id"]}"]')).to_have_count(0)
         admin_page.locator("#settings-open").click()
+        settings_tab(admin_page, "appearance")
         pw.expect(admin_page.locator("#hide-unjoined")).to_be_checked()
+        settings_tab(admin_page, "general")
         with admin_page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/v1/me/prefs")):
             admin_page.locator("#show-private").check()
         pw.expect(admin_sidebar.locator(f'li[data-cid="{secret["id"]}"]')).to_be_visible()
@@ -397,6 +402,7 @@ def test_joined_only_sidebar_and_public_channel_browser(env, tmp_path):
         admin_page.reload()
         pw.expect(admin_sidebar.locator(f'li[data-cid="{secret["id"]}"]')).to_be_visible()
         admin_page.locator("#settings-open").click()
+        settings_tab(admin_page, "general")
         admin_page.locator("#show-private").uncheck()
         pw.expect(admin_sidebar.locator(f'li[data-cid="{secret["id"]}"]')).to_have_count(0)
         _, viewer_token, _ = env.human("viewer", role="viewer")
