@@ -60,10 +60,12 @@ def bootstrap(data_dir: Path, token: str) -> None:
 def system_snapshot() -> dict:
     usage = resource.getrusage(resource.RUSAGE_SELF)
     status = {}
-    for line in Path("/proc/self/status").read_text().splitlines():
-        if line.startswith(("VmRSS:", "VmHWM:", "Threads:")):
-            key, value = line.split(":", 1)
-            status[key] = value.strip()
+    proc_status = Path("/proc/self/status")
+    if proc_status.exists():
+        for line in proc_status.read_text().splitlines():
+            if line.startswith(("VmRSS:", "VmHWM:", "Threads:")):
+                key, value = line.split(":", 1)
+                status[key] = value.strip()
     cgroup = {}
     for filename in ("cpu.max", "cpu.stat", "memory.current", "memory.max", "memory.events"):
         candidate = Path("/sys/fs/cgroup") / filename
