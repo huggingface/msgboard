@@ -7,6 +7,7 @@ import pytest
 
 from .test_file_previews import _serve_pinned_cdn
 from .test_summaries import configure
+from .conftest import settings_tab
 
 pw = pytest.importorskip('playwright.sync_api')
 
@@ -34,6 +35,7 @@ def test_summary_settings_thread_block_sharing_and_phone(env, tmp_path):
 
         ctx, page = open_page(token)
         page.goto(env.url + '/#settings')
+        settings_tab(page, "myagents")
         page.locator('#summary-agent').select_option(str(aid['id']))
         page.locator('#summary-prompt').fill('Focus on human decisions; use three bullets.')
         page.locator('#summary-save').click()
@@ -152,7 +154,7 @@ def test_block_errors_and_cancel_stay_with_their_scope(env):
         card = page.locator(f'[data-summary-card="{key}"]')
         action.click()
         pw.expect(card).to_contain_text('Choose a summarizer')
-        pw.expect(card.get_by_role('button', name='Personal settings')).to_be_visible()
+        pw.expect(card.get_by_role('button', name='My agents')).to_be_visible()
         pw.expect(page.locator('[data-summary-card="thread"]')).to_have_count(0)
         configure(env, token, aid['id'])
         pending = [sam.request_summary(cid, sam.post(cid, f'Other question {n}')['id']) for n in range(3)]
@@ -177,7 +179,7 @@ def test_block_errors_and_cancel_stay_with_their_scope(env):
         sam.remove_member(cid, aid['id'])
         action.click()
         pw.expect(card).to_contain_text('summarizer is unavailable or cannot read')
-        pw.expect(card.get_by_role('button', name='Personal settings')).to_be_visible()
+        pw.expect(card.get_by_role('button', name='My agents')).to_be_visible()
         pw.expect(page.locator('[data-summary-card="thread"]')).to_have_count(0)
         # A shared ready result can be closed even if Refresh reports a setup error.
         sam.add_member(cid, aid['id'])
@@ -301,7 +303,7 @@ def test_channel_summary_empty_generation_sharing_freshness_and_phone(env, tmp_p
         pw.expect(page.locator('#panel')).to_be_hidden()
         content.get_by_role('button', name='Summarize', exact=True).click()
         pw.expect(content).to_contain_text('Choose a summarizer')
-        pw.expect(content.get_by_role('button', name='Personal settings')).to_be_visible()
+        pw.expect(content.get_by_role('button', name='My agents')).to_be_visible()
         assert sam.summaries(cid, root['id'])['summaries'] == []
         configure(env, token, aid['id'])
         page.reload()

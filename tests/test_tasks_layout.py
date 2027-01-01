@@ -7,6 +7,7 @@ import struct
 import zlib
 
 import pytest
+from .conftest import settings_tab
 
 pw = pytest.importorskip("playwright.sync_api")
 
@@ -233,7 +234,7 @@ def test_thread_panel_preserves_channel_reading_position(env):
         # Settings width changes can move a profile panel without resizing an observed pane.
         page.set_viewport_size({'width': 1440, 'height': 420})
         page.locator('#settings-open').click()
-        page.locator('#me-who').click()
+        page.evaluate('openProfile(state.me.id)')
         profile = page.locator('#panel-scroll')
         pw.expect(profile.locator('.profile')).to_be_visible()
         assert profile.evaluate('el => el.scrollHeight > el.clientHeight')
@@ -459,22 +460,25 @@ def test_tasks_sidebar_history_drafts_attention_and_personal_settings(env, tmp_p
         page.locator('#tasks-agent-tab').click()
         pw.expect(draft).to_have_value('A draft for the first agent')
         page.locator('#settings-open').click()
-        pw.expect(page.locator('#sbody #notify-row')).to_be_visible()
+        settings_tab(page, "general")
         pw.expect(page.locator('#sbody #show-private-row')).to_be_visible()
-        assert page.locator('aside #notify-row').count() == 0
-        page.locator('[data-tab="agents"]').click()
-        page.locator('[data-tab="personal"]').click()
+        settings_tab(page, "notifications")
         pw.expect(page.locator('#sbody #notify-row')).to_be_visible()
-        # A late Invites response may not replace the active Personal tab.
+        assert page.locator('aside #notify-row').count() == 0
+        settings_tab(page, "agents")
+        settings_tab(page, "notifications")
+        pw.expect(page.locator('#sbody #notify-row')).to_be_visible()
+        # A late Invites response may not replace the page that is open now.
         delayed_invites = []
         page.route('**/v1/invites', lambda route: delayed_invites.append(route))
         with page.expect_request('**/v1/invites'):
-            page.locator('[data-tab="invites"]').click()
-        page.locator('[data-tab="personal"]').click()
+            settings_tab(page, "invites")
+        settings_tab(page, "notifications")
         with page.expect_response('**/v1/invites'):
             delayed_invites[0].continue_()
         page.unroute('**/v1/invites')
         pw.expect(page.locator('#sbody #notify-row')).to_be_visible()
+        settings_tab(page, "general")
         page.locator('#show-private').check()
         page.wait_for_function('document.getElementById("show-private").checked')
         pw.expect(page.locator('#tasks-dm-history')).not_to_be_visible()  # Tasks only
@@ -493,12 +497,14 @@ def test_tasks_sidebar_history_drafts_attention_and_personal_settings(env, tmp_p
                 const [hi, lo] = [lum(fg), lum(bg)].sort((a, b) => b - a);
                 return (hi + 0.05) / (lo + 0.05);
             }""")
+        settings_tab(page, "appearance")
         for theme_id in ("", "swiss", "ledger", "messenger", "terminal", ""):
             if theme_id or page.locator("html").get_attribute("data-theme"):
                 with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/me/prefs")):
                     page.locator(f'#theme-picks [data-theme-pick="{theme_id}"]').click()
             assert soft_badge_contrast() >= 4.5, theme_id
         page.screenshot(path=str(tmp_path/'personal-settings.png'))
+        page.locator('#settings-back').click()
         # Native keyboard resizing and focusable history work without grabbing a mouse.
         page.locator('#tasks-open').click()
         handle = page.locator('#tasks-dm-resize')
@@ -525,6 +531,7 @@ def test_tasks_sidebar_history_drafts_attention_and_personal_settings(env, tmp_p
         assert not page.evaluate('document.documentElement.scrollWidth>innerWidth')
         # A list response arriving under New channel must be observed after Cancel.
         page.locator('#settings-open').click()
+        page.locator('#settings-back').click()
         agent.put_task('under-dialog', 'Unseen while New channel covers the list')
         held_tasks = []
         tasks_url = '**/v1/tasks?*'

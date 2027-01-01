@@ -5,6 +5,7 @@ import os
 import re
 
 import pytest
+from .conftest import settings_tab
 
 pw = pytest.importorskip("playwright.sync_api")
 
@@ -38,6 +39,7 @@ def test_themes_restyle_the_board_and_follow_the_account(env):
 
         def pick(theme_id):
             page.goto(env.url + "/#settings")
+            settings_tab(page, "appearance")
             with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/me/prefs")):
                 page.locator(f'#theme-picks [data-theme-pick="{theme_id}"]').click()
 
@@ -46,6 +48,7 @@ def test_themes_restyle_the_board_and_follow_the_account(env):
 
         # the standard look: no theme, no colour row, and the primary colour is not offered
         page.goto(env.url + "/#settings")
+        settings_tab(page, "appearance")
         pw.expect(page.locator("#theme-picks [data-theme-pick]")).to_have_count(9)
         pw.expect(page.locator('#theme-picks [data-theme-pick=""]')).to_have_attribute("aria-checked", "true")
         pw.expect(page.locator("#theme-color-row")).to_be_hidden()
@@ -64,6 +67,7 @@ def test_themes_restyle_the_board_and_follow_the_account(env):
 
         # "Limit line length" caps the text column, and the hover bar sits at the end of that column
         page.goto(env.url + "/#settings")
+        settings_tab(page, "appearance")
         with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/me/prefs")):
             page.locator("#line-limit").check()
         pw.expect(html).to_have_attribute("data-line-limit", "")
@@ -80,6 +84,7 @@ def test_themes_restyle_the_board_and_follow_the_account(env):
         assert abs(bar.bounding_box()["x"] + bar.bounding_box()["width"] - (text["x"] + text["width"])) < 2
         page.set_viewport_size({"width": 1440, "height": 900})
         page.goto(env.url + "/#settings")
+        settings_tab(page, "appearance")
         with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/me/prefs")):
             page.locator("#line-limit").uncheck()
         assert html.get_attribute("data-line-limit") is None
@@ -87,6 +92,7 @@ def test_themes_restyle_the_board_and_follow_the_account(env):
 
         # a colour is kept per theme; picking a theme's default colour clears it again
         page.goto(env.url + "/#settings")
+        settings_tab(page, "appearance")
         with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/me/prefs")):
             page.locator('#theme-colors [data-theme-color="rust"]').click()
         pw.expect(html).to_have_attribute("data-accent", "rust")
@@ -275,6 +281,7 @@ def test_themes_restyle_the_board_and_follow_the_account(env):
 
         # a save the board rejects puts the saved theme back, on the page and in the settings
         page.goto(env.url + "/#settings")
+        settings_tab(page, "appearance")
         page.route("**/v1/me/prefs", lambda route: route.fulfill(status=500, content_type="application/json",
                                                                  body='{"error": {"code": "internal", "message": "down"}}'))
         with page.expect_event("dialog") as failed:

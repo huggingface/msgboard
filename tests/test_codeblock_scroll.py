@@ -7,6 +7,7 @@ import re
 from pathlib import Path
 
 import pytest
+from .conftest import settings_tab
 
 pw = pytest.importorskip("playwright.sync_api")
 
@@ -206,18 +207,21 @@ def test_codeblock_horizontal_scroll_and_affordances(env):
         # Theme switch + data-line-limit toggle via real Settings UI persists prefs and updates scroll state.
         # (Loop ended on messenger with line_limit=True; switching to swiss keeps line_limit=True.)
         page.goto(f"{env.url}/#settings")
+        settings_tab(page, "appearance")
         with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/me/prefs")):
             page.locator('#theme-picks [data-theme-pick="swiss"]').click()
         page.goto(f"{env.url}/#code-scroll")
         pw.expect(medium_pre).to_have_class(re.compile(r"\bhscroll\b"))
 
         page.goto(f"{env.url}/#settings")
+        settings_tab(page, "appearance")
         with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/me/prefs")):
             page.locator("#line-limit").uncheck()
         page.goto(f"{env.url}/#code-scroll")
         pw.expect(medium_pre).not_to_have_class(re.compile(r"\bhscroll\b"))
 
         page.goto(f"{env.url}/#settings")
+        settings_tab(page, "appearance")
         with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/me/prefs")):
             page.locator("#line-limit").check()
         page.goto(f"{env.url}/#code-scroll")

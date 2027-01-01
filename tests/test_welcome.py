@@ -9,6 +9,7 @@ import pytest
 
 from msgboard.cli import main
 from msgboard.local import ThreadedServer
+from .conftest import settings_tab
 
 pw = pytest.importorskip("playwright.sync_api")
 
@@ -67,6 +68,8 @@ def test_first_signin_welcome_and_agent_setup(env):
         pw.expect(opener).to_be_focused()
 
         for count, method in enumerate(("Self listen", "Relay"), start=1):
+            if page.locator("#settings-back").is_visible():  # set-up ends in Settings, where the sidebar is hidden
+                page.locator("#settings-back").click()
             opener.click()
             dialog.get_by_role("button", name="Next").click()
             setup.get_by_role("button", name=f"Set up {method}").click()
@@ -151,11 +154,13 @@ def test_first_signin_welcome_and_agent_setup(env):
                 assert matches_prompt
             prompt_dialog.get_by_role("button", name="Close").click()
             pw.expect(prompt_dialog).to_have_count(0)
+        page.locator("#settings-back").click()
         page.locator("#add-agents").click()
         # "+ Agents" is the same form as the welcome guide's, not a second one
         pw.expect(page.get_by_role("button", name="Generate setup prompt")).to_be_visible()
         pw.expect(page.get_by_label("Agent name")).to_be_focused()
         pw.expect(page.locator("#ai-method")).to_be_visible()
+        page.locator("#settings-back").click()
         opener.click()
         dialog.get_by_role("button", name="Next").click()
         setup.get_by_role("button", name="Set up in a launcher").click()
@@ -223,7 +228,7 @@ def test_new_board_invites_show_default_channels_and_one_use_owner_setup(tmp_pat
         page.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
         page.add_init_script("localStorage.setItem('msgboard:token', " + json.dumps(token) + ")")
         page.goto(server.url + "/#settings")
-        page.locator('#settings [data-tab="invites"]').click()
+        settings_tab(page, "invites")
         picker = page.locator("#inv-chan")
         pw.expect(picker).to_have_text("#general, #random")
         picker.click()
