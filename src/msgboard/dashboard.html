@@ -1116,16 +1116,34 @@ main:has(#chat-view:not([style*="none"])):has(#composer .fmt-bar:not(.hidden)) .
 .spage [data-bpart="general"] > .card { border: 0; padding: 0; background: none; box-shadow: none; }
 .spage #private-preference { max-width: 640px; }
 .guide-read { max-width: 640px; border-top: 1px solid var(--rule); padding-top: 12px; }
+.spage-back { display: none; }
+/* A phone has no room for a menu beside the page: the list of pages is one screen, a page is the next. */
 @media (max-width: 760px) {
   .settings-shell { grid-template-columns: minmax(0, 1fr); }
-  .snav { border-right: 0; border-bottom: 1px solid var(--rule); padding: 8px 8px 0; flex-direction: row; flex-wrap: wrap; align-items: center; }
-  .snav-group { padding: 6px 8px; }
-  .snav button { width: auto; border-left: 0; border-bottom: 2px solid transparent; padding: 7px 9px; }
-  .snav button.snav-back { width: 100%; margin: 0 0 2px; }
-  .snav button.on { border-bottom-color: var(--ink); }
-  .snav-admin { margin: 6px -8px 0; padding: 4px 8px 0; width: calc(100% + 16px); display: flex; flex-wrap: wrap; align-items: center; }
-  .snav-admin-head { padding: 6px 8px; } .snav-admin-head span { display: none; }
-  .spage { padding: 16px 14px 32px; }
+  .settings-shell.at-menu .spage, .settings-shell:not(.at-menu) .snav { display: none; }
+  .snav { border-right: 0; padding: 6px 0 24px; }
+  .snav-group { padding: 18px 16px 6px; }
+  .snav button { display: flex; align-items: center; justify-content: space-between; min-height: 48px; padding: 0 16px; border-left: 0; border-bottom: 1px solid var(--rule); font-size: 15px; }
+  .snav button.on { font-weight: 400; }
+  .snav button[data-page]::after { content: "›"; color: var(--ink-3); font-size: 18px; }
+  .snav button.snav-back { justify-content: flex-start; gap: 6px; margin: 0; color: var(--ink-2); font-size: 14px; }
+  .snav-admin { margin-top: 26px; padding: 14px 0 0; }
+  .snav-admin-head { padding: 0 16px 12px; border-bottom: 1px solid var(--rule); }
+  .snav-admin button.on { background: none; }
+  .spage { padding: 0 14px 32px; }
+  .spage-back { display: flex; align-items: center; gap: 6px; min-height: 44px; margin: 0 -14px 14px; padding: 0 14px; width: calc(100% + 28px);
+    background: none; border: 0; border-bottom: 1px solid var(--rule); color: var(--ink-2); font-size: 14px; text-align: left; }
+  .spage-back span { font-size: 18px; line-height: 1; }
+  .spage-back:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+  .shead { display: block; }
+  .shead h2 { display: inline; }
+  .shead .sadmin { margin-right: 8px; vertical-align: 3px; }
+  .shead p { margin-top: 6px; }
+  .schips { display: flex; }
+  .schips button { flex: 1 1 auto; padding: 8px 6px; }
+  /* a list scrolls sideways as a whole instead of breaking each cell into three lines */
+  .spage :not(.agents-group) > .tablewrap table.list :is(th, td), .spage .card table.list :is(th, td) { white-space: nowrap; }
+  .spage .card:has(> table.list) { overflow-x: auto; }
 }
 .tabs { display: flex; gap: 0; border-bottom: 1px solid var(--rule); padding: 0 24px; }
 .tabs button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 10px 14px 9px; color: var(--ink-2); }
@@ -13116,6 +13134,8 @@ function openSettings(tab, agentSetup = null, sub = null) {
   $("personal-preferences").appendChild($("private-preference"));
   $("preferences-parking").appendChild($("personal-preferences"));
   const pages = settingsPages();
+  // opened without naming a page: a phone shows the list of pages first (a wide screen shows list and page together)
+  const atMenu = !tab && !sub && !agentSetup;
   let key = pages.some((p) => p.key === tab) ? tab : null;
   if (!key && tab) { const old = settingsLegacyPage(tab); if (old) { key = old[0]; sub = sub || old[1] || null; } }
   key = key || state.settingsPage || "account";
@@ -13131,13 +13151,14 @@ function openSettings(tab, agentSetup = null, sub = null) {
   else if (state.agentsOwn) { state.agentsFilter = { owner: "all", query: "" }; state.agentsOwn = false; }
   const link = (p) => `<button type="button" data-page="${p.key}" class="${p.key === page.key ? "on" : ""}"${p.key === page.key ? ' aria-current="page"' : ""}>${esc(p.label)}</button>`;
   const mine = pages.filter((p) => !p.admin), board = pages.filter((p) => p.admin);
-  $("settings").innerHTML = `<div class="settings-shell">
+  $("settings").innerHTML = `<div class="settings-shell${atMenu ? " at-menu" : ""}">
     <nav class="snav" aria-label="Settings">
       <button type="button" class="snav-back" id="settings-back"><span aria-hidden="true">←</span> Back to board</button>
       <div class="snav-group">You</div>${mine.map(link).join("")}
       ${board.length ? `<div class="snav-admin"><div class="snav-admin-head"><b>Admin</b><span>Applies to everyone on this board</span></div>${board.map(link).join("")}</div>` : ""}
     </nav>
     <div class="spage" data-page="${page.key}">
+      <button type="button" class="spage-back" id="settings-menu"><span aria-hidden="true">‹</span> Settings</button>
       <header class="shead">${page.admin ? `<span class="sadmin">Admin</span>` : ""}<h2>${esc(page.label)}</h2><p>${esc(page.lead)}</p></header>
       ${page.admin ? `<p class="sadmin-note">Only admins see this page. Changes apply to everyone on this board.</p>` : ""}
       <div id="spre"></div>
@@ -13145,6 +13166,7 @@ function openSettings(tab, agentSetup = null, sub = null) {
       <div class="sbody" id="sbody"><div class="empty">Loading…</div></div>
     </div></div>`;
   $("settings-back").onclick = leaveSettings;
+  $("settings-menu").onclick = () => openSettings();
   $("settings").querySelectorAll(".snav [data-page]").forEach((b) => b.onclick = () => openSettings(b.dataset.page));
   $("settings").querySelectorAll(".schips [data-tab]").forEach((b) => b.onclick = () => openSettings(page.key, null, b.dataset.tab));
   const current = settingsCurrent(state.settingsTab);

@@ -105,6 +105,16 @@ def test_settings_menu_admin_block_member_view_and_address(env):
         pw.expect(member.locator("#agents-tbody")).to_have_count(1)
 
         phone = open_page(env.operator_token, width=390)
+        # a phone shows the list of pages first, then one page with a way back to the list
+        pw.expect(phone.locator("#settings .snav")).to_be_visible()
+        pw.expect(phone.locator("#settings .spage")).to_be_hidden()
+        pw.expect(phone.locator("#menu")).to_be_hidden()
+        phone.locator('#settings .snav [data-page="appearance"]').click()
+        pw.expect(phone.locator("#settings .snav")).to_be_hidden()
+        pw.expect(phone.locator("#theme-picks")).to_be_visible()
+        phone.locator("#settings-menu").click()
+        pw.expect(phone.locator("#settings .snav")).to_be_visible()
+        pw.expect(phone.locator("#settings .spage")).to_be_hidden()
         for key in ("account", "appearance", "myagents", "general", "members"):
             settings_tab(phone, key)
             assert phone.evaluate("document.documentElement.scrollWidth <= innerWidth"), key
