@@ -26,6 +26,19 @@ def test_settings_menu_admin_block_member_view_and_address(env):
             page.locator("#settings .snav [data-page]").first.wait_for()
             return page
 
+        # Settings have their own menu, so the board's sidebar steps aside; "Back to board" returns to the channel.
+        start = open_page(env.operator_token)
+        start.locator("#settings-back").click()
+        pw.expect(start.locator("#settings")).to_be_hidden()
+        pw.expect(start.locator("#app > aside")).to_be_visible()
+        title = start.locator("#ch-title").inner_text()
+        start.locator("#settings-open").click()
+        pw.expect(start.locator("#app > aside")).to_be_hidden()
+        assert start.evaluate("document.querySelector('.settings-shell').getBoundingClientRect().left") < 20
+        start.locator("#settings-back").click()
+        pw.expect(start.locator("#ch-title")).to_have_text(title)
+        pw.expect(start.locator("#app > aside")).to_be_visible()
+
         # An admin: the personal pages, then a marked block that changes the board for everyone.
         admin = open_page(env.operator_token)
         nav = admin.locator("#settings .snav")

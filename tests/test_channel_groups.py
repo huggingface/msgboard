@@ -294,15 +294,15 @@ def test_joined_only_sidebar_and_public_channel_browser(env, tmp_path):
         pw.expect(page.locator("#hide-unjoined")).to_be_checked()  # an unset preference defaults on
         with page.expect_response(lambda r: r.url.endswith("/me/prefs") and r.request.method == "PUT"):
             page.locator("#hide-unjoined").uncheck()
-        pw.expect(sidebar.locator(f'li[data-cid="{outside["id"]}"]')).to_be_visible()
+        pw.expect(sidebar.locator(f'li[data-cid="{outside["id"]}"]')).to_have_count(1)  # the sidebar is hidden in settings
         page.reload()
         pw.expect(page.locator("#hide-unjoined")).not_to_be_checked()  # opt-out survives a reload
         with page.expect_response(lambda r: r.url.endswith("/me/prefs") and r.request.method == "PUT"):
             page.locator("#hide-unjoined").check()
         pw.expect(sidebar.locator(f'li[data-cid="{outside["id"]}"]')).to_have_count(0)
-        pw.expect(sidebar.locator(f'li[data-cid="{joined["id"]}"]')).to_be_visible()
+        pw.expect(sidebar.locator(f'li[data-cid="{joined["id"]}"]')).to_have_count(1)
         pw.expect(page.locator('.channel-group[data-group-id="later"]')).to_have_count(0)
-        pw.expect(page.locator(f'#dms li[data-cid="{dm["id"]}"]')).to_be_visible()
+        pw.expect(page.locator(f'#dms li[data-cid="{dm["id"]}"]')).to_have_count(1)
         assert ana.me()["prefs"] == {}
         assert mention["id"] in [m["id"] for m in sam.activity()]
         # Failed preference saves restore both the checkbox and the list.
@@ -315,6 +315,7 @@ def test_joined_only_sidebar_and_public_channel_browser(env, tmp_path):
         page.reload()
         pw.expect(page.locator("#hide-unjoined")).to_be_checked()
         page.screenshot(path=str(tmp_path / "joined-setting.png"))
+        page.locator("#settings-back").click()
         page.locator(f'[data-side-key="channel-{joined["id"]}"]').click()
         page.locator("#composer textarea").fill("Unsent design draft")
         page.locator("#browse-open").click()
@@ -397,6 +398,7 @@ def test_joined_only_sidebar_and_public_channel_browser(env, tmp_path):
         settings_tab(admin_page, "general")
         with admin_page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/v1/me/prefs")):
             admin_page.locator("#show-private").check()
+        admin_page.locator("#settings-back").click()
         pw.expect(admin_sidebar.locator(f'li[data-cid="{secret["id"]}"]')).to_be_visible()
         pw.expect(admin_sidebar.locator(f'li[data-cid="{outside["id"]}"]')).to_have_count(0)
         admin_page.reload()

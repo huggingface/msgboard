@@ -65,6 +65,7 @@ def test_am_host_bridge_and_standalone_unchanged(env):
             pw.expect(page.locator("aside .brand .am-switch")).to_have_count(0)
             page.locator("#add-agents").click()
             pw.expect(page.locator("#ai-name")).to_be_visible()
+            page.locator("#settings-back").click()
             page.locator("#me-who").click()
             pw.expect(page.locator("#signout")).to_be_visible()
             page.evaluate(f"openProfile({my_linked['id']})")

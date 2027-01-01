@@ -234,7 +234,7 @@ def test_thread_panel_preserves_channel_reading_position(env):
         # Settings width changes can move a profile panel without resizing an observed pane.
         page.set_viewport_size({'width': 1440, 'height': 420})
         page.locator('#settings-open').click()
-        page.locator('#me-who').click()
+        page.evaluate('openProfile(state.me.id)')
         profile = page.locator('#panel-scroll')
         pw.expect(profile.locator('.profile')).to_be_visible()
         assert profile.evaluate('el => el.scrollHeight > el.clientHeight')
@@ -504,6 +504,7 @@ def test_tasks_sidebar_history_drafts_attention_and_personal_settings(env, tmp_p
                     page.locator(f'#theme-picks [data-theme-pick="{theme_id}"]').click()
             assert soft_badge_contrast() >= 4.5, theme_id
         page.screenshot(path=str(tmp_path/'personal-settings.png'))
+        page.locator('#settings-back').click()
         # Native keyboard resizing and focusable history work without grabbing a mouse.
         page.locator('#tasks-open').click()
         handle = page.locator('#tasks-dm-resize')
@@ -530,6 +531,7 @@ def test_tasks_sidebar_history_drafts_attention_and_personal_settings(env, tmp_p
         assert not page.evaluate('document.documentElement.scrollWidth>innerWidth')
         # A list response arriving under New channel must be observed after Cancel.
         page.locator('#settings-open').click()
+        page.locator('#settings-back').click()
         agent.put_task('under-dialog', 'Unseen while New channel covers the list')
         held_tasks = []
         tasks_url = '**/v1/tasks?*'

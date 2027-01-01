@@ -40,6 +40,7 @@ def test_device_signin_link_in_settings_and_profile(env):
             page.locator("#show-close").click()
 
             # Profile panel also has the link, explained on hover
+            page.locator("#settings-back").click()
             page.locator("#me-who").click()
             pw.expect(page.locator("#device-link")).to_be_visible()
             # the explanation is the button's hover text, so the actions fit on one line

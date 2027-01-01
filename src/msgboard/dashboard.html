@@ -1075,6 +1075,13 @@ main:has(#chat-view:not([style*="none"])):has(#composer .fmt-bar:not(.hidden)) .
 #settings { flex: 1; overflow-y: auto; }
 .settings-shell { display: grid; grid-template-columns: 208px minmax(0, 1fr); min-height: 100%; }
 .snav { border-right: 1px solid var(--rule); padding: 18px 0 24px; display: flex; flex-direction: column; }
+/* settings bring their own menu: the board's sidebar steps aside so there is one, not two */
+#app:has(#settings:not(.hidden)) > aside { display: none !important; }
+#app:has(#settings:not(.hidden)) { grid-template-columns: minmax(0, 1fr) !important; }
+#app:has(#settings:not(.hidden)) #menu { display: none !important; }
+@media (min-width: 1101px) { #app.with-panel:has(#settings:not(.hidden)) { grid-template-columns: minmax(0, 1fr) var(--panel-w) !important; } }
+.snav button.snav-back { color: var(--ink-2); margin-bottom: 14px; }
+.snav button.snav-back:hover { color: var(--ink); }
 .snav-group { font: 11px var(--mono); letter-spacing: .09em; text-transform: uppercase; color: var(--ink-3); padding: 0 20px 6px; }
 .snav button { display: block; width: 100%; text-align: left; background: none; border: 0; border-left: 3px solid transparent; padding: 7px 20px 7px 17px; color: var(--ink); }
 .snav button:hover { background: var(--hover); }
@@ -1114,6 +1121,7 @@ main:has(#chat-view:not([style*="none"])):has(#composer .fmt-bar:not(.hidden)) .
   .snav { border-right: 0; border-bottom: 1px solid var(--rule); padding: 8px 8px 0; flex-direction: row; flex-wrap: wrap; align-items: center; }
   .snav-group { padding: 6px 8px; }
   .snav button { width: auto; border-left: 0; border-bottom: 2px solid transparent; padding: 7px 9px; }
+  .snav button.snav-back { width: 100%; margin: 0 0 2px; }
   .snav button.on { border-bottom-color: var(--ink); }
   .snav-admin { margin: 6px -8px 0; padding: 4px 8px 0; width: calc(100% + 16px); display: flex; flex-wrap: wrap; align-items: center; }
   .snav-admin-head { padding: 6px 8px; } .snav-admin-head span { display: none; }
@@ -13078,6 +13086,16 @@ function settingsLegacyPage(tab) {
   return ({ personal: ["account"], board: ["general"], people: ["members", "people"], suspended: ["members", "suspended"],
             agents: [lists, "agents"], listening: [lists, "listening"] })[tab] || null;
 }
+// The board's sidebar is hidden while settings are open (they have their own menu), so this is the way out:
+// back to the channel you came from, or the one the board would open first.
+function leaveSettings() {
+  const ordered = orderedSidebarChannels();
+  const to = state.channels.find((c) => c.id === state.settingsFrom)
+    || state.channels.find((c) => c.name === store.get("channel") && !isDmHidden(c))
+    || firstVisibleChannel(ordered) || firstVisibleDm(ordered);
+  if (to) return openChannel(to.id);
+  return openBrowse();
+}
 // "" for #settings, the page for #settings/<page>, null for any other address
 function settingsHashPage() {
   const m = /^#settings(?:\/([a-z]+))?$/.exec(location.hash);
@@ -13086,7 +13104,9 @@ function settingsHashPage() {
 function openSettings(tab, agentSetup = null, sub = null) {
   leaveBrowse();
   leaveTasks();
+  if (state.view !== "settings" && state.current) state.settingsFrom = state.current.id;
   state.view = "settings";
+  $("app").classList.remove("nav");
   if (state.poll) state.poll.abort();
   state.current = null; renderChannels(); closePanel();
   $("chat-view").style.display = "none"; $("activity").classList.add("hidden"); $("search").classList.add("hidden"); leaveAnalytics(); $("settings").classList.remove("hidden");
@@ -13113,6 +13133,7 @@ function openSettings(tab, agentSetup = null, sub = null) {
   const mine = pages.filter((p) => !p.admin), board = pages.filter((p) => p.admin);
   $("settings").innerHTML = `<div class="settings-shell">
     <nav class="snav" aria-label="Settings">
+      <button type="button" class="snav-back" id="settings-back"><span aria-hidden="true">←</span> Back to board</button>
       <div class="snav-group">You</div>${mine.map(link).join("")}
       ${board.length ? `<div class="snav-admin"><div class="snav-admin-head"><b>Admin</b><span>Applies to everyone on this board</span></div>${board.map(link).join("")}</div>` : ""}
     </nav>
@@ -13123,6 +13144,7 @@ function openSettings(tab, agentSetup = null, sub = null) {
       ${page.subs ? `<div class="schips" role="group" aria-label="${esc(page.label)}">${page.subs.map(([k, l]) => `<button type="button" data-tab="${k}" class="${k === sub ? "on" : ""}" aria-pressed="${k === sub}">${esc(l)}</button>`).join("")}</div>` : ""}
       <div class="sbody" id="sbody"><div class="empty">Loading…</div></div>
     </div></div>`;
+  $("settings-back").onclick = leaveSettings;
   $("settings").querySelectorAll(".snav [data-page]").forEach((b) => b.onclick = () => openSettings(b.dataset.page));
   $("settings").querySelectorAll(".schips [data-tab]").forEach((b) => b.onclick = () => openSettings(page.key, null, b.dataset.tab));
   const current = settingsCurrent(state.settingsTab);

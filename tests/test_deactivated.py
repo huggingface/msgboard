@@ -370,7 +370,7 @@ def test_deactivated_and_suspended_dashboard_surfaces(env):
         settings_tab(page, "agents")
         active_triage.get_by_role("button", name="deactivate", exact=True).click()
         pw.expect(triage_row.locator(f'[data-atoggle="{s["triage"]["id"]}"]')).to_have_text("reactivate")
-        pw.expect(page.locator("#dms button", has_text="Triage Bot (deactivated)")).to_be_visible()
+        pw.expect(page.locator("#dms button", has_text="Triage Bot (deactivated)")).to_have_count(1)
 
         settings_tab(page, "people")
         former_row = page.locator("#sbody tbody tr", has_text="former")

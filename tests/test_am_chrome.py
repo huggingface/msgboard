@@ -87,6 +87,7 @@ def test_am_chrome_bridge(env):
 
             # The host drops the bar again: the board draws its own row and its own scheme.
             page.evaluate("host({})")
+            page.frames[1].evaluate("leaveSettings()")   # the sidebar is hidden while settings are open
             pw.expect(frame.locator("aside .brand")).to_be_visible()
             assert page.frames[1].evaluate("document.documentElement.dataset.scheme") == ""
             browser.close()
